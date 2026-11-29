@@ -22,11 +22,11 @@ export function SharedReferenceAdminView({
   return <main className="shared-reference-admin">
     <button type="button" onClick={onBackToCatalog}>{t("Back to catalogue")}</button>
     <h1>{t("Shared database administration")}</h1>
-    <p>{t("Review shared profiles and proposals here. This does not change your cellar until you explicitly adopt published dates.")}</p>
+    <p>{t("Review shared profiles and proposals here. Published guidance is available to all cellars; private dates remain unchanged.")}</p>
     {!isOnline ? <Notice tone="warning">{t("Reconnect to review the shared database.")}</Notice> : null}
     {isOnline && !accessChecked ? <Notice>{t("Checking curator access…")}</Notice> : null}
     {isOnline && accessChecked && !canCurate ? <Notice tone="warning">{t("This page is available only to people authorized to review the shared database.")}</Notice> : null}
-    {canCurate ? <>
+    {isOnline && accessChecked && canCurate ? <>
       <DrinkingWindowReviewWorkspace householdId={householdId} isOnline={isOnline} />
     </> : null}
   </main>

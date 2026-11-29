@@ -5,6 +5,22 @@ select no_plan();
 
 insert into auth.users(id,email) values
  ('fa720000-0000-4000-8000-000000000001','gate4-source-curator@example.test');
+insert into public.enrichment_places(id,parent_id,place_type,canonical_name) values
+ ('fa720000-0000-4000-8000-000000000003',null,'region','Source Test Region'),
+ ('fa720000-0000-4000-8000-000000000004','fa720000-0000-4000-8000-000000000003',
+  'appellation','Source Test Appellation');
+insert into public.wine_reference_entities(id,entity_type) values
+ ('fa720000-0000-4000-8000-000000000005','producer'),
+ ('fa720000-0000-4000-8000-000000000006','product'),
+ ('fa720000-0000-4000-8000-000000000007','release');
+insert into public.wine_reference_producers(id,canonical_name)
+values ('fa720000-0000-4000-8000-000000000005','Source Test Producer');
+insert into public.wine_reference_products(id,producer_id,canonical_name)
+values ('fa720000-0000-4000-8000-000000000006',
+ 'fa720000-0000-4000-8000-000000000005','Source Test Cuvée');
+insert into public.wine_reference_releases(id,product_id,vintage_year)
+values ('fa720000-0000-4000-8000-000000000007',
+ 'fa720000-0000-4000-8000-000000000006',2022);
 insert into public.enrichment_curator_eligibilities(user_id,display_name,profile_scopes,rationale,granted_by)
 values ('fa720000-0000-4000-8000-000000000001','Synthetic curator',array['drinking-window'],
  'Checks profile preview source isolation.', 'database-test');
@@ -14,17 +30,17 @@ values ('fa720000-0000-4000-8000-000000000002',
  (select coalesce(max(version_number),0)+1 from public.drinking_window_reference_versions));
 
 select set_config('app.source_producer',(select id::text from public.wine_reference_producers
- where canonical_name='Jean-Marc Burgaud' limit 1),true);
+ where canonical_name='Source Test Producer' limit 1),true);
 select set_config('app.source_product',(select id::text from public.wine_reference_products
  where producer_id=current_setting('app.source_producer')::uuid
- and private.normalize_wine_reference_text(canonical_name) like '%cote du py%' limit 1),true);
+ and private.normalize_wine_reference_text(canonical_name) like '%source test cuvee%' limit 1),true);
 select set_config('app.source_profile', (public.import_drinking_window_profile_exchange($profile$
 {
  "format":"cellarmanager.producer_research","schema_version":"1.1.0","dataset_version":"1.0.0",
  "scope":"producer_independent_of_any_household","status":"draft_for_curator_review",
- "producer":{"name":"Jean-Marc Burgaud"},
- "cuvees":[{"id":"known","name":"Côte du Py","region":"Beaujolais","appellation":"Morgon","color":"red"},
-   {"id":"missing","name":"Synthetic Missing Cuvée","region":"Beaujolais","appellation":"Morgon","color":"red"}],
+ "producer":{"name":"Source Test Producer"},
+ "cuvees":[{"id":"known","name":"Source Test Cuvée","region":"Source Test Region","appellation":"Source Test Appellation","color":"red"},
+   {"id":"missing","name":"Synthetic Missing Cuvée","region":"Source Test Region","appellation":"Source Test Appellation","color":"red"}],
  "sources":[{"id":"first","url":"https://example.org/first-wine"},
    {"id":"second","url":"https://example.org/second-wine"}],
  "exact_release_calibrations":[

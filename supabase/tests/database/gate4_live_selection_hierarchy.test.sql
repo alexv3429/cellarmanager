@@ -40,6 +40,15 @@ insert into public.wines(id,household_id,producer,cuvee,vintage,color,area,appel
   'Other Producer','Other Cuvée',2022,'red','Hierarchy Test Region','Hierarchy Other Appellation',750,null,null),
  ('fd200000-0000-4000-8000-000000000013','fd200000-0000-4000-8000-000000000003',
   'Other Producer','Other Cuvée',2021,'red','Hierarchy Test Region','Hierarchy Other Appellation',750,null,null);
+-- Forty additional deterministic local wines exercise reuse across a compact
+-- synthetic cellar, independent of any imported household or real profile.
+insert into public.wines(id,household_id,producer,cuvee,vintage,color,area,appellation,format_ml)
+select md5('gate4-hierarchy-synthetic-' || n)::uuid,
+ 'fd200000-0000-4000-8000-000000000003', 'Synthetic producer ' || n,
+ 'Synthetic cuvée ' || n, case when n between 21 and 30 then 2021 else 2022 end,
+ case when n > 30 then 'white' else 'red' end, 'Hierarchy Test Region',
+ case when n <= 10 then 'Hierarchy Test Appellation' else 'Hierarchy Other Appellation' end, 750
+from generate_series(1,40) n;
 insert into public.drinking_window_reference_versions(id,version_number) values
  ('fd200000-0000-4000-8000-000000000014',998773);
 insert into public.drinking_window_reference_rows
@@ -85,6 +94,22 @@ select is((select concat_ws('/',r->>'first_trial_year',r->>'best_start_year',r->
  '2023/2026/2032','All three regional dates come from one reference');
 select is(public.get_wine_maturity('fd200000-0000-4000-8000-000000000013')
  ->> 'effective_source','unavailable','Another vintage does not inherit a reference window');
+select is((select count(*) from generate_series(1,10) n
+ where public.get_wine_maturity(md5('gate4-hierarchy-synthetic-' || n)::uuid)
+ #>> '{reference,matched_scope}' = 'appellation'),10::bigint,
+ 'An appellation window is reusable across ten matching synthetic wines');
+select is((select count(*) from generate_series(11,20) n
+ where public.get_wine_maturity(md5('gate4-hierarchy-synthetic-' || n)::uuid)
+ #>> '{reference,matched_scope}' = 'region'),10::bigint,
+ 'The region fallback serves ten wines outside that appellation');
+select is((select count(*) from generate_series(21,30) n
+ where public.get_wine_maturity(md5('gate4-hierarchy-synthetic-' || n)::uuid)
+ ->> 'effective_source' = 'unavailable'),10::bigint,
+ 'Ten wines of another vintage never inherit the reference');
+select is((select count(*) from generate_series(31,40) n
+ where public.get_wine_maturity(md5('gate4-hierarchy-synthetic-' || n)::uuid)
+ ->> 'effective_source' = 'unavailable'),10::bigint,
+ 'Ten white wines never inherit a red-only reference');
 select is((select row->>'first_trial_year' from jsonb_array_elements(
  public.get_household_maturity_overview('fd200000-0000-4000-8000-000000000003')) row
  where row->>'wine_id'='fd200000-0000-4000-8000-000000000012'),

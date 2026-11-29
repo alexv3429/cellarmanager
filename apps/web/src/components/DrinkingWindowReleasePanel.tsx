@@ -122,11 +122,12 @@ export function DrinkingWindowReleasePanel({ householdId, isOnline, onChanged, p
         setImpact(null)
       }}>
         {workspace?.versions.map((version) => <option key={version.versionId} value={version.versionId}>
-          {version.versionNumber} · {t(version.status === "draft" ? "Unpublished draft" : "Published reference")} · {version.rowCount} {t("windows")}
+          {version.versionNumber} · {t(version.status === "draft" ? "Unpublished draft" : version.status === "active" ? "Published reference" : "Previous reference")} · {version.rowCount} {t("windows")}
         </option>)}
       </select>
     </label>
     {selected ? <div className="drinking-window-review-staging">
+      {selected.status === "superseded" ? <p>{t("To restore this previous reference, copy it to a new draft and review it before publishing.")}</p> : null}
       <button type="button" disabled={!isOnline || busy} onClick={() => void act("copy")}>{t("Copy into a new working version")}</button>
       {selected.status === "draft" ? <>
         <ExactReleaseDraftEditor versionId={selected.versionId} isOnline={isOnline} onChanged={draftChanged} />

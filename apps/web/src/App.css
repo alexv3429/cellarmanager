@@ -3681,6 +3681,7 @@
 }
 
 .wine-maturity__explanation > summary,
+.wine-maturity__calibration > summary,
 .wine-maturity__override > summary {
   color: var(--text-h);
   cursor: pointer;

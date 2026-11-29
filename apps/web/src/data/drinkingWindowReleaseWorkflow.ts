@@ -30,7 +30,7 @@ function text(value: unknown): string {
 export interface ReferenceVersionSummary {
   versionId: string
   versionNumber: number
-  status: "draft" | "active"
+  status: "draft" | "active" | "superseded"
   rowCount: number
   latestPreflight: { issueCount: number; contentSha256: string; checkedAt: string } | null
 }
@@ -50,7 +50,7 @@ export async function getReleaseWorkspace(options: RpcOptions = {}): Promise<Rel
     versions: result.versions.map((value: unknown) => {
       const version = object(value)
       const preflight = version.latest_preflight === null ? null : object(version.latest_preflight)
-      if (version.status !== "draft" && version.status !== "active") throw new Error("Invalid version status")
+      if (version.status !== "draft" && version.status !== "active" && version.status !== "superseded") throw new Error("Invalid version status")
       if (!Number.isInteger(version.version_number) || !Number.isInteger(version.row_count)) {
         throw new Error("Invalid release workflow response")
       }

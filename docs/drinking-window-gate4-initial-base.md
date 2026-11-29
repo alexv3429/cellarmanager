@@ -14,6 +14,10 @@ Read-only audit findings: substantial generic selection, import, publication and
 
 Close Gate 4 using the roadmap's synthetic functional, security, migration and CI evidence. Close Gate 5 using deployment and postflight evidence, including simple mobile wine-card UX and separate permission-controlled curator workflows. No fictitious profile may become genuine public advice. No tests were executed as part of this read-only audit; these findings are not a passing acceptance report.
 
+### Implementation and validation — 29 November 2026
+
+The closure implementation and evidence are tracked in the [release record](drinking-window-release-plan.md#gate-4-closure-evidence--29-november-2026). It uses a newly initialized local project and synthetic, rollback-only households and profiles, not the historical real-data audit below. It adds a reviewed-copy path for a superseded reference and simplifies the everyday wine panel; no real profile or cellar has been changed. The additional migration has been applied only to the isolated local database and must not be assumed deployed. Required hosted CI and owner merge are still pending.
+
 ## Input and reproducibility
 
 - Owner bundle: `CellarManager_23_profils_audit_qualite_2026-10-26.zip`, SHA-256

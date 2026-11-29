@@ -548,6 +548,16 @@ export function WineMaturityPanel({
     : null
   const displayedRecommendation = activePersonalizedModel ?? model
   const displayedYears = override ?? activeProducerRule ?? effectiveReference ?? displayedRecommendation
+  const currentYear = new Date().getFullYear()
+  const currentWindowStatus = displayedYears
+    ? currentYear < displayedYears.firstTrialYear
+      ? "Wait before tasting"
+      : currentYear < displayedYears.bestStartYear
+        ? "Ready to start tasting"
+        : currentYear <= displayedYears.bestEndYear
+          ? "In its probable optimal period"
+          : "Past its probable optimum — taste and reassess"
+    : null
   // A cellar-wide rule must never silently inherit this member's personal shift.
   const producerRuleSuggestedYears = result?.producerRules?.selected ?? override ?? activeReference ?? model
   const inlineProfileIds = new Set(
@@ -590,7 +600,6 @@ export function WineMaturityPanel({
       <div className="wine-detail-section-heading">
         <div>
           <h2 id="wine-maturity-heading">{t("When to drink")}</h2>
-          <p>{t("Canonical guidance from reviewed profiles, with private preferences and manual windows kept visibly separate.")}</p>
         </div>
       </div>
 
@@ -614,7 +623,7 @@ export function WineMaturityPanel({
 
       {!isLoading && isOnline && result && projection === null && !activeReference && !activeProducerRule && !override ? (
         <Notice tone={result.demandStatus === "needs-review" ? "warning" : undefined}>
-          {result.demandStatus === "needs-review"
+          {result.demandStatus === "needs-review" || result.effectiveSource === "unavailable"
             ? result.assessmentReason
               ? t(maturityAssessmentReasonMessage(result.assessmentReason))
               : t("Not assessed: no reviewed profile safely matches this wine yet. No range has been guessed.")
@@ -646,18 +655,14 @@ export function WineMaturityPanel({
                       : t(model?.stateLabel ?? "")}
               </span>
               <h3>
-                {override
-                  ? t("Your maturity window")
-                  : activeProducerRule
-                    ? t("Your cellar’s producer window")
-                  : activeReference
-                    ? t("Reviewed drinking window")
+                {override || activeProducerRule || activeReference
+                    ? t(currentWindowStatus ?? "Reviewed drinking window")
                     : t(displayedRecommendation?.headline ?? model?.headline ?? "")}
               </h3>
               <p>
-                {override?.note ?? activeProducerRule?.note ?? (activeReference
-                  ? activeReference.rationale
-                  : t(displayedRecommendation?.message ?? model?.message ?? ""))}
+                {override?.note ?? activeProducerRule?.note ?? (!activeReference
+                  ? t(displayedRecommendation?.message ?? model?.message ?? "")
+                  : null)}
               </p>
             </div>
             <span className="wine-maturity__confidence">
@@ -703,6 +708,11 @@ export function WineMaturityPanel({
             {" "}{t("The end of the optimal period is not an expiry date.")}
           </p> : null}
 
+          {activeReference?.rationale ? <details className="wine-maturity__explanation">
+            <summary>{t("Why these dates?")}</summary>
+            <p>{activeReference.rationale}</p>
+          </details> : null}
+
           {activeReference && (activeReference.personalYearShift ?? 0) !== 0 ? (
             <p className="wine-maturity__confidence">
               {t("Shared dates")}: {activeReference.firstTrialYear} / {activeReference.bestStartYear}–{activeReference.bestEndYear}.
@@ -715,13 +725,10 @@ export function WineMaturityPanel({
             {" "}{t("These dates belong to this cellar; personal timing is not added again.")}
           </p> : null}
 
-          <section
-            aria-labelledby="maturity-calibration-heading"
-            className="wine-maturity__calibration"
-          >
+          <details className="wine-maturity__calibration">
+            <summary id="maturity-calibration-heading">{t("Your timing preference")}</summary>
             <header>
               <div>
-                <h3 id="maturity-calibration-heading">{t("Your timing preference")}</h3>
                 <p>{activeProducerRule
                   ? t("Your cellar’s explicit dates take priority; your personal timing is not applied a second time.")
                   : activeReference
@@ -796,7 +803,7 @@ export function WineMaturityPanel({
                 ) : null}
               </div>
             </form>
-          </section>
+          </details>
 
           {projection?.storage ? (
             <div className="wine-maturity__storage">
@@ -957,7 +964,7 @@ export function WineMaturityPanel({
           </div> : null}
 
           {canManageCellar ? <details className="wine-maturity__override">
-            <summary>{override ? "Edit your window" : "Adjust this window"}</summary>
+            <summary>{t(override ? "Edit your window" : "Adjust this window")}</summary>
             <p>{activeReference
               ? t("Your values take priority; the reviewed reference remains unchanged.")
               : activeProducerRule

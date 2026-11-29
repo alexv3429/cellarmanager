@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
-import { previewPublicationImpact } from "./drinkingWindowReleaseWorkflow"
+import { getReleaseWorkspace, previewPublicationImpact } from "./drinkingWindowReleaseWorkflow"
+
+it("accepts previous versions while rejecting unknown lifecycle states", async () => {
+  const version = { version_id: "older", version_number: 1, status: "superseded", row_count: 3, latest_preflight: null }
+  const rpc = vi.fn().mockResolvedValue({ data: { can_publish: true, versions: [version] }, error: null })
+  expect((await getReleaseWorkspace({ rpc })).versions[0]).toMatchObject({ versionId: "older", status: "superseded" })
+  rpc.mockResolvedValue({ data: { can_publish: true, versions: [{ ...version, status: "unknown" }] }, error: null })
+  await expect(getReleaseWorkspace({ rpc })).rejects.toThrow("Invalid version status")
+})
 
 describe("publication impact preview", () => {
   it("continues until the server finishes, and returns only aggregate results", async () => {
