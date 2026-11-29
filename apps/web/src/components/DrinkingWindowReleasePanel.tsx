@@ -85,7 +85,10 @@ export function DrinkingWindowReleasePanel({ householdId, isOnline, onChanged, p
         setMessage(checked.issueCount === 0 ? t("Draft checks passed. You can preview it in your cellar, then publish it for all cellars.")
           : t("{count} issues still block this draft.", { count: String(checked.issueCount) }))
       } else if (action === "impact") {
-        const preview = await previewPublicationImpact(selectedId)
+        setMessage(t("Checking the impact across cellars…"))
+        const preview = await previewPublicationImpact(selectedId, {
+          onProgress: (count) => setMessage(t("Checking the impact: {count} wines processed…", { count: String(count) })),
+        })
         setImpact(preview)
         setMessage(t("Publication impact preview recorded. Check the counts before publishing."))
       } else if (action === "pilot") {
@@ -119,11 +122,12 @@ export function DrinkingWindowReleasePanel({ householdId, isOnline, onChanged, p
         setImpact(null)
       }}>
         {workspace?.versions.map((version) => <option key={version.versionId} value={version.versionId}>
-          {version.versionNumber} · {t(version.status === "draft" ? "Unpublished draft" : "Published reference")} · {version.rowCount} {t("windows")}
+          {version.versionNumber} · {t(version.status === "draft" ? "Unpublished draft" : version.status === "active" ? "Published reference" : "Previous reference")} · {version.rowCount} {t("windows")}
         </option>)}
       </select>
     </label>
     {selected ? <div className="drinking-window-review-staging">
+      {selected.status === "superseded" ? <p>{t("To restore this previous reference, copy it to a new draft and review it before publishing.")}</p> : null}
       <button type="button" disabled={!isOnline || busy} onClick={() => void act("copy")}>{t("Copy into a new working version")}</button>
       {selected.status === "draft" ? <>
         <ExactReleaseDraftEditor versionId={selected.versionId} isOnline={isOnline} onChanged={draftChanged} />

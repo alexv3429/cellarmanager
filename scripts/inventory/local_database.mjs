@@ -3,7 +3,12 @@ import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { readdir } from "node:fs/promises"
 
-const container = "supabase_db_cellarmanager"
+export function localTestContainer(name) {
+  assert.equal(name.trim(), name, "Container names cannot contain surrounding whitespace")
+  assert.match(name, /^supabase_db_[a-z0-9_]+$/,
+    "Acceptance requires a local Supabase database container name")
+  return name
+}
 
 export function temporaryDatabaseName(name) {
   assert.equal(name.trim(), name, "Database names cannot contain surrounding whitespace")
@@ -44,6 +49,7 @@ function processCommand(args, input, timeout = 60_000) {
 }
 
 export async function createLocalDatabase() {
+  const container = localTestContainer(process.env.CELLARMANAGER_TEST_DB_CONTAINER || "supabase_db_cellarmanager")
   const endpoint = localDockerEndpoint(process.env.DOCKER_HOST || await processCommand(
     ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], "",
   ).done)

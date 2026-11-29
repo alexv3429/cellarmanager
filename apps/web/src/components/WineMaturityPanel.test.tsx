@@ -85,6 +85,45 @@ describe("wine maturity manual window", () => {
     expect(container.querySelector('input[name="drinkByYear"]')).toBeNull()
   })
 
+  it("keeps the everyday status and source visible while details and adjustment are optional", async () => {
+    const reviewed = maturity(null, false)
+    const year = new Date().getFullYear()
+    reviewed.reference = {
+      ...reviewed.reference!, firstTrialYear: year - 2,
+      bestStartYear: year - 1, bestEndYear: year + 2,
+      rationale: "A longer synthetic explanation of these dates.",
+    }
+    vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" />))
+
+    expect(container.querySelector('.wine-maturity__summary h3')?.textContent).toBe('In its probable optimal period')
+    expect(container.querySelector('.wine-maturity__badge')?.textContent).toBe('Reviewed reference')
+    expect(container.querySelectorAll('.wine-maturity__window dd')).toHaveLength(3)
+    const explanation = container.querySelector('details.wine-maturity__explanation') as HTMLDetailsElement
+    expect(explanation.open).toBe(false)
+    expect(explanation.textContent).toContain('A longer synthetic explanation')
+    expect((container.querySelector('details.wine-maturity__calibration') as HTMLDetailsElement).open).toBe(false)
+    expect(container.querySelector('.wine-maturity__producer-rule')).toBeNull()
+  })
+
+  it("does not describe a wine beyond the optimum as expired", async () => {
+    const reviewed = maturity(null, false)
+    const year = new Date().getFullYear()
+    reviewed.reference = { ...reviewed.reference!, firstTrialYear: year - 4, bestStartYear: year - 3, bestEndYear: year - 1 }
+    vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" />))
+    expect(container.querySelector('.wine-maturity__summary h3')?.textContent).toBe('Past its probable optimum — taste and reassess')
+  })
+
+  it("shows an honest unavailable state instead of implying an assessment is underway", async () => {
+    vi.mocked(getWineMaturity).mockResolvedValue({ ...maturity(null, false),
+      effectiveSource: 'unavailable', reference: null, demandStatus: null })
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" />))
+    expect(container.textContent).toContain('Not assessed: no reviewed profile safely matches this wine yet')
+    expect(container.textContent).not.toContain('Assessment is being prepared')
+    expect(container.querySelector('.wine-maturity__window')).toBeNull()
+  })
+
   it("keeps a legacy personal fourth year visible and explicitly clearable", async () => {
     vi.mocked(getWineMaturity).mockResolvedValue(maturity(2040, true))
     await act(async () => root.render(<WineMaturityPanel canManageCellar householdId="household-1" isOnline wineId="wine-1" />))
@@ -134,7 +173,7 @@ describe("wine maturity manual window", () => {
     }
     reviewed.producerRules = {
       status: "ok",
-      context: { producerName: "Burgaud", appellationName: "Morgon", regionName: "Beaujolais", vintageYear: 2022 },
+      context: { producerName: "Burgaud", productName: "Côte du Py", appellationName: "Morgon", regionName: "Beaujolais", vintageYear: 2022 },
       applicable: [], selected: null,
     }
     vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
@@ -153,5 +192,21 @@ describe("wine maturity manual window", () => {
     expect(setHouseholdProducerWindowRule).toHaveBeenCalledWith(
       "wine-1", "product", { firstTrialYear: 2025, bestStartYear: 2028, bestEndYear: 2035 }, "Our cellar's preference",
     )
+  })
+
+  it("offers a producer-appellation rule when the wine has no shared product", async () => {
+    const reviewed = maturity(null, false)
+    reviewed.producerRules = {
+      status: "ok",
+      context: { producerName: "Jacques Carillon", productName: null,
+        appellationName: "Puligny-Montrachet Premier Cru", regionName: "Bourgogne", vintageYear: 2022 },
+      applicable: [], selected: null,
+    }
+    vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
+    await act(async () => root.render(<WineMaturityPanel canManageCellar householdId="household-1" isOnline wineId="wine-1" />))
+    const select = container.querySelector('.wine-maturity__producer-rule select[name="scope"]') as HTMLSelectElement
+    expect(select.value).toBe("producer_appellation")
+    expect(select.querySelector('option[value="product"]')).toBeNull()
+    expect(select.querySelector('option[value="producer_region"]')).not.toBeNull()
   })
 })
