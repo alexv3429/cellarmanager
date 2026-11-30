@@ -75,6 +75,31 @@ where id='fd200000-0000-4000-8000-000000000014';
 update private.drinking_window_runtime_switch set enabled=true,
  version_id='fd200000-0000-4000-8000-000000000014' where singleton;
 
+-- A selective draft references the same published facts without copying them.
+-- It is never activated here: the incomplete-publication guard remains on.
+insert into public.drinking_window_reference_versions(id,version_number)
+values ('fd200000-0000-4000-8000-000000000018',998774);
+insert into private.drinking_window_version_lineage(version_id,base_version_id,profile_kind,profile_id,created_by)
+values ('fd200000-0000-4000-8000-000000000018','fd200000-0000-4000-8000-000000000014',
+ 'producer','fd200000-0000-4000-8000-000000000007','fd200000-0000-4000-8000-000000000001');
+insert into private.drinking_window_version_members(version_id,reference_row_id,identity_key,subject_sha256)
+select 'fd200000-0000-4000-8000-000000000018',id,repeat('0',64),repeat('0',64)
+from public.drinking_window_reference_rows where version_id='fd200000-0000-4000-8000-000000000014';
+select is((select matched_scope from private.drinking_window_preview_draft_match_for_wine(
+ 'fd200000-0000-4000-8000-000000000010','fd200000-0000-4000-8000-000000000018',
+ 'fd200000-0000-4000-8000-000000000007','fd200000-0000-4000-8000-000000000008',
+ 'fd200000-0000-4000-8000-000000000009','fd200000-0000-4000-8000-000000000005',
+ 'fd200000-0000-4000-8000-000000000004','red',2022,null)),
+ 'release','A selective snapshot retains exact producer priority');
+select is((select matched_scope from private.drinking_window_preview_draft_match_for_wine(
+ 'fd200000-0000-4000-8000-000000000011','fd200000-0000-4000-8000-000000000018',null,null,null,
+ 'fd200000-0000-4000-8000-000000000005','fd200000-0000-4000-8000-000000000004','red',2022,null)),
+ 'appellation','A selective snapshot retains appellation fallback');
+select is((select matched_scope from private.drinking_window_preview_draft_match_for_wine(
+ 'fd200000-0000-4000-8000-000000000012','fd200000-0000-4000-8000-000000000018',null,null,null,
+ 'fd200000-0000-4000-8000-000000000006','fd200000-0000-4000-8000-000000000004','red',2022,null)),
+ 'region','A selective snapshot retains regional fallback');
+
 set local role authenticated;
 set local request.jwt.claim.sub = 'fd200000-0000-4000-8000-000000000001';
 select is(public.get_wine_maturity('fd200000-0000-4000-8000-000000000010')

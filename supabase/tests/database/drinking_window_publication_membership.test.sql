@@ -70,6 +70,16 @@ select is((select result->>'base_version_id' from synthetic_revision_result),
 select is((select count(*) from private.drinking_window_version_members
  where version_id=(select (result->>'version_id')::uuid from synthetic_revision_result)),1::bigint,
  'The baseline contains the existing published window by reference');
+select is((select reference_row_id from public.drinking_window_preview_draft_match(
+ (select (result->>'version_id')::uuid from synthetic_revision_result),null,null,null,null,
+ 'fa720000-0000-4000-8000-000000000002','red',2022,null,null)),
+ 'fa720000-0000-4000-8000-000000000006'::uuid,
+ 'The selector reads an unchanged fact from its original version');
+select is((select reference_row_id from public.drinking_window_preview_draft_match(
+ 'fa720000-0000-4000-8000-000000000003',null,null,null,null,
+ 'fa720000-0000-4000-8000-000000000002','red',2022,null,null)),
+ 'fa720000-0000-4000-8000-000000000006'::uuid,
+ 'The selector still reads historical versions that own their rows');
 select is((private.prepare_drinking_window_revision('fa720000-0000-4000-8000-000000000010','region','fa720000-0000-4000-8000-000000000002')->>'version_id'),
  (select result->>'version_id' from synthetic_revision_result),'Retrying the same request reuses the revision');
 select throws_ok($test$select private.prepare_drinking_window_revision('fa720000-0000-4000-8000-000000000010',
@@ -115,6 +125,11 @@ select is(jsonb_array_length(private.preview_drinking_window_revision(
 select is((private.preview_drinking_window_revision(
  (select (result->>'version_id')::uuid from synthetic_revision_result))->>'publication_ready')::boolean,false,
  'A preparation preview is never represented as publication approval');
+select is((select reference_row_id from public.drinking_window_preview_draft_match(
+ (select (result->>'version_id')::uuid from synthetic_revision_result),null,null,null,null,
+ 'fa720000-0000-4000-8000-000000000002','red',2022,null,null)),
+ 'fa720000-0000-4000-8000-000000000006'::uuid,
+ 'Staging a correction does not silently change the effective snapshot');
 create temporary table synthetic_removal_revision as
 select private.prepare_drinking_window_revision('fa720000-0000-4000-8000-000000000013','region','fa720000-0000-4000-8000-000000000002') result;
 select lives_ok($test$select private.stage_drinking_window_revision_change(
@@ -198,6 +213,14 @@ where id='fa720000-0000-4000-8000-000000000003';
 update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('b',64)
 where id='fa720000-0000-4000-8000-000000000005';
 select set_config('app.drinking_window_publication','off',true);
+create temporary table synthetic_group_revision as
+select private.prepare_drinking_window_revision('fa720000-0000-4000-8000-000000000016',
+ 'region','fa720000-0000-4000-8000-000000000002') result;
+select is((select reference_row_id from public.drinking_window_preview_draft_match(
+ (select (result->>'version_id')::uuid from synthetic_group_revision),null,null,null,null,
+ 'fa720000-0000-4000-8000-000000000002','red',2024,null,null)),
+ 'fa720000-0000-4000-8000-000000000012'::uuid,
+ 'A reused grouped fact retains its original group membership');
 select is((select count(*) from private.drinking_window_snapshot_issues('fa720000-0000-4000-8000-000000000004')
  where issue_code='stale_base'),1::bigint,'A changed active base is detected, rather than overwritten');
 select throws_ok($test$delete from private.drinking_window_version_members
