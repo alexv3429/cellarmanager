@@ -5,6 +5,9 @@ the owner's clarified product vision with repository code. It is not an audit
 of live data quality, an assertion that all reviewed profiles are published,
 or permission to modify any remote service. The PR's administration changes
 are a draft and their synthetic preview is not the official application.
+The accepted target in [ADR 009](adr/009-common-sql-reference-library.md) is a
+relational, queryable PostgreSQL common reference; source JSON remains a
+contribution/provenance artifact and is not the operational authority.
 
 ## Existing foundations to reuse
 

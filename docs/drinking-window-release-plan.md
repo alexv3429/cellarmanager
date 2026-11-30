@@ -27,7 +27,12 @@ The product contract's 30 November common-library architecture and 25 November d
 
 All work remains in the existing **PR #234** unless the owner explicitly
 changes that decision. The library is common, durable and independent of
-cellars; imports are contributions, not separate producer identities. Reuse
+cellars. The operational source of truth is the normalized, relational,
+SQL-queryable knowledge reference in Supabase PostgreSQL, preferably in the
+same database behind strict logical and permission boundaries. JSON is for
+import, export and provenance; imports are contributions, not separate
+producer identities. [ADR 009](adr/009-common-sql-reference-library.md)
+records this architecture and its access safeguards. Reuse
 the existing canonical producer/product/release/package and geographic-place
 identities and their aliases; LWIN is an attributed source, not a mandatory
 identity. The [evidence-based audit](shared-reference-library-audit.md)

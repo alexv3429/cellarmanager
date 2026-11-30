@@ -13,7 +13,14 @@ feature.
 
 The CellarManager reference library is a durable, evolving **common knowledge
 base**, independent of any household. It is not a list of uploaded files and
-is not limited to drinking windows. Producer, cuvée, vintage/release, bottle
+is not limited to drinking windows. Its operational source of truth is the
+normalized relational SQL reference in Supabase PostgreSQL, logically and
+securely separated from household data within the preferred single database.
+It must be directly queryable by subject and relationship through authorized
+SQL/API access. JSON is an import/export and provenance format, not the runtime
+reference; retaining the original JSON does not replace relationally integrated
+knowledge. See [ADR 009](adr/009-common-sql-reference-library.md).
+Producer, cuvée, vintage/release, bottle
 format, appellation and region identities, their curated aliases and
 relationships, known characteristics, oenological profiles, source pointers,
 rights and revision history form the shared reference. Household inventories,
