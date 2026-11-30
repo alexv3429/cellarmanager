@@ -13,18 +13,52 @@ an incidental part of these checks.
   deployment `2a6b9ea7-030b-4ed4-82cb-e2f534fda204` is serving a frontend
   containing the new curator and previous-version interface. The signed-in
   curator administration and publication screen were opened read-only.
-- The linked `cellarmanager-v02-dev` migration ledger and `db push --dry-run`
-  agree: exactly `20261129120000_drinking_window_restore_previous_version.sql`
-  remains pending. The current two RPCs support drafts and active versions;
-  their new superseded-version support is absent until this migration. A web
-  regression test verifies that the new client also handles the old response.
+- Before deployment, the linked `cellarmanager-v02-dev` migration ledger and
+  `db push --dry-run` agreed that only
+  `20261129120000_drinking_window_restore_previous_version.sql` was pending.
+  This migration is now applied, as recorded below. A web regression test
+  also verifies that the frontend handles the preceding schema response.
 - The shared runtime switch is off and no shared reference version is active.
   Thus **the app is not yet serving shared profile-based recommendations**.
   Applying the migration alone changes neither this switch nor publication.
   Existing model estimates remain a labelled transition, not shared advice.
 - Local Supabase CLI: **2.117.0**. No remote schema, wines, holdings,
   profiles, permissions, runtime switch or publication were changed during
-  the preflight described here.
+  the initial preflight; the authorized schema change is recorded below.
+
+## Authorized migration — 30 November 2026
+
+The owner authorized exclusively migration `20261129120000`, with no profile
+publication, runtime activation, cellar data changes or automatic PR merge.
+The linked project was confirmed as `cellarmanager-v02-dev` and two dry runs,
+including one immediately before application, listed this one migration and no
+seeds or roles. Before the push the preflight showed both previous-version
+functions on their old behavior, no active shared reference, the runtime off,
+anonymous execution denied and the emergency switch restricted to service role.
+
+A fresh protected backup was made under
+`/private/tmp/cellarmanager-gate5-production-20261130.HME3o5/` (directory
+mode 0700, files mode 0600), and successfully restored into a new isolated
+local database `cm_gate5_backup_verify_20261130`. Its restored checksums for
+wines, holdings, reference rows, reference versions and the runtime switch
+matched the live preflight exactly. The fresh clone also accepted the migration
+and returned the expected two-function privileges. The schema export SHA-256
+was `dfc55949672364e19394eccbb609961fe22a18a1849da8f273d07e8375e8d401`;
+the data export SHA-256 was
+`741c15b0928a471c51d5e806e6d10f484f480d1987ed6746f5a0b0ae70563e6d`.
+The separate-dump, temporary-storage and scope limitations below still apply.
+The data-only export warned about circular foreign keys; the isolated restore
+completed with trigger checks disabled for that local restore session only.
+
+The push reported exactly the authorized migration and no seeds or roles.
+Postflight at approximately 09:07 CET confirmed the migration in the ledger,
+no remaining migrations, both functions supporting superseded versions,
+unchanged execution privileges, runtime still off and no active reference.
+The five protected-data checksums matched their preflight values. On the
+official desktop application, the curator workspace and publication screen
+opened, and an existing wine card showed its dates as a **model estimate**.
+These are read-only smoke checks, not proof of active shared guidance or
+desktop/iPhone owner acceptance. PR #234 was not merged.
 
 ## Rehearsal and recovery evidence
 
