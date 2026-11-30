@@ -58,7 +58,7 @@ export function CommonFactsPanel({ subject, isOnline }: { subject: CommonSubject
             {source.url?.startsWith("https://") ? <a href={source.url}>{source.name}</a> : source.name}
             {` · ${t(source.role)} · ${t(source.status)} · ${t(source.rights)}`}
           </li>)}</ul></details> : <span>{t("No source is recorded for this fact.")}</span>}
-          {item.family === "narrative" && item.status === "reviewed" && !editor ?
+          {item.status === "reviewed" && !editor ?
             <button type="button" disabled={!isOnline} onClick={() => setEditor(item)}>{t("Prepare a correction")}</button> : null}
           {item.status === "draft" && isOnline ? <CommonFactSourcePicker revisionId={item.id}
             onSaved={() => setRevision((value) => value + 1)} /> : null}

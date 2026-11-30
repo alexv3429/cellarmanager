@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { attachFactSource, createNarrativeDraft, getCommonSubjectFacts, getFactSources, reviewFact } from "./commonLibraryFacts"
+import { attachFactSource, createGrapeDraft, createNarrativeDraft, createStructureDraft, getCommonSubjectFacts, getFactSources, reviewFact } from "./commonLibraryFacts"
 
 const narrative = { id: "f1", family: "narrative", origin: "producer_statement", status: "reviewed", published: true,
   predecessor_id: null, first_vintage_year: null, last_vintage_year: null, wine_color: null,
@@ -35,6 +35,14 @@ describe("common fact curation client", () => {
     expect((await getFactSources("revision", { rpc })).items[0].name).toBe("Source")
     await attachFactSource("revision", "source", { rpc })
     expect(rpc).toHaveBeenLastCalledWith("attach_common_library_fact_evidence", { p_revision_id: "revision", p_evidence_id: "source", p_role: "supports" })
+  })
+  it("creates typed grape and sensory facts without publishing", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { revision_id: "revision", published: false }, error: null })
+    const scope = { requestId: "request", kind: "product" as const, subjectId: "product", origin: "editorial_estimate" as const }
+    await createGrapeDraft({ ...scope, grape: "Synthetic grape", percentage: 40 }, { rpc })
+    expect(rpc).toHaveBeenLastCalledWith("create_common_library_grape_draft", expect.objectContaining({ p_grape_name: "Synthetic grape", p_percentage: 40 }))
+    await createStructureDraft({ ...scope, dimensions: { acidity: 4, body: 2 } }, { rpc })
+    expect(rpc).toHaveBeenLastCalledWith("create_common_library_structure_draft", expect.objectContaining({ p_acidity: 4, p_body: 2, p_tannin: null }))
   })
   it("submits the fingerprint of the information the curator reviewed", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: { published: false }, error: null })

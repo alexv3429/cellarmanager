@@ -79,6 +79,17 @@ export interface NarrativeDraft {
   firstVintage?: number | null; lastVintage?: number | null; color?: string | null
   confidence?: number | null
 }
+export interface StructuredDraft {
+  requestId: string; kind: CommonSubjectKind; subjectId: string; origin: FactOrigin
+  predecessorId?: string | null; firstVintage?: number | null; lastVintage?: number | null
+  color?: string | null; confidence?: number | null
+}
+function structuredScope(draft: StructuredDraft): Record<string, unknown> {
+  return { p_request_id: draft.requestId, p_subject_kind: draft.kind, p_subject_id: draft.subjectId,
+    p_origin: draft.origin, p_predecessor_id: draft.predecessorId ?? null,
+    p_first: draft.firstVintage ?? null, p_last: draft.lastVintage ?? null,
+    p_color: draft.color ?? null, p_confidence: draft.confidence ?? null }
+}
 async function callFact(name: string, args: Record<string, unknown>, options: Options = {}): Promise<Record<string, unknown>> {
   let rpc = options.rpc
   if (!rpc) { const { supabase } = await import("./supabase"); rpc = supabase.rpc.bind(supabase) }
@@ -93,6 +104,20 @@ export async function createNarrativeDraft(draft: NarrativeDraft, options: Optio
     p_predecessor_id: draft.predecessorId ?? null, p_first: draft.firstVintage ?? null,
     p_last: draft.lastVintage ?? null, p_color: draft.color ?? null, p_confidence: draft.confidence ?? null,
   }, options)
+  return text(result.revision_id)
+}
+export async function createGrapeDraft(draft: StructuredDraft & { grape: string; percentage: number | null }, options: Options = {}): Promise<string> {
+  const result = await callFact("create_common_library_grape_draft", { ...structuredScope(draft),
+    p_grape_name: draft.grape, p_percentage: draft.percentage }, options)
+  return text(result.revision_id)
+}
+export type StructureDimension = "body" | "acidity" | "tannin" | "sweetness" | "alcohol" | "freshness" | "savory"
+export async function createStructureDraft(draft: StructuredDraft & { dimensions: Partial<Record<StructureDimension, number>> }, options: Options = {}): Promise<string> {
+  const result = await callFact("create_common_library_structure_draft", { ...structuredScope(draft),
+    p_body: draft.dimensions.body ?? null, p_acidity: draft.dimensions.acidity ?? null,
+    p_tannin: draft.dimensions.tannin ?? null, p_sweetness: draft.dimensions.sweetness ?? null,
+    p_alcohol: draft.dimensions.alcohol ?? null, p_freshness: draft.dimensions.freshness ?? null,
+    p_savory: draft.dimensions.savory ?? null }, options)
   return text(result.revision_id)
 }
 export interface FactSource { id: string; name: string; url: string | null }

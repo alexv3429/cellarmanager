@@ -2,10 +2,10 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createNarrativeDraft } from "../data/commonLibraryFacts"
+import { createGrapeDraft, createNarrativeDraft, createStructureDraft } from "../data/commonLibraryFacts"
 import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
 
-vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn() }))
+vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn(), createGrapeDraft: vi.fn(), createStructureDraft: vi.fn() }))
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })
 
@@ -29,6 +29,23 @@ describe("common fact editor", () => {
     expect(createNarrativeDraft).toHaveBeenCalledWith(expect.objectContaining({ subjectId: "p", predecessorId: "old",
       firstVintage: 2020, lastVintage: 2022, color: "red", confidence: 0.8, language: "en", content: "Corrected history" }))
     expect(saved).toHaveBeenCalledOnce()
+    await act(async () => root.unmount()); container.remove()
+  })
+  it("prepares a grape correction without changing its identity", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+    vi.mocked(createGrapeDraft).mockResolvedValue("new")
+    const saved = vi.fn(), container = document.createElement("div"), root = createRoot(container)
+    document.body.append(container)
+    await act(async () => root.render(<CommonFactDraftEditor
+      subject={{ id: "p", kind: "product", name: "Product", detail: null, parentId: null }}
+      predecessor={{ id: "old", family: "grape", origin: "documented_fact", status: "reviewed", published: true,
+        predecessorId: null, firstVintage: null, lastVintage: null, color: null,
+        values: [{ label: "Grape", value: "Synthetic grape" }, { label: "Proportion", value: "40 %" }], sources: [] }}
+      onSaved={saved} onCancel={() => {}} />))
+    expect(container.querySelector<HTMLInputElement>('input:not([type="number"])')!.disabled).toBe(true)
+    await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
+    expect(createGrapeDraft).toHaveBeenCalledWith(expect.objectContaining({ grape: "Synthetic grape", percentage: 40, predecessorId: "old" }))
+    expect(createStructureDraft).not.toHaveBeenCalled()
     await act(async () => root.unmount()); container.remove()
   })
 })
