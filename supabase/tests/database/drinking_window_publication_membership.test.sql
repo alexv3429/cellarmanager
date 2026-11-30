@@ -29,7 +29,9 @@ values
  ('fa720000-0000-4000-8000-000000000007','fa720000-0000-4000-8000-000000000004','region',
   'fa720000-0000-4000-8000-000000000002','red',2022,true,2025,2027,2031,'Synthetic replacement window.'),
  ('fa720000-0000-4000-8000-000000000008','fa720000-0000-4000-8000-000000000005','region',
-  'fa720000-0000-4000-8000-000000000002','red',2023,true,2025,2027,2031,'Synthetic other draft window.');
+  'fa720000-0000-4000-8000-000000000002','red',2023,true,2025,2027,2031,'Synthetic other draft window.'),
+ ('fa720000-0000-4000-8000-000000000017','fa720000-0000-4000-8000-000000000005','region',
+  'fa720000-0000-4000-8000-000000000002','red',2020,true,2022,2024,2028,'Synthetic unrelated pending window.');
 insert into public.drinking_window_ageing_groups(id,version_id,scope,region_id,wine_color,group_key,definition)
 values ('fa720000-0000-4000-8000-000000000011','fa720000-0000-4000-8000-000000000005',
  'region','fa720000-0000-4000-8000-000000000002','red','synthetic-long-ageing','Synthetic group definition.');
@@ -88,6 +90,9 @@ select throws_ok($test$select private.prepare_drinking_window_revision('fa720000
 create temporary table synthetic_producer_revision as
 select private.prepare_drinking_window_revision('fa720000-0000-4000-8000-000000000015',
  'producer','fa720000-0000-4000-8000-000000000014') result;
+select ok(exists (select 1 from private.drinking_window_revision_readiness_issues(
+ (select (result->>'version_id')::uuid from synthetic_producer_revision)) where issue_code='no_changes'),
+ 'An empty selective revision cannot pass preflight');
 select throws_ok($test$select private.stage_drinking_window_revision_change(
  (select (result->>'version_id')::uuid from synthetic_producer_revision),'add',null,null,
  'fa720000-0000-4000-8000-000000000008',private.drinking_window_selective_subject_hash(
@@ -145,6 +150,90 @@ select lives_ok($test$select private.stage_drinking_window_revision_change(
  'fa720000-0000-4000-8000-000000000012',private.drinking_window_selective_subject_hash(
   'fa720000-0000-4000-8000-000000000012'))$test$,
  'A grouped regional window can be staged');
+select ok(exists (select 1 from private.drinking_window_revision_candidate_issues(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))
+ where issue_code='missing_first_trial_support' and subject_id='fa720000-0000-4000-8000-000000000007'),
+ 'The selected correction still needs evidence for its proposed dates');
+select ok(exists (select 1 from private.drinking_window_revision_candidate_issues(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))
+ where issue_code='missing_current_approval' and subject_id='fa720000-0000-4000-8000-000000000007'),
+ 'The selected correction still needs a current curator decision');
+select ok(exists (select 1 from private.drinking_window_revision_candidate_issues(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))
+ where issue_code='missing_group_definition_support' and subject_id='fa720000-0000-4000-8000-000000000011'),
+ 'A selected grouped window also requires evidence for its group');
+select ok(exists (select 1 from private.drinking_window_revision_readiness_issues(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))
+ where issue_code='missing_current_approval' and subject_id='fa720000-0000-4000-8000-000000000007'),
+ 'The combined preflight retains the missing-approval blocker');
+select ok(jsonb_array_length(private.preview_drinking_window_revision(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))->'readiness_issues')>0,
+ 'The preview exposes the combined preflight blockers');
+select matches(private.preview_drinking_window_revision(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))->>'preflight_sha256',
+ '^[0-9a-f]{64}$','The preview identifies exactly which revision was checked');
+select ok(exists (select 1 from private.drinking_window_revision_readiness_issues(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))
+ where issue_code='missing_change_reason' and subject_id=(select (result->>'change_id')::uuid from synthetic_change_result)),
+ 'A change without an explanation remains blocked');
+create temporary table synthetic_change_note as
+select private.record_drinking_window_revision_change_reason(
+ (select (result->>'change_id')::uuid from synthetic_change_result),'Synthetic reason for the correction.') result;
+select is(private.record_drinking_window_revision_change_reason(
+ (select (result->>'change_id')::uuid from synthetic_change_result),'Synthetic reason for the correction.')->>'note_id',
+ (select result->>'note_id' from synthetic_change_note),'Retrying an identical reason is idempotent');
+select throws_ok($test$update private.drinking_window_revision_change_notes set rationale='Silent replacement of the reason'
+ where id=(select (result->>'note_id')::bigint from synthetic_change_note)$test$,
+ '23514','Revision change history is immutable','A recorded reason cannot be silently edited');
+select ok(not exists (select 1 from private.drinking_window_revision_readiness_issues(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))
+ where issue_code='missing_change_reason' and subject_id=(select (result->>'change_id')::uuid from synthetic_change_result)),
+ 'A recorded reason resolves that change’s explanation blocker');
+create temporary table synthetic_preflight_hash as select private.drinking_window_revision_fingerprint(
+ (select (result->>'version_id')::uuid from synthetic_revision_result)) value;
+select public.record_drinking_window_reference_review('fa720000-0000-4000-8000-000000000005','row',
+ 'fa720000-0000-4000-8000-000000000017',private.drinking_window_review_subject_hash(
+ 'fa720000-0000-4000-8000-000000000005','row','fa720000-0000-4000-8000-000000000017'),
+ 'approve','Synthetic unrelated approval.');
+select is(private.drinking_window_revision_fingerprint(
+ (select (result->>'version_id')::uuid from synthetic_revision_result)),(select value from synthetic_preflight_hash),
+ 'An unrelated draft review does not invalidate this revision');
+select public.record_drinking_window_reference_review('fa720000-0000-4000-8000-000000000004','row',
+ 'fa720000-0000-4000-8000-000000000007',private.drinking_window_review_subject_hash(
+ 'fa720000-0000-4000-8000-000000000004','row','fa720000-0000-4000-8000-000000000007'),
+ 'approve','Synthetic selected approval.');
+select isnt(private.drinking_window_revision_fingerprint(
+ (select (result->>'version_id')::uuid from synthetic_revision_result)),(select value from synthetic_preflight_hash),
+ 'A selected curator decision changes the revision fingerprint');
+select ok(jsonb_array_length(private.preview_drinking_window_revision(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))->'candidate_issues')>0,
+ 'The change preview reports missing source and approval checks');
+select is((select count(*) from private.drinking_window_revision_candidate_issues(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))
+ where subject_id='fa720000-0000-4000-8000-000000000017'),0::bigint,
+ 'An unrelated pending window is not included in the selected candidate checks');
+select is((select count(*) from private.drinking_window_revision_overlap_issues(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))),0::bigint,
+ 'The selected independent vintages do not create an overlap');
+insert into public.drinking_window_reference_rows
+ (id,version_id,scope,region_id,wine_color,vintage_year,all_at_scope,ageing_group_id,
+  first_trial_year,best_start_year,best_end_year,rationale)
+values ('fa720000-0000-4000-8000-000000000018','fa720000-0000-4000-8000-000000000005',
+ 'region','fa720000-0000-4000-8000-000000000002','red',2022,false,
+ 'fa720000-0000-4000-8000-000000000011',2025,2028,2034,'Synthetic overlapping grouped window.');
+create temporary table synthetic_overlap_revision as
+select private.prepare_drinking_window_revision('fa720000-0000-4000-8000-000000000019',
+ 'region','fa720000-0000-4000-8000-000000000002') result;
+select lives_ok($test$select private.stage_drinking_window_revision_change(
+ (select (result->>'version_id')::uuid from synthetic_overlap_revision),'add',null,null,
+ 'fa720000-0000-4000-8000-000000000018',private.drinking_window_selective_subject_hash(
+  'fa720000-0000-4000-8000-000000000018'))$test$,'A potentially conflicting grouped addition can be prepared for checking');
+select ok(exists (select 1 from private.drinking_window_revision_overlap_issues(
+ (select (result->>'version_id')::uuid from synthetic_overlap_revision)) where issue_code='all_scope_overlap'),
+ 'An all-scope and grouped window from different versions are flagged as overlapping');
+select ok(jsonb_array_length(private.preview_drinking_window_revision(
+ (select (result->>'version_id')::uuid from synthetic_overlap_revision))->'overlap_issues')>0,
+ 'The change preview reports overlaps in the prospective state');
 update public.drinking_window_ageing_groups set definition='Edited after selection.'
 where id='fa720000-0000-4000-8000-000000000011';
 select is((select count(*) from private.drinking_window_snapshot_issues(
@@ -221,6 +310,30 @@ select is((select reference_row_id from public.drinking_window_preview_draft_mat
  'fa720000-0000-4000-8000-000000000002','red',2024,null,null)),
  'fa720000-0000-4000-8000-000000000012'::uuid,
  'A reused grouped fact retains its original group membership');
+insert into public.drinking_window_ageing_groups(id,version_id,scope,region_id,wine_color,group_key,definition)
+values ('fa720000-0000-4000-8000-000000000020','fa720000-0000-4000-8000-000000000004',
+ 'region','fa720000-0000-4000-8000-000000000002','red','synthetic-other-group','Synthetic other group.');
+insert into public.drinking_window_ageing_group_memberships
+ (version_id,group_id,member_kind,member_place_id,rationale)
+values ('fa720000-0000-4000-8000-000000000004','fa720000-0000-4000-8000-000000000020',
+ 'place','fa720000-0000-4000-8000-000000000002','Synthetic overlapping place.');
+insert into public.drinking_window_reference_rows
+ (id,version_id,scope,region_id,wine_color,vintage_year,all_at_scope,ageing_group_id,
+  first_trial_year,best_start_year,best_end_year,rationale)
+values ('fa720000-0000-4000-8000-000000000021','fa720000-0000-4000-8000-000000000004',
+ 'region','fa720000-0000-4000-8000-000000000002','red',2024,false,
+ 'fa720000-0000-4000-8000-000000000020',2026,2028,2034,'Synthetic overlapping group.');
+create temporary table synthetic_group_overlap_revision as
+select private.prepare_drinking_window_revision('fa720000-0000-4000-8000-000000000022',
+ 'region','fa720000-0000-4000-8000-000000000002') result;
+select lives_ok($test$select private.stage_drinking_window_revision_change(
+ (select (result->>'version_id')::uuid from synthetic_group_overlap_revision),'add',null,null,
+ 'fa720000-0000-4000-8000-000000000021',private.drinking_window_selective_subject_hash(
+  'fa720000-0000-4000-8000-000000000021'))$test$,'An additional group can be prepared for overlap checking');
+select ok(exists (select 1 from private.drinking_window_revision_overlap_issues(
+ (select (result->>'version_id')::uuid from synthetic_group_overlap_revision))
+ where issue_code in ('membership_group_overlap','membership_place_overlap')),
+ 'Overlapping group memberships from different versions are detected');
 select is((select count(*) from private.drinking_window_snapshot_issues('fa720000-0000-4000-8000-000000000004')
  where issue_code='stale_base'),1::bigint,'A changed active base is detected, rather than overwritten');
 select throws_ok($test$delete from private.drinking_window_version_members
