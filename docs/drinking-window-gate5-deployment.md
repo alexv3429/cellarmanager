@@ -1,0 +1,121 @@
+# Gate 5 — deployment record and operational runbook
+
+This is the sixth and final planned drinking-window PR. Gate 5 is **not yet
+complete**. This record concerns the generic feature, not matching a particular
+cellar or increasing real-profile coverage. Never publish synthetic advice to
+real users, alter household wines, enable a switch or publish real profiles as
+an incidental part of these checks.
+
+## What is actually live — 30 November 2026
+
+- PR #231 was merged as `6c01bac0990e1e199aa2a9eb3c13b02df137c1e6`.
+  The official worker automatically deployed immediately after that merge;
+  deployment `2a6b9ea7-030b-4ed4-82cb-e2f534fda204` is serving a frontend
+  containing the new curator and previous-version interface. The signed-in
+  curator administration and publication screen were opened read-only.
+- The linked `cellarmanager-v02-dev` migration ledger and `db push --dry-run`
+  agree: exactly `20261129120000_drinking_window_restore_previous_version.sql`
+  remains pending. The current two RPCs support drafts and active versions;
+  their new superseded-version support is absent until this migration. A web
+  regression test verifies that the new client also handles the old response.
+- The shared runtime switch is off and no shared reference version is active.
+  Thus **the app is not yet serving shared profile-based recommendations**.
+  Applying the migration alone changes neither this switch nor publication.
+  Existing model estimates remain a labelled transition, not shared advice.
+- Local Supabase CLI: **2.117.0**. No remote schema, wines, holdings,
+  profiles, permissions, runtime switch or publication were changed during
+  the preflight described here.
+
+## Rehearsal and recovery evidence
+
+Protected schema and data exports of `public`, `private`, `auth`, `storage` and
+`capture_guard` were saved with owner-only access under
+`/private/tmp/cellarmanager-gate5-protected.pBLV45/` and restored to a new
+database, `cm_gate5_rehearsal_20261130`, in the separate local test project.
+The existing inconsistent local database was not reset. This is sensitive,
+temporary recovery material, not a durable managed backup: schema and data
+were exported separately and are not guaranteed to share one snapshot; object
+blobs, roles, Vault, PowerSync and external configuration are not included.
+Do not commit the files or treat them as a production-wide restore point.
+
+The restored clone needed local extension privileges matching the remote and
+database ownership by `postgres` before the migration could be faithfully
+repeated. After this environment setup, the pending migration succeeded; full
+row checksums for wines, holdings, reference rows and runtime switch were
+unchanged. The 52 pgTAP assertions in
+`drinking_window_full_profile_publication_flow.test.sql` and
+`gate4_live_selection_hierarchy.test.sql` passed against the clone. These
+rollback-only fixtures cover synthetic producer, appellation and region
+publication and selection, private choices and personal offsets, authorization,
+cross-cellar isolation, prior-version recovery and emergency disablement. They
+must not be pointed at production just because their transactions roll back:
+their temporary writes and locks can affect a live system.
+
+The guarded `scripts/drinking_window/gate5_recovery_function_rollback.sql`
+was executed on the clone and restored the prior behavior of the two changed
+functions without changing grants or the above data checksums. A second run
+failed closed as intended; the migration was then re-applied locally. This is
+an emergency **function-definition rollback**, not a database restore: it does
+not reverse publications or toggle the runtime, and intentionally leaves the
+migration ledger unchanged. If used remotely, a subsequent compensating
+migration is needed before another normal deployment. Its exact function-body
+fingerprints cause it to refuse any unexpected version rather than overwrite
+later changes. The older official Worker version predates several app changes;
+do not blindly roll back the entire Worker to it.
+
+## Authorized production procedure
+
+No production write is authorized by this document. Obtain explicit approval
+for the migration first, and separately for any other production action.
+
+1. Confirm the official Worker and Git commit, linked project identity, CLI
+   version and remote status again. Run
+   `supabase migration list --linked` and
+   `supabase db push --linked --dry-run --skip-vault`: stop if anything other
+   than the one named migration is pending. Run the read-only aggregate
+   `scripts/drinking_window/gate5_preflight.sql` and save its output.
+2. Immediately before deployment, make fresh protected schema and data exports
+   and verify completion and recovery access. Understand their snapshot and
+   coverage limitations above; use the platform's appropriate managed backup
+   when available. If state or migration content changed since rehearsal,
+   repeat the rehearsal on a new isolated clone and review the difference.
+3. After explicit approval, run `supabase db push --linked --skip-vault` only
+   when the dry run still names precisely this migration. No seed, role,
+   profile publication or household update is part of the authorization.
+4. Rerun the read-only preflight and migration list: ledger applied, both RPCs
+   present and accepting superseded versions, authenticated execution allowed,
+   anonymous execution denied, and publication/runtime state unchanged. Check
+   the official app and Worker logs for errors. Record time, deployment ID,
+   versions, outcomes and any deviation here; do not record private rows.
+5. If a serious regression occurs, halt. An emergency change requires its own
+   approval and fresh safeguards. Depending on the diagnosis, disable the
+   reader via its protected emergency mechanism or consider the guarded
+   function rollback; verify permissions and both schemas before executing it.
+   Never restore a whole production database over live data without a separate
+   incident decision and a fully rehearsed recovery plan.
+
+Merging a PR can trigger an automatic official frontend deployment. Keep this
+PR in draft and do not merge automatically; agree the deployment window and
+ensure compatibility before the owner merges it.
+
+## Official acceptance and remaining decisions
+
+After deployment, check the official app on desktop and iPhone with the owner:
+open a wine card and its drinking-window section; verify the displayed source,
+three dates where available, private-choice controls and clear treatment of
+the transition model. Do not save or remove the owner's data during a smoke
+test. Check the separate curator workspace and publication screen read-only.
+Use only a properly authorized, isolated test environment for synthetic
+imports, all three levels, publication, multiple households, offsets, recovery
+and permission-denial tests; never make synthetic windows visible to real
+users. The 52 local assertions are strong rehearsal evidence, but are not an
+official-device or official multi-user postflight.
+
+Because the production runtime is off and there is no active reference, a
+real shared recommendation cannot be demonstrated on the official app merely
+by applying this migration. A curator publishing a genuinely reviewed
+reference activates the reader as part of that publication; it changes
+production behavior and requires an explicit separate decision and
+authorization here. Do not claim such a demonstration has happened.
+Record exactly what was validated on each environment and obtain the owner's
+final desktop/mobile acceptance before marking Gate 5 complete.

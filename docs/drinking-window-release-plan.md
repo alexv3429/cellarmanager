@@ -31,7 +31,7 @@ The product contract's 25 November clarification governs acceptance. Historical 
 - [x] Verify reusable audited household mappings without rewriting labels. No real household cleanup required.
 - [x] Inventory migrations, preserve history and rehearse on a separate clean local database; distinguish historic real-data corrections below.
 - [x] Simplify daily wine-card UX, hide details/personalization until requested, and keep curator actions behind a verified permission check. A synthetic 375 px browser check has no horizontal overflow; official-app/mobile and role-specific postflight remain Gate 5.
-- [ ] Confirm required hosted CI on the final PR commit and have the owner merge manually. Local SQL, security, concurrency and repository CI evidence is recorded below.
+- [x] Confirm required hosted CI and owner merge: PR #231 was merged on 29 November 2026 as `6c01bac0990e1e199aa2a9eb3c13b02df137c1e6`.
 
 ### Gate 4 closure evidence — 29 November 2026
 
@@ -44,13 +44,15 @@ The product contract's 25 November clarification governs acceptance. Historical 
 
 ### Gate 5 — final PR (6/6)
 
-- [ ] Rehearse deployment and rollback; verify permissions and emergency disablement.
+- [x] Rehearse the pending migration and guarded function rollback on a separately restored local copy; synthetic publication and emergency-disablement tests pass on that copy.
 - [ ] Deploy validated schema and code; record versions and migration evidence.
 - [ ] Verify official app/mobile and controlled end-to-end profile publication, cross-cellar visibility, private overrides and rollback. Use isolated or safely scoped test identities; never expose fictitious advice as genuine.
 - [ ] Confirm everyday UX and separate curator workspace; retain provenance and existing profile facts. New pairing inference is not a drinking-window release gate.
 - [ ] Record postflight evidence and owner acceptance. Merge alone is not deployment.
 
 Legacy estimates remain explicitly labelled during transition; retirement requires a separate owner decision after operational review. No real-profile publication or coverage threshold blocks either gate. Keep existing research and drafts for later curation. No seventh PR without explicit owner decision.
+
+**Gate 5 preflight, 30 November:** The official frontend was automatically deployed immediately after #231 merged. Its curator workspace loads against the current remote schema, but the remote migration ledger still lacks `20261129120000`, needed to prepare a superseded version for review. The remote shared-reference runtime is off and no shared version is active: no shared profile-based dates are currently being served. The frontend's earlier-schema response remains supported. A protected schema/data export was restored to a separate local database; the one pending migration, its guarded function rollback, and 52 transactional synthetic assertions passed there without changing the restored wine, holdings, reference-row or runtime-switch checksums. See the [Gate 5 deployment record and runbook](drinking-window-gate5-deployment.md). Remote application, activation, publication, official-device acceptance and final closure remain outstanding and require their respective authorization or evidence.
 
 **Shared Burgaud intake, 24 November:** The curator used the app's shared
 profile workflow, independently of any household's local names. The reviewed
