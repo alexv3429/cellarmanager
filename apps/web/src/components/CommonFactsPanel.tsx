@@ -3,6 +3,8 @@ import type { CommonSubject } from "../data/commonLibrary"
 import { getCommonSubjectFacts, type CommonFact } from "../data/commonLibraryFacts"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
+import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
+import { CommonFactSourcePicker } from "./CommonFactSourcePicker"
 
 const originLabels: Record<string, string> = { documented_fact: "Documented fact", producer_statement: "Producer statement",
   editorial_estimate: "Editorial estimate", recommendation: "Recommendation" }
@@ -13,6 +15,8 @@ export function CommonFactsPanel({ subject, isOnline }: { subject: CommonSubject
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(isOnline)
   const [error, setError] = useState("")
+  const [editor, setEditor] = useState<CommonFact | "new" | null>(null)
+  const [revision, setRevision] = useState(0)
   useEffect(() => {
     if (!isOnline) return
     let cancelled = false
@@ -22,7 +26,7 @@ export function CommonFactsPanel({ subject, isOnline }: { subject: CommonSubject
     }).catch((caught: unknown) => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to read common knowledge") })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [subject.id, subject.kind, isOnline])
+  }, [subject.id, subject.kind, isOnline, revision])
   async function more() {
     setLoading(true); setError("")
     try { const page = await getCommonSubjectFacts(subject.kind, subject.id, items.length)
@@ -33,6 +37,10 @@ export function CommonFactsPanel({ subject, isOnline }: { subject: CommonSubject
   return <section>
     <h5>{t("Other common knowledge")}</h5>
     <p>{t("Published knowledge and changes in preparation are shown separately. Sources and their rights remain attached.")}</p>
+    {editor ? <CommonFactDraftEditor key={editor === "new" ? `new:${subject.id}` : editor.id}
+      subject={subject} predecessor={editor === "new" ? undefined : editor} onCancel={() => setEditor(null)}
+      onSaved={() => { setEditor(null); setRevision((value) => value + 1) }} /> :
+      <button type="button" disabled={!isOnline} onClick={() => setEditor("new")}>{t("Add an information")}</button>}
     {error ? <Notice tone="warning" role="alert">{t(error)}</Notice> : null}
     {loading ? <p role="status">{t("Loading common knowledge…")}</p> : null}
     {!loading && !error && !items.length ? <p>{t("No common knowledge is recorded for this subject yet.")}</p> : null}
@@ -49,6 +57,10 @@ export function CommonFactsPanel({ subject, isOnline }: { subject: CommonSubject
             {source.url?.startsWith("https://") ? <a href={source.url}>{source.name}</a> : source.name}
             {` · ${t(source.role)} · ${t(source.status)} · ${t(source.rights)}`}
           </li>)}</ul></details> : <span>{t("No source is recorded for this fact.")}</span>}
+          {item.family === "narrative" && item.status === "reviewed" && !editor ?
+            <button type="button" disabled={!isOnline} onClick={() => setEditor(item)}>{t("Prepare a correction")}</button> : null}
+          {item.status === "draft" && isOnline ? <CommonFactSourcePicker revisionId={item.id}
+            onSaved={() => setRevision((value) => value + 1)} /> : null}
         </li>)}</ul></div> : null
     })}
     {hasMore ? <button type="button" disabled={!isOnline || loading} onClick={() => void more()}>{t("Show more common knowledge")}</button> : null}

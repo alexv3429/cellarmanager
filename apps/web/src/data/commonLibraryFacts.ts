@@ -3,6 +3,7 @@ import type { CommonPage, CommonSubjectKind } from "./commonLibrary"
 export interface CommonFact {
   id: string; family: "narrative" | "grape" | "structure"; origin: string; status: string; published: boolean
   predecessorId: string | null; firstVintage: number | null; lastVintage: number | null; color: string | null
+  language?: string | null; confidence?: number | null
   values: { label: string; value: string }[]
   sources: { name: string; url: string | null; role: string; status: string; rights: string }[]
 }
@@ -30,8 +31,10 @@ function fact(value: unknown): CommonFact {
   if (row.family !== "narrative" && row.family !== "grape" && row.family !== "structure") throw new Error("Invalid common fact response")
   if (typeof row.published !== "boolean" || !Array.isArray(row.sources)) throw new Error("Invalid common fact response")
   const values: CommonFact["values"] = []
+  let language: string | null = null
   if (row.family === "narrative") {
     const narrative = object(row.narrative)
+    language = text(narrative.language)
     for (const [key, label] of Object.entries(narrativeFields)) if (narrative[key] !== null) values.push({ label, value: text(narrative[key]) })
     if (values.length !== 1) throw new Error("Invalid common fact response")
   } else if (row.family === "grape") {
@@ -51,7 +54,8 @@ function fact(value: unknown): CommonFact {
   }
   return { id: text(row.id), family: row.family, origin: text(row.origin), status: text(row.status), published: row.published,
     predecessorId: nullableText(row.predecessor_id), firstVintage: nullableYear(row.first_vintage_year),
-    lastVintage: nullableYear(row.last_vintage_year), color: nullableText(row.wine_color), values,
+    lastVintage: nullableYear(row.last_vintage_year), color: nullableText(row.wine_color), language,
+    confidence: row.confidence === null ? null : typeof row.confidence === "number" ? row.confidence : null, values,
     sources: row.sources.map((value) => { const source = object(value); return { name: text(source.name), url: nullableText(source.url),
       role: text(source.role), status: text(source.review_status), rights: text(source.reuse_right) } }) }
 }
@@ -63,4 +67,46 @@ export async function getCommonSubjectFacts(kind: CommonSubjectKind, id: string,
   const page = object(result.data)
   if (!Array.isArray(page.items) || typeof page.has_more !== "boolean") throw new Error("Invalid common fact response")
   return { items: page.items.map(fact), hasMore: page.has_more }
+}
+
+export type FactOrigin = "documented_fact" | "producer_statement" | "editorial_estimate" | "recommendation"
+export type NarrativeCategory = "history" | "terroir" | "vinification" | "ageing" | "service" | "pairing" | "style"
+export interface NarrativeDraft {
+  requestId: string; kind: CommonSubjectKind; subjectId: string; origin: FactOrigin
+  category: NarrativeCategory; content: string; language: string; predecessorId?: string | null
+  firstVintage?: number | null; lastVintage?: number | null; color?: string | null
+  confidence?: number | null
+}
+async function callFact(name: string, args: Record<string, unknown>, options: Options = {}): Promise<Record<string, unknown>> {
+  let rpc = options.rpc
+  if (!rpc) { const { supabase } = await import("./supabase"); rpc = supabase.rpc.bind(supabase) }
+  const result = await rpc(name, args)
+  if (result.error) throw new Error(result.error.message)
+  return object(result.data)
+}
+export async function createNarrativeDraft(draft: NarrativeDraft, options: Options = {}): Promise<string> {
+  const result = await callFact("create_common_library_narrative_draft", {
+    p_request_id: draft.requestId, p_subject_kind: draft.kind, p_subject_id: draft.subjectId,
+    p_origin: draft.origin, p_category: draft.category, p_text: draft.content, p_language: draft.language,
+    p_predecessor_id: draft.predecessorId ?? null, p_first: draft.firstVintage ?? null,
+    p_last: draft.lastVintage ?? null, p_color: draft.color ?? null, p_confidence: draft.confidence ?? null,
+  }, options)
+  return text(result.revision_id)
+}
+export interface FactSource { id: string; name: string; url: string | null }
+export async function getFactSources(revisionId: string, options: Options = {}): Promise<CommonPage<FactSource>> {
+  const result = await callFact("list_common_library_fact_sources", { p_revision_id: revisionId }, options)
+  if (!Array.isArray(result.items) || typeof result.has_more !== "boolean") throw new Error("Invalid common fact response")
+  return { items: result.items.map((entry) => { const source = object(entry); return { id: text(source.id),
+    name: text(source.name), url: nullableText(source.url) } }), hasMore: result.has_more }
+}
+export async function attachFactSource(revisionId: string, sourceId: string, options: Options = {}): Promise<void> {
+  await callFact("attach_common_library_fact_evidence", { p_revision_id: revisionId, p_evidence_id: sourceId, p_role: "supports" }, options)
+}
+export async function getFactReviewFingerprint(revisionId: string, options: Options = {}): Promise<string> {
+  const review = await callFact("get_common_library_fact_review", { p_revision_id: revisionId }, options)
+  return text(review.content_sha256)
+}
+export async function reviewFact(revisionId: string, expectedFingerprint: string, reason: string, options: Options = {}): Promise<void> {
+  await callFact("review_common_library_fact", { p_revision_id: revisionId, p_expected_sha256: expectedFingerprint, p_reason: reason }, options)
 }

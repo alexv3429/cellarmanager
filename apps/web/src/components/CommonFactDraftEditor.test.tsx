@@ -1,0 +1,34 @@
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createNarrativeDraft } from "../data/commonLibraryFacts"
+import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
+
+vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn() }))
+vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
+afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })
+
+describe("common fact editor", () => {
+  it("prepares a correction while preserving its scope and language", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+    vi.mocked(createNarrativeDraft).mockResolvedValue("new")
+    const saved = vi.fn(), container = document.createElement("div"), root = createRoot(container)
+    document.body.append(container)
+    await act(async () => root.render(<CommonFactDraftEditor
+      subject={{ id: "p", kind: "producer", name: "Producer", detail: null, parentId: null }}
+      predecessor={{ id: "old", family: "narrative", origin: "producer_statement", status: "reviewed", published: true,
+        predecessorId: null, firstVintage: 2020, lastVintage: 2022, color: "red", language: "en", confidence: 0.8,
+        values: [{ label: "History", value: "Old history" }], sources: [] }} onSaved={saved} onCancel={() => {}} />))
+    const area = container.querySelector("textarea")!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, "Corrected history")
+      area.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
+    expect(createNarrativeDraft).toHaveBeenCalledWith(expect.objectContaining({ subjectId: "p", predecessorId: "old",
+      firstVintage: 2020, lastVintage: 2022, color: "red", confidence: 0.8, language: "en", content: "Corrected history" }))
+    expect(saved).toHaveBeenCalledOnce()
+    await act(async () => root.unmount()); container.remove()
+  })
+})

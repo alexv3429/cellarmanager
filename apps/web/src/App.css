@@ -2650,6 +2650,39 @@
   gap: 5px;
 }
 
+.common-fact-editor,
+.common-fact-source-picker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.common-fact-editor label,
+.common-fact-source-picker label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.common-fact-editor select,
+.common-fact-editor textarea,
+.common-fact-source-picker select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.common-fact-editor textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.common-fact-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .research-proposal-editor__core,
 .research-proposal-editor__number-grid {
   display: grid;
