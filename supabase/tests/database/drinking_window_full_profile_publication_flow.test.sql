@@ -20,6 +20,13 @@ insert into public.enrichment_places(id,parent_id,place_type,canonical_name) val
   'appellation','Flow Test Appellation'),
  ('fa620000-0000-4000-8000-000000000012','fa620000-0000-4000-8000-000000000005',
   'appellation','Flow Other Appellation');
+insert into public.enrichment_places(id,parent_id,place_type,canonical_name) values
+ ('fa620000-0000-4000-8000-000000000020',null,'region','Flow Test Region Ambiguous'),
+ ('fa620000-0000-4000-8000-000000000021',null,'region','Flow Test Other Region');
+insert into public.enrichment_place_aliases(place_id,alias_value) values
+ ('fa620000-0000-4000-8000-000000000005','Flow Test Region Alias'),
+ ('fa620000-0000-4000-8000-000000000005','Flow Test Region Ambiguous'),
+ ('fa620000-0000-4000-8000-000000000006','Flow Test Appellation Alias');
 insert into public.wine_reference_entities(id,entity_type) values
  ('fa620000-0000-4000-8000-000000000007','producer'),
  ('fa620000-0000-4000-8000-000000000008','product'),
@@ -65,6 +72,10 @@ select set_config('app.profile_flow_version', gen_random_uuid()::text, true);
 insert into public.drinking_window_reference_versions (id, version_number)
 values (current_setting('app.profile_flow_version')::uuid,
     (select max(version_number) + 1 from public.drinking_window_reference_versions));
+select set_config('app.alias_flow_version',gen_random_uuid()::text,true);
+insert into public.drinking_window_reference_versions(id,version_number)
+values(current_setting('app.alias_flow_version')::uuid,
+ (select max(version_number)+1 from public.drinking_window_reference_versions));
 select set_config('app.profile_flow_release', 'fa620000-0000-4000-8000-000000000009', true);
 select set_config('app.profile_flow_product', (select product_id::text
     from public.wine_reference_releases
@@ -167,6 +178,40 @@ select set_config('app.flow_appellation_import',
  (public.import_drinking_window_profile_exchange(current_setting('app.flow_appellation_document')::jsonb)->>'id'),true);
 select set_config('app.flow_region_import',
  (public.import_drinking_window_profile_exchange(current_setting('app.flow_region_document')::jsonb)->>'id'),true);
+select set_config('app.flow_region_alias_import',(public.import_drinking_window_profile_exchange(
+ jsonb_set(jsonb_set(current_setting('app.flow_region_document')::jsonb,'{dataset_version}','"1.0.10"'::jsonb),
+ '{place,name}','"Flow Test Region Alias"'::jsonb))->>'id'),true);
+select is(public.preview_drinking_window_place_profile_exchange(current_setting('app.flow_region_alias_import')::uuid,
+ current_setting('app.profile_flow_version')::uuid)->'groups'->0->>'region_id',
+ 'fa620000-0000-4000-8000-000000000005','A region profile reuses a known common alias');
+select set_config('app.flow_appellation_alias_import',(public.import_drinking_window_profile_exchange(
+ jsonb_set(jsonb_set(jsonb_set(current_setting('app.flow_appellation_document')::jsonb,'{dataset_version}','"1.0.10"'::jsonb),
+ '{place,name}','"Flow Test Appellation Alias"'::jsonb),'{place,region}','"Flow Test Region Alias"'::jsonb))->>'id'),true);
+select is(public.preview_drinking_window_place_profile_exchange(current_setting('app.flow_appellation_alias_import')::uuid,
+ current_setting('app.profile_flow_version')::uuid)->'groups'->0->>'appellation_id',
+ 'fa620000-0000-4000-8000-000000000006','An appellation profile reuses common aliases under the confirmed parent region');
+select is((public.stage_selected_drinking_window_place_profile(current_setting('app.flow_region_alias_import')::uuid,
+ current_setting('app.alias_flow_version')::uuid,public.preview_selectable_drinking_window_place_profile(
+ current_setting('app.flow_region_alias_import')::uuid,current_setting('app.alias_flow_version')::uuid)->>'preview_sha256',
+ 'Reviewed the synthetic region alias and its selected window.',true,array['flow_region_red:2022'])->>'staged')::integer,1,
+ 'A region profile using a known alias can stage its selected window');
+select is((public.stage_selected_drinking_window_place_profile(current_setting('app.flow_appellation_alias_import')::uuid,
+ current_setting('app.alias_flow_version')::uuid,public.preview_selectable_drinking_window_place_profile(
+ current_setting('app.flow_appellation_alias_import')::uuid,current_setting('app.alias_flow_version')::uuid)->>'preview_sha256',
+ 'Reviewed the synthetic appellation alias and its selected window.',true,array['flow_appellation_red:2022'])->>'staged')::integer,1,
+ 'An appellation profile using known aliases can stage its selected window');
+select set_config('app.flow_region_ambiguous_import',(public.import_drinking_window_profile_exchange(
+ jsonb_set(jsonb_set(current_setting('app.flow_region_document')::jsonb,'{dataset_version}','"1.0.11"'::jsonb),
+ '{place,name}','"Flow Test Region Ambiguous"'::jsonb))->>'id'),true);
+select is(public.preview_drinking_window_place_profile_exchange(current_setting('app.flow_region_ambiguous_import')::uuid,
+ current_setting('app.profile_flow_version')::uuid)->'groups'->0->>'status','quarantined',
+ 'A region name that matches an alias and a different canonical name is not guessed');
+select set_config('app.flow_wrong_parent_import',(public.import_drinking_window_profile_exchange(
+ jsonb_set(jsonb_set(jsonb_set(current_setting('app.flow_appellation_document')::jsonb,'{dataset_version}','"1.0.11"'::jsonb),
+ '{place,name}','"Flow Test Appellation Alias"'::jsonb),'{place,region}','"Flow Test Other Region"'::jsonb))->>'id'),true);
+select is(public.preview_drinking_window_place_profile_exchange(current_setting('app.flow_wrong_parent_import')::uuid,
+ current_setting('app.profile_flow_version')::uuid)->'groups'->0->>'status','quarantined',
+ 'An appellation alias never bypasses the selected parent region');
 select is((public.preview_drinking_window_place_profile_exchange(
  current_setting('app.flow_appellation_import')::uuid,current_setting('app.profile_flow_version')::uuid)
  ->'groups'->0->>'status'),'ready','The synthetic appellation profile resolves its explicit member');
