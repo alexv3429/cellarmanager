@@ -1,6 +1,6 @@
 # ADR 009: CellarManager common SQL reference library
 
-- Status: Accepted as product architecture; implementation in progress
+- Status: Accepted as product architecture; typed-fact model approved for local implementation; delivery in progress
 - Date: 2026-11-30
 - Extends: [ADR 001](001-v02-target-architecture.md),
   [ADR 004](004-wine-reference-and-enrichment-evidence.md)
@@ -74,6 +74,16 @@ remote migration. Preserve applied migration history and deployed data;
 explain and obtain the owner's prior approval for any necessary data-model
 evolution. No remote database change, real publication or PR merge follows
 from this decision without explicit authorization.
+
+On 30 November 2026 the owner additionally approved local implementation of
+typed relational knowledge facts linked to the existing identities and sources.
+Facts must distinguish documented information, producer declarations,
+editorial estimates and recommendations; preserve temporal context,
+contradictory sources, approvals and revision history; and share the selective
+publication/restore boundary. A generic key/value or JSONB knowledge store is
+not an acceptable substitute. This approval does not authorize a remote
+migration, real publication, an automatic merge, or creation of another
+canonical identity catalogue. See the [fact design](../common-library-facts-proposal.md).
 
 ADR 004's historical nearby-vintage and model-based fallback ideas do not
 override the current [drinking-window product contract](../drinking-window-product-contract.md):

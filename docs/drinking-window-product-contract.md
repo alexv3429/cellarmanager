@@ -27,6 +27,16 @@ rights and revision history form the shared reference. Household inventories,
 labels, mappings, private dates and personal preferences remain private and
 must never become global knowledge merely because a user entered them.
 
+Common knowledge must distinguish documented facts, producer statements,
+editorial estimates and recommendations. Its SQL model uses typed fields and
+relations rather than a generic key/value or JSONB knowledge store. Each
+assertion has an appropriate canonical scope, temporal context where relevant,
+source rights, revisions and review history; potentially conflicting sources
+may coexist without being silently merged. Grapes, terroir, vinification,
+ageing, service and food pairings are supported architectural directions.
+Their future consumers are separate work, but administration and selective,
+recoverable publication of the integrated reference are Gate 5 foundations.
+
 The existing canonical wine identities and geographic identities are the
 starting point, not a reason to create another producer/cuvée/place catalogue.
 An LWIN identifier is an attributed external identifier and a useful matching
