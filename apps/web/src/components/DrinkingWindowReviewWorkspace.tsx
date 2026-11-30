@@ -29,6 +29,8 @@ import { ProducerProfileImportPanel } from "./ProducerProfileImportPanel"
 import { ReferenceDraftReview } from "./ReferenceDraftReview"
 import { ProfileGovernanceInbox } from "./ProfileGovernanceInbox"
 import { SharedProfileLibrary } from "./SharedProfileLibrary"
+import { SelectiveRevisionPanel } from "./SelectiveRevisionPanel"
+import { SelectiveRestorePanel } from "./SelectiveRestorePanel"
 
 interface Props { householdId: string; isOnline: boolean }
 
@@ -101,6 +103,7 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
   const [baseVersionId, setBaseVersionId] = useState("")
   const [draftRefreshKey, setDraftRefreshKey] = useState(0)
   const [stagedVersionId, setStagedVersionId] = useState<string | null>(null)
+  const [selectiveVersionId, setSelectiveVersionId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<"dashboard" | "profiles" | "import" | "proposals" | "publication" | "history">("dashboard")
@@ -294,13 +297,16 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
       <FullProfileExchangePanel isOnline={isOnline} mode="review" initialProfileId={profileToReview}
         onStaged={(versionId) => {
           setStagedVersionId(versionId)
-          setActiveTab("publication")
-          setMessage(t("Profile entries prepared in the selected draft. Check that draft and preview its impact before publishing."))
+          setProfileToReview(null)
+          setActiveTab("profiles")
+          setMessage(t("The imported dates are in preparation. Find the profile below and choose which dates to publish."))
           void refresh()
           setDraftRefreshKey((value) => value + 1)
         }} />
     </> : <SharedProfileLibrary isOnline={isOnline} onImport={() => setActiveTab("import")}
-      onReview={(id) => setProfileToReview(id)} /> : null}
+      onReview={(id) => setProfileToReview(id)} onRevisionPrepared={(id) => {
+        setSelectiveVersionId(id); setActiveTab("publication")
+      }} /> : null}
 
     {activeTab === "import" ? <>
       <h3>{t("Import a profile")}</h3>
@@ -317,15 +323,19 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
     </> : null}
 
     {activeTab === "publication" ? <>
-      <DrinkingWindowReleasePanel key={`release-${draftRefreshKey}`} householdId={householdId} isOnline={isOnline} view="publication"
-        preferredVersionId={stagedVersionId ?? undefined}
-        onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} />
+      <SelectiveRevisionPanel isOnline={isOnline} preferredVersionId={selectiveVersionId ?? undefined}
+        onPublished={async () => { setSelectiveVersionId(null); await refresh(); setDraftRefreshKey((value) => value + 1) }} />
+      <details><summary>{t("Whole-version publication (older workflow)")}</summary>
+        <DrinkingWindowReleasePanel key={`release-${draftRefreshKey}`} householdId={householdId} isOnline={isOnline} view="publication"
+          preferredVersionId={stagedVersionId ?? undefined}
+          onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} />
+      </details>
       <details><summary>{t("Review dates and sources")}</summary>
         <ReferenceDraftReview key={`review-${draftRefreshKey}`} isOnline={isOnline} />
       </details>
     </> : null}
 
-    {activeTab === "history" ? <DrinkingWindowReleasePanel householdId={householdId} isOnline={isOnline} view="history"
+    {activeTab === "history" ? <SelectiveRestorePanel isOnline={isOnline}
       onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} /> : null}
 
     {activeTab === "proposals" ? <>

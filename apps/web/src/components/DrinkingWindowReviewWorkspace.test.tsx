@@ -20,6 +20,8 @@ vi.mock("./ReferenceDraftReview", () => ({ ReferenceDraftReview: () => <div>Refe
 vi.mock("./DrinkingWindowReleasePanel", () => ({ DrinkingWindowReleasePanel: ({ preferredVersionId }: {
   preferredVersionId?: string
 }) => <div>Publication controls {preferredVersionId}</div> }))
+vi.mock("./SelectiveRevisionPanel", () => ({ SelectiveRevisionPanel: () => <div>Selective publication</div> }))
+vi.mock("./SelectiveRestorePanel", () => ({ SelectiveRestorePanel: () => <div>Selective history</div> }))
 vi.mock("./ProfileGovernanceInbox", () => ({ ProfileGovernanceInbox: () => <div>Profile governance</div> }))
 vi.mock("./FullProfileExchangePanel", () => ({ FullProfileExchangePanel: ({ onStaged }: {
   onStaged: (versionId: string) => void
@@ -83,7 +85,7 @@ describe("curator drinking-window review workspace", () => {
     expect(container.textContent).toContain("Profile governance")
     expect(container.textContent).toContain("Reference candidates")
   })
-  it("opens publication on the exact version prepared from a complete profile", async () => {
+  it("returns to the library to select dates after preparing an imported profile", async () => {
     await act(async () => root.render(<DrinkingWindowReviewWorkspace householdId="home" isOnline />))
     const profiles = [...container.querySelectorAll("nav button")]
       .find((button) => button.textContent === "Profile library")
@@ -92,8 +94,9 @@ describe("curator drinking-window review workspace", () => {
     const stage = [...container.querySelectorAll("button")]
       .find((button) => button.textContent === "Complete profiles")
     await act(async () => stage?.click())
-    expect(container.textContent).toContain("Publication controls staged-version")
-    expect(container.textContent).toContain("Check that draft and preview its impact before publishing")
+    expect(container.textContent).toContain("Open a profile")
+    expect(container.textContent).toContain("Find the profile below and choose which dates to publish")
+    expect(container.textContent).not.toContain("Publication controls staged-version")
   })
   it("stays invisible without a curator grant", async () => {
     vi.mocked(getDrinkingWindowReviewWorkspace).mockResolvedValue({ eligible: false, candidates: [], identityRequests: [] })

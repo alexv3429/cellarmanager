@@ -5,8 +5,9 @@ import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
 import { DraftRowCorrectionEditor } from "./DraftRowCorrectionEditor"
 import { FallbackSubjectCorrectionEditor } from "./FallbackSubjectCorrectionEditor"
+import { PrepareSelectiveWindow } from "./PrepareSelectiveWindow"
 
-interface Props { isOnline: boolean }
+interface Props { isOnline: boolean; onRevisionPrepared?: (versionId: string) => void }
 
 const kindLabels: Record<CommonSubjectKind, string> = {
   producer: "Producer", product: "Cuvée", release: "Vintage / release", package: "Bottle format",
@@ -18,7 +19,8 @@ const childKinds: Partial<Record<CommonSubjectKind, CommonSearchKind>> = {
   producer: "product", product: "release", release: "package", region: "place",
 }
 
-function WindowList({ rows, isOnline, onChanged }: { rows: CommonWindow[]; isOnline: boolean; onChanged: () => Promise<void> }) {
+function WindowList({ rows, isOnline, onChanged, onRevisionPrepared }: { rows: CommonWindow[]; isOnline: boolean;
+  onChanged: () => Promise<void>; onRevisionPrepared?: (versionId: string) => void }) {
   const { t } = useLanguage()
   const [editing, setEditing] = useState<string | null>(null)
   return <ul className="drinking-window-review-list">{rows.map((row) => <li key={row.id}>
@@ -33,6 +35,7 @@ function WindowList({ rows, isOnline, onChanged }: { rows: CommonWindow[]; isOnl
       </li>)}</ul> : <p>{t("No linked source is recorded for this window.")}</p>}
     </details>
     {row.versionStatus === "draft" && row.subjectHash ? <>
+      {onRevisionPrepared ? <PrepareSelectiveWindow rowId={row.id} isOnline={isOnline} onPrepared={onRevisionPrepared} /> : null}
       <button type="button" onClick={() => setEditing((current) => current === row.id ? null : row.id)}>
         {t(editing === row.id ? "Close window editor" : "Edit these draft dates")}
       </button>
@@ -45,7 +48,7 @@ function WindowList({ rows, isOnline, onChanged }: { rows: CommonWindow[]; isOnl
   </li>)}</ul>
 }
 
-export function CanonicalReferenceBrowser({ isOnline }: Props) {
+export function CanonicalReferenceBrowser({ isOnline, onRevisionPrepared }: Props) {
   const { t } = useLanguage()
   const [kind, setKind] = useState<CommonSearchKind>("all")
   const [input, setInput] = useState("")
@@ -143,7 +146,7 @@ export function CanonicalReferenceBrowser({ isOnline }: Props) {
       {(["active", "draft"] as const).map((status) => {
         const rows = selected.windows.items.filter((row) => row.versionStatus === status)
         return rows.length ? <div key={status}><h6>{t(status === "active" ? "Published reference" : "Changes in preparation")}</h6>
-          <WindowList rows={rows} isOnline={isOnline} onChanged={refreshSelected} /></div> : null
+          <WindowList rows={rows} isOnline={isOnline} onChanged={refreshSelected} onRevisionPrepared={onRevisionPrepared} /></div> : null
       })}
       {!selected.windows.items.length ? <p>{t("No window is recorded for this subject in the displayed versions.")}</p> : null}
       {selected.windows.hasMore ? <button type="button" disabled={loading} onClick={() => void moreWindows()}>{t("Show more windows")}</button> : null}

@@ -10,6 +10,7 @@ interface Props {
   isOnline: boolean
   onImport: () => void
   onReview: (id: string) => void
+  onRevisionPrepared?: (versionId: string) => void
 }
 
 function normalized(value: string) {
@@ -114,7 +115,7 @@ export function SharedProfileLibrary(props: Props) {
   const { t } = useLanguage()
   return <section className="shared-profile-library">
     <h3>{t("Profile library")}</h3>
-    <CanonicalReferenceBrowser isOnline={props.isOnline} />
+    <CanonicalReferenceBrowser isOnline={props.isOnline} onRevisionPrepared={props.onRevisionPrepared} />
     <details><summary>{t("Imported profile contributions")}</summary>
       <ImportedProfileContributions {...props} />
     </details>

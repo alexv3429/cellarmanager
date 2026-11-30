@@ -196,21 +196,48 @@ select is((public.check_drinking_window_working_draft(
 -- selecting or modifying its producer and appellation neighbours. This is
 -- still an internal preflight, not a selective publication.
 reset role;
-select set_config('app.synthetic_selective_revision',private.prepare_drinking_window_revision(
- 'fa620000-0000-4000-8000-000000000016','region',
- 'fa620000-0000-4000-8000-000000000005')->>'version_id',true);
 select set_config('app.synthetic_region_candidate',(select id::text from public.drinking_window_reference_rows
  where version_id=current_setting('app.profile_flow_version')::uuid and scope='region'),true);
-select set_config('app.synthetic_selective_change',private.stage_drinking_window_revision_change(
- current_setting('app.synthetic_selective_revision')::uuid,'add',null,null,
- current_setting('app.synthetic_region_candidate')::uuid,
- private.drinking_window_selective_subject_hash(current_setting('app.synthetic_region_candidate')::uuid))->>'change_id',true);
-select private.record_drinking_window_revision_change_reason(current_setting('app.synthetic_selective_change')::uuid,
- 'Synthetic regional profile added after checking its provenance.');
+select ok(not has_function_privilege('anon','public.prepare_common_library_revision(uuid,uuid,text,uuid,text,text)','execute'),
+ 'Anonymous users cannot prepare a shared revision');
+set local role authenticated;
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000002';
+select throws_ok($test$select public.get_common_library_revision_candidate(current_setting('app.synthetic_region_candidate')::uuid)$test$,
+ '42501','An active curator grant for this profile type is required','A regular household owner cannot inspect the curator preparation');
+select throws_ok($test$select public.publish_common_library_revision(gen_random_uuid(),repeat('0',64))$test$,
+ '42501','An active curator grant for this profile type is required','A regular household owner cannot publish common knowledge');
+select throws_ok($test$select public.prepare_common_library_restore(gen_random_uuid(),gen_random_uuid(),'Synthetic restoration request.')$test$,
+ '42501','An active curator grant for this profile type is required','A regular household owner cannot prepare a common restore');
+select throws_ok($test$select public.get_common_library_publication_history()$test$,
+ '42501','An active curator grant for this profile type is required','A regular household owner cannot inspect curator publication history');
+select throws_ok($test$select public.preview_common_library_restore(gen_random_uuid())$test$,
+ '42501','An active curator grant for this profile type is required','A regular household owner cannot inspect a restore comparison');
+select throws_ok($test$select public.publish_common_library_restore(gen_random_uuid(),repeat('0',64),gen_random_uuid())$test$,
+ '42501','An active curator grant for this profile type is required','A regular household owner cannot publish a restored common reference');
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000001';
+select set_config('app.synthetic_candidate_info',public.get_common_library_revision_candidate(
+ current_setting('app.synthetic_region_candidate')::uuid)::text,true);
+select set_config('app.synthetic_selective_revision',public.prepare_common_library_revision(
+ 'fa620000-0000-4000-8000-000000000016',current_setting('app.synthetic_region_candidate')::uuid,
+ current_setting('app.synthetic_candidate_info')::jsonb->>'candidate_sha256',null,null,
+ 'Synthetic regional profile added after checking its provenance.')->>'version_id',true);
+select is(public.prepare_common_library_revision('fa620000-0000-4000-8000-000000000016',
+ current_setting('app.synthetic_region_candidate')::uuid,current_setting('app.synthetic_candidate_info')::jsonb->>'candidate_sha256',
+ null,null,'Synthetic regional profile added after checking its provenance.')->>'version_id',
+ current_setting('app.synthetic_selective_revision'),'The application can retry preparation without duplicate changes');
+select is(public.preview_common_library_revision(current_setting('app.synthetic_selective_revision')::uuid)
+ ->'changes'->0->>'region_name','Flow Test Region','The application preview names the selected region');
+select ok(jsonb_array_length(public.preview_common_library_revision(current_setting('app.synthetic_selective_revision')::uuid)
+ ->'changes'->0->'sources')>0,'The application preview includes the selected source provenance');
+select throws_ok($test$select public.prepare_common_library_revision('fa620000-0000-4000-8000-000000000016',
+ current_setting('app.synthetic_region_candidate')::uuid,current_setting('app.synthetic_candidate_info')::jsonb->>'candidate_sha256',
+ null,null,'A different explanation for the same request.')$test$,
+ '23514','This request already describes another revision','A request identifier cannot silently change its contents');
+reset role;
 select is((select count(*) from private.drinking_window_revision_readiness_issues(
  current_setting('app.synthetic_selective_revision')::uuid)),0::bigint,
  'A reviewed region can pass selective checks without publishing unrelated profiles');
-select is((private.record_drinking_window_selective_preflight(current_setting('app.synthetic_selective_revision')::uuid,
+select is((public.check_common_library_revision(current_setting('app.synthetic_selective_revision')::uuid,
  private.drinking_window_revision_fingerprint(current_setting('app.synthetic_selective_revision')::uuid))->>'issue_count')::integer,
  0,'The checked selective preflight records zero blockers');
 select set_config('app.synthetic_selective_hash',private.drinking_window_revision_fingerprint(
@@ -230,7 +257,7 @@ select throws_ok($test$select * from public.publish_drinking_window_reference(
  'The old global publisher rejects selective drafts even with the transaction flag');
 select set_config('app.drinking_window_selective_commit','off',true);
 select set_config('app.synthetic_source_count',(select count(*)::text from public.enrichment_sources),true);
-select is((private.record_drinking_window_selective_impact(current_setting('app.synthetic_selective_revision')::uuid,
+select is((public.preview_common_library_revision_impact(current_setting('app.synthetic_selective_revision')::uuid,
  current_setting('app.synthetic_selective_hash'))->'summary'->>'additions')::integer,1,
  'The selective impact preview reports exactly one addition');
 select throws_ok($test$select private.publish_drinking_window_selective_revision(
@@ -261,12 +288,16 @@ select is((select count(*) from private.drinking_window_revision_group_copies
 select is((select status from public.drinking_window_reference_versions
  where id=current_setting('app.synthetic_selective_revision')::uuid),'draft',
  'Failed publication leaves the revision unpublished');
-select is((private.publish_drinking_window_selective_revision(current_setting('app.synthetic_selective_revision')::uuid,
+set local role authenticated;
+select is((public.publish_common_library_revision(current_setting('app.synthetic_selective_revision')::uuid,
  current_setting('app.synthetic_selective_hash'))->>'change_count')::integer,1,
  'The checked regional change is published atomically as one new fact');
-select is((private.publish_drinking_window_selective_revision(current_setting('app.synthetic_selective_revision')::uuid,
+select is((public.publish_common_library_revision(current_setting('app.synthetic_selective_revision')::uuid,
  current_setting('app.synthetic_selective_hash'))->>'reused')::boolean,true,
  'Retrying the same publication is idempotent');
+select is((public.get_common_library_revision_candidate(current_setting('app.synthetic_region_candidate')::uuid)
+ ->>'unchanged')::boolean,true,'An identical re-import is recognized after publication');
+reset role;
 select is((select count(*) from private.drinking_window_version_members
  where version_id=current_setting('app.synthetic_selective_revision')::uuid),1::bigint,
  'Only the selected regional window is in the new snapshot');
@@ -370,6 +401,21 @@ select is(private.drinking_window_active_match('fa620000-0000-4000-8000-00000000
 select set_config('app.synthetic_restore_revision',private.prepare_drinking_window_selective_restore(
  'fa620000-0000-4000-8000-000000000019',current_setting('app.synthetic_selective_revision')::uuid,
  'Restore the earlier synthetic shared reference after review.')->>'version_id',true);
+select throws_ok($test$select public.create_drinking_window_working_draft(
+ current_setting('app.synthetic_selective_revision')::uuid)$test$,
+ '23514','Use the history restoration comparison for selective versions',
+ 'The legacy copier cannot silently omit selective reference members');
+select is((select (item->>'window_count')::integer from jsonb_array_elements(
+ public.get_common_library_publication_history()->'items') item
+ where item->>'version_id'=current_setting('app.synthetic_correction_revision')),2,
+ 'Publication history counts actual reused selective members');
+select ok(exists (select 1 from jsonb_array_elements(public.get_common_library_publication_history()->'restores') item
+ where item->>'version_id'=current_setting('app.synthetic_restore_revision')),
+ 'An interrupted restoration remains available to review');
+select ok(exists (select 1 from jsonb_array_elements(public.preview_common_library_restore(
+ current_setting('app.synthetic_restore_revision')::uuid)->'changes') item
+ where item->>'action'='remove' and item->>'producer_name'='Flow Test Producer'),
+ 'The restore comparison names the producer affected by a removal');
 select is((private.preview_drinking_window_selective_restore(current_setting('app.synthetic_restore_revision')::uuid)
  ->'summary'->>'removals')::integer,1,'Restore preview makes the producer removal explicit');
 select is((private.preview_drinking_window_selective_restore(current_setting('app.synthetic_restore_revision')::uuid)

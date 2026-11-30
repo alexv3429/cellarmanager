@@ -131,6 +131,18 @@ select lives_ok($test$select private.stage_drinking_window_revision_change(
  (select (result->>'version_id')::uuid from synthetic_revision_result),'add',null,null,
  'fa720000-0000-4000-8000-000000000008',private.drinking_window_selective_subject_hash('fa720000-0000-4000-8000-000000000008'))$test$,
  'A distinct vintage can be staged as an addition');
+select set_config('app.synthetic_next_info',public.get_common_library_revision_candidate(
+ 'fa720000-0000-4000-8000-000000000008')::text,true);
+select is(public.add_common_library_revision_candidate((select (result->>'version_id')::uuid from synthetic_revision_result),
+ 'fa720000-0000-4000-8000-000000000008',current_setting('app.synthetic_next_info')::jsonb->>'candidate_sha256',
+ null,null,'Synthetic reason for another vintage.')->>'version_id',
+ (select result->>'version_id' from synthetic_revision_result),
+ 'The application can add another selected vintage to the same profile revision');
+select throws_ok($test$select public.add_common_library_revision_candidate(
+ (select (result->>'version_id')::uuid from synthetic_producer_revision),
+ 'fa720000-0000-4000-8000-000000000008',current_setting('app.synthetic_next_info')::jsonb->>'candidate_sha256',
+ null,null,'Synthetic reason for another vintage.')$test$,
+ '23514','The proposed window is outside the selected profile','The application cannot add another profile to this revision');
 select is(jsonb_array_length(private.preview_drinking_window_revision(
  (select (result->>'version_id')::uuid from synthetic_revision_result))->'changes'),2,
  'The exact change preview contains only the selected addition and correction');
