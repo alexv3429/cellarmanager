@@ -5,6 +5,7 @@ import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
 import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
 import { CommonFactSourcePicker } from "./CommonFactSourcePicker"
+import { CommonFactReview } from "./CommonFactReview"
 
 const originLabels: Record<string, string> = { documented_fact: "Documented fact", producer_statement: "Producer statement",
   editorial_estimate: "Editorial estimate", recommendation: "Recommendation" }
@@ -61,6 +62,9 @@ export function CommonFactsPanel({ subject, isOnline }: { subject: CommonSubject
             <button type="button" disabled={!isOnline} onClick={() => setEditor(item)}>{t("Prepare a correction")}</button> : null}
           {item.status === "draft" && isOnline ? <CommonFactSourcePicker revisionId={item.id}
             onSaved={() => setRevision((value) => value + 1)} /> : null}
+          {item.status === "draft" && item.reviewFingerprint && item.sources.some((source) => source.role === "supports") && isOnline ?
+            <CommonFactReview revisionId={item.id} fingerprint={item.reviewFingerprint}
+              onSaved={() => setRevision((value) => value + 1)} /> : null}
         </li>)}</ul></div> : null
     })}
     {hasMore ? <button type="button" disabled={!isOnline || loading} onClick={() => void more()}>{t("Show more common knowledge")}</button> : null}

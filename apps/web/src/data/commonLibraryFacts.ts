@@ -4,6 +4,7 @@ export interface CommonFact {
   id: string; family: "narrative" | "grape" | "structure"; origin: string; status: string; published: boolean
   predecessorId: string | null; firstVintage: number | null; lastVintage: number | null; color: string | null
   language?: string | null; confidence?: number | null
+  reviewFingerprint?: string | null
   values: { label: string; value: string }[]
   sources: { name: string; url: string | null; role: string; status: string; rights: string }[]
 }
@@ -55,7 +56,8 @@ function fact(value: unknown): CommonFact {
   return { id: text(row.id), family: row.family, origin: text(row.origin), status: text(row.status), published: row.published,
     predecessorId: nullableText(row.predecessor_id), firstVintage: nullableYear(row.first_vintage_year),
     lastVintage: nullableYear(row.last_vintage_year), color: nullableText(row.wine_color), language,
-    confidence: row.confidence === null ? null : typeof row.confidence === "number" ? row.confidence : null, values,
+    confidence: row.confidence === null ? null : typeof row.confidence === "number" ? row.confidence : null,
+    reviewFingerprint: typeof row.review_sha256 === "string" && /^[0-9a-f]{64}$/.test(row.review_sha256) ? row.review_sha256 : null, values,
     sources: row.sources.map((value) => { const source = object(value); return { name: text(source.name), url: nullableText(source.url),
       role: text(source.role), status: text(source.review_status), rights: text(source.reuse_right) } }) }
 }

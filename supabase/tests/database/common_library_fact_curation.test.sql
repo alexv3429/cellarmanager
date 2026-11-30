@@ -66,6 +66,10 @@ select is((public.create_common_library_grape_draft(
  'documented_fact','Synthetic grape',50)->>'reused')::boolean,false,
  'A failed request leaves no partial reservation or fact');
 select set_config('app.narrative_hash',public.get_common_library_fact_review(current_setting('app.narrative')::uuid)->>'content_sha256',true);
+select is((select item->>'review_sha256' from jsonb_array_elements(
+ public.get_common_library_subject_facts('producer','fa740000-0000-4000-8000-000000000003',50,0)->'items') item
+ where item->>'id'=current_setting('app.narrative')),current_setting('app.narrative_hash'),
+ 'The curator sees the fingerprint of the exact displayed draft');
 select is(jsonb_array_length(public.list_common_library_fact_sources(current_setting('app.narrative')::uuid)->'items'),1,
  'A curator can find a reviewed reusable source for the exact canonical subject');
 select is(jsonb_array_length(public.list_common_library_fact_sources(current_setting('app.narrative')::uuid,'not found')->'items'),0,
@@ -88,6 +92,10 @@ select is((public.remove_common_library_fact_evidence(current_setting('app.narra
 select is((public.attach_common_library_fact_evidence(current_setting('app.narrative')::uuid,
  'fa740000-0000-4000-8000-000000000012','supports')->>'reused')::boolean,false,
  'A removed source can be linked again');
+select isnt((select item->>'review_sha256' from jsonb_array_elements(
+ public.get_common_library_subject_facts('producer','fa740000-0000-4000-8000-000000000003',50,0)->'items') item
+ where item->>'id'=current_setting('app.narrative')),current_setting('app.narrative_hash'),
+ 'Changing a displayed source changes the fingerprint used for review');
 select throws_ok($test$select public.review_common_library_fact(current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
  'Synthetic checked source and fact content.')$test$,'40001','The fact or its sources changed; review again',
  'A changed source link invalidates the earlier fingerprint');

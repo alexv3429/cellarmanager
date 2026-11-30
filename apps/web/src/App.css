@@ -2683,6 +2683,12 @@
   gap: 8px;
 }
 
+.common-fact-editor label.common-fact-editor__confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .research-proposal-editor__core,
 .research-proposal-editor__number-grid {
   display: grid;

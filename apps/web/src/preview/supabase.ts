@@ -86,9 +86,11 @@ export const supabase = {
         sources: [{ name: "Source fictive", url: "https://example.invalid/", role: "supports", review_status: "reviewed", reuse_right: "allowed" }],
       }, {
         id: "demo-fact-draft", family: "narrative", origin: "editorial_estimate", status: "draft", published: false,
+        review_sha256: "f".repeat(64),
         predecessor_id: "demo-fact", first_vintage_year: null, last_vintage_year: null, wine_color: null,
         narrative: { language: "fr", history: "Un complément fictif en préparation.", terroir: null,
-          vinification: null, ageing: null, service: null, pairing: null, style: null }, grape: null, structure: null, sources: [],
+          vinification: null, ageing: null, service: null, pairing: null, style: null }, grape: null, structure: null,
+        sources: [{ name: "Source fictive", url: "https://example.invalid/", role: "supports", review_status: "reviewed", reuse_right: "allowed" }],
       }] : [], has_more: false },
       preview_common_library_restore: { version_id: "demo-restore", content_sha256: "e".repeat(64), issues: [],
         summary: { additions: 0, corrections: 1, removals: 0, unchanged: 2 }, changes: [{ action: "modify",
