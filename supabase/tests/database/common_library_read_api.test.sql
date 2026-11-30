@@ -130,5 +130,34 @@ select throws_ok($test$select public.search_common_library_subjects('producer','
  '22023','Invalid common-library search','Search page size is bounded');
 select throws_ok($test$select public.get_common_library_subject('region','fa710000-0000-4000-8000-000000000005',50,0)$test$,
  '22023','Common-library subject not found','A producer ID cannot be treated as a region');
+
+-- Model a future completed selective publication solely to test reading it.
+-- This fixture-only trigger change and every inserted row roll back; the
+-- production migration still blocks publication of incomplete snapshots.
+reset role;
+insert into public.drinking_window_reference_versions(id,version_number)
+values ('fa710000-0000-4000-8000-000000000019',998812);
+insert into private.drinking_window_version_lineage(version_id,base_version_id,profile_kind,profile_id,created_by)
+values ('fa710000-0000-4000-8000-000000000019','fa710000-0000-4000-8000-000000000011',
+ 'producer','fa710000-0000-4000-8000-000000000005','fa710000-0000-4000-8000-000000000001');
+insert into private.drinking_window_version_members(version_id,reference_row_id,identity_key,subject_sha256)
+values ('fa710000-0000-4000-8000-000000000019','fa710000-0000-4000-8000-000000000013',repeat('0',64),repeat('0',64));
+alter table public.drinking_window_reference_versions disable trigger drinking_window_block_incomplete_selective_publication;
+select set_config('app.drinking_window_publication','on',true);
+update public.drinking_window_reference_versions set status='superseded'
+where id='fa710000-0000-4000-8000-000000000011';
+update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('b',64)
+where id='fa710000-0000-4000-8000-000000000019';
+select set_config('app.drinking_window_publication','off',true);
+alter table public.drinking_window_reference_versions enable trigger drinking_window_block_incomplete_selective_publication;
+set local role authenticated;
+select is((public.get_common_library_subject('release','fa710000-0000-4000-8000-000000000008',50,0)->'windows'->>'published_count')::integer,
+ 1,'The library still displays a published window reused from an earlier version');
+select is((select item->>'version_id' from jsonb_array_elements(public.get_common_library_subject(
+ 'release','fa710000-0000-4000-8000-000000000008',50,0)->'windows'->'items') item
+ where item->>'version_status'='active'),'fa710000-0000-4000-8000-000000000019',
+ 'The library attributes reused facts to the current published snapshot');
+select is((public.get_common_library_subject('release','fa710000-0000-4000-8000-000000000008',50,0)->'windows'->>'draft_count')::integer,
+ 1,'An unrelated pending contribution remains separate from the published state');
 select * from finish();
 rollback;
