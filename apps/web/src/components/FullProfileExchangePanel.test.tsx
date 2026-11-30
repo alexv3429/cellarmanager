@@ -75,6 +75,26 @@ afterEach(async () => {
 })
 
 describe("complete profile exchange", () => {
+  it("guides an existing profile through identities, review and explicit approval", async () => {
+    vi.mocked(previewProfileStaging).mockResolvedValue({
+      profileId: "profile", versionId: "draft", previewSha256: "hash", ready: 1, unchanged: 0, quarantined: 0,
+      items: [{ key: "ready", name: "Example", status: "ready", reason: null, rationale: null,
+        canonicalId: null, firstTrialYear: 2025, bestStartYear: 2028, bestEndYear: 2040, sourceUrls: [], children: [] }],
+    })
+    await act(async () => root.render(<FullProfileExchangePanel isOnline mode="review" initialProfileId="profile" />))
+    expect(container.textContent).toContain("Step 2 of 4")
+    expect(getReviewedProfileMappings).toHaveBeenCalledWith(expect.objectContaining({ id: "profile" }))
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Continue to proposed changes")?.click())
+    expect(container.textContent).toContain("Step 3 of 4")
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Preview mapping and changes")?.click())
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Select all ready windows for review")?.click())
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Continue to approval")?.click())
+    expect(container.textContent).toContain("Step 4 of 4")
+    const stage = [...container.querySelectorAll("button")].find((button) => button.textContent === "Prepare valid entries in this draft")
+    expect(stage?.disabled).toBe(true)
+    expect(stageSelectedProfileWindows).not.toHaveBeenCalled()
+  })
+
   it("selects only ready producer windows without approving them", async () => {
     const item = (key: string, status: "ready" | "quarantined" | "unchanged") => ({
       key, name: key, status, reason: status === "quarantined" ? "Identity conflict" : null,

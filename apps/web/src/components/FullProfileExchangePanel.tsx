@@ -27,7 +27,13 @@ import { CurationClimatCreation } from "./CurationClimatCreation"
 import { Notice } from "./Notice"
 import { ProfileLwinSearch } from "./ProfileLwinSearch"
 
-interface Props { isOnline: boolean; onStaged?: (versionId: string) => void }
+interface Props {
+  isOnline: boolean
+  onStaged?: (versionId: string) => void
+  onImported?: (id: string) => void
+  initialProfileId?: string
+  mode?: "import" | "review" | "both"
+}
 
 function mergeReviewedMappings(suggested: ProfileIdentityMap, reviewed: ProfileIdentityMap): ProfileIdentityMap {
   const suggestedCuvees = reviewed.producer_id && reviewed.producer_id !== suggested.producer_id
@@ -90,7 +96,7 @@ function CanonicalMappingSearch({ kind, suggestedName, selectedId, selectedExter
   </div>
 }
 
-export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
+export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initialProfileId, mode = "both" }: Props) {
   const { t } = useLanguage()
   const [imports, setImports] = useState<FullProfileImport[]>([])
   const [pendingProfiles, setPendingProfiles] = useState<{ fileName: string; preview: FullProfilePreview }[]>([])
@@ -110,6 +116,7 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
   const [stagingPreview, setStagingPreview] = useState<ProfileStagePreview | null>(null)
   const [selectedWindowKeys, setSelectedWindowKeys] = useState<string[]>([])
   const [reviewReason, setReviewReason] = useState("")
+  const [reviewStep, setReviewStep] = useState<"mapping" | "review" | "approve">("mapping")
   const [adoptAndShare, setAdoptAndShare] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -123,12 +130,15 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
         setImports(next)
         setVersions(workspace.versions)
         setVersionId((current) => current || workspace.versions.find((version) => version.status === "draft")?.versionId || "")
+        if (initialProfileId && next.some((profile) => profile.id === initialProfileId)) {
+          void selectProfile(initialProfileId, next)
+        }
       }
     }).catch((caught: unknown) => {
       if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to load profiles")
     })
     return () => { cancelled = true }
-  }, [isOnline])
+  }, [isOnline, initialProfileId])
 
   async function choose(files: FileList | null) {
     setPendingProfiles([])
@@ -202,6 +212,7 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
         ? t("Complete profile saved for review. No dates were published.")
         : t("{count} complete profiles saved for review. No dates were published.",
           { count: String(saved.length) }))
+      if (saved.length === 1 && !errors.length && !refreshError && !suggestionError) onImported?.(saved[0].profile.id)
       if (errors.length || refreshError || suggestionError) setError([
         ...(errors.length ? [(errors.length === 1
           ? t("One profile could not be saved. It remains selected for retry:")
@@ -215,8 +226,9 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
     } finally { setBusy(false) }
   }
 
-  async function selectProfile(id: string) {
+  async function selectProfile(id: string, availableProfiles = imports) {
     setSelectedProfileId(id)
+    setReviewStep("mapping")
     setSelectedDocument(null)
     setIdentityMap({})
     setLwinLabels({})
@@ -231,7 +243,7 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
     setBusy(true); setError(null)
     try {
       setSelectedDocument(previewFullProfileExchange(await exportFullProfileExchange(id)))
-      const profile = imports.find((item) => item.id === id)
+      const profile = availableProfiles.find((item) => item.id === id)
       if (profile?.kind === "producer") {
         const [suggestions, reviewed] = await Promise.all([
           suggestProfileIdentities(profile), getReviewedProfileMappings(profile),
@@ -397,13 +409,15 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
     setStagingPreview(null)
   }
 
-  return <details className="research-inbox drinking-window-profile-import">
-    <summary><strong>{t("Complete profile exchange")}</strong></summary>
-    <p>{t("Import a complete producer, appellation or region JSON profile for curator review. History, grapes, style, service, pairings and source pointers are retained. This does not approve or publish any dates.")}</p>
-    <p>{t("Saving a profile does not match it to wines already in a cellar. Shared wine identities and proposed dates require separate review.")}</p>
+  return <details className="research-inbox drinking-window-profile-import" open={mode !== "both" ? true : undefined}>
+    <summary><strong>{t(mode === "import" ? "1. Choose a profile file" : mode === "review" ? "Prepare this profile" : "Complete profile exchange")}</strong></summary>
+    {mode === "both" ? <>
+      <p>{t("Import a complete producer, appellation or region JSON profile for curator review. History, grapes, style, service, pairings and source pointers are retained. This does not approve or publish any dates.")}</p>
+      <p>{t("Saving a profile does not match it to wines already in a cellar. Shared wine identities and proposed dates require separate review.")}</p>
+    </> : null}
     {error ? <Notice role="alert" tone="warning">{error}</Notice> : null}
     {message ? <Notice role="status" tone="success">{message}</Notice> : null}
-    <label>{t("Choose complete JSON profiles")}
+    {mode !== "review" ? <><label>{t("Choose complete JSON profiles")}
       <input type="file" accept=".json,application/json" multiple disabled={!isOnline || busy}
         onChange={(event) => void choose(event.target.files)} />
     </label>
@@ -418,22 +432,26 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
           : t("Save {count} complete profiles for review", { count: String(pendingProfiles.length) })}
       </button>
     </div> : null}
-    {imports.length ? <div>
+    </> : null}
+    {mode === "both" && imports.length ? <div>
       <h4>{t("Saved complete profiles")}</h4>
       <ul>{imports.map((item) => <li key={item.id}>
         {item.name} · {t(item.kind)} · {item.datasetVersion} · {item.releaseCount} {t("proposed windows")}
         <button type="button" disabled={!isOnline || busy} onClick={() => void download(item)}>{t("Export JSON")}</button>
       </li>)}</ul>
     </div> : null}
-    {imports.length ? <div className="drinking-window-profile-staging">
+    {mode !== "import" && imports.length ? <div className="drinking-window-profile-staging">
       <h4>{t("Review identity mapping and proposed changes")}</h4>
-      <label>{t("Complete profile")}
+      {mode === "review" && initialProfileId ? <p>{selectedDocument?.name ?? t("Loading profile…")}</p> : <label>{t("Complete profile")}
         <select value={selectedProfileId} disabled={!isOnline || busy}
           onChange={(event) => void selectProfile(event.target.value)}>
           <option value="">{t("Choose a profile")}</option>
           {imports.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.datasetVersion}</option>)}
         </select>
-      </label>
+      </label>}
+      {mode === "review" ? <p role="status">{t(reviewStep === "mapping" ? "Step 2 of 4 · Check identities"
+        : reviewStep === "review" ? "Step 3 of 4 · Review proposed changes" : "Step 4 of 4 · Approve preparation")}</p> : null}
+      <div hidden={mode === "review" && reviewStep !== "mapping"}>
       {selectedDocument?.kind === "appellation" ? <CurationClimatCreation isOnline={isOnline} /> : null}
       {selectedDocument?.kind === "producer" ? <details>
         <summary>{t("Map profile names to shared wine identities")}</summary>
@@ -569,6 +587,12 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
           </div> : <p>{t("Resolve the blocked entries or select a smaller batch, then preview again.")}</p>}
         </div> : null}
       </details> : null}
+      {mode === "review" && selectedDocument ? <button type="button" onClick={() => setReviewStep("review")}>{t("Continue to proposed changes")}</button> : null}
+      </div>
+      <div hidden={mode === "review" && reviewStep === "mapping"}>
+      {mode === "review" && reviewStep === "review" ? <button type="button" onClick={() => setReviewStep("mapping")}>{t("Back to identities")}</button> : null}
+      {mode === "review" && reviewStep === "approve" ? <button type="button" onClick={() => setReviewStep("review")}>{t("Back to proposed changes")}</button> : null}
+      <div hidden={mode === "review" && reviewStep === "approve"}>
       <label>{t("Unpublished reference draft")}
         <select value={versionId} disabled={!isOnline || busy}
           onChange={(event) => { setVersionId(event.target.value); setStagingPreview(null) }}>
@@ -581,7 +605,9 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
         ? <button type="button" disabled={!isOnline || busy} onClick={() => void createDraft()}>{t("Create a working draft")}</button> : null}
       <button type="button" disabled={!isOnline || busy || !selectedProfileId || !versionId}
         onClick={() => void inspect()}>{t("Preview mapping and changes")}</button>
+      </div>
       {stagingPreview ? <div>
+        <div hidden={mode === "review" && reviewStep === "approve"}>
         <p>{stagingPreview.ready} {t("ready")} · {stagingPreview.unchanged} {t("unchanged")} · {stagingPreview.quarantined} {t("quarantined")}</p>
         {quarantineReasons?.size ? <Notice tone="warning">
           <strong>{t("Why entries were set aside")}</strong>
@@ -645,7 +671,10 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
             <ul>{item.sourceUrls.map((url) => <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{url}</a></li>)}</ul>
           </details> : null}
         </li>)}</ul>
-        {hasSelectableWindows ? <div>
+        {mode === "review" && hasSelectableWindows ? <button type="button" disabled={!selectedWindowKeys.length}
+          onClick={() => setReviewStep("approve")}>{t("Continue to approval")}</button> : null}
+        </div>
+        {hasSelectableWindows && (mode !== "review" || reviewStep === "approve") ? <div>
           <p>{t("The source pages are context, not proof that the producer published these exact dates. You adopt the three dates as your own shared editorial estimates.")}</p>
           <label>{t("Why I approve the selected windows")}
             <textarea minLength={30} maxLength={1000} value={reviewReason}
@@ -659,6 +688,7 @@ export function FullProfileExchangePanel({ isOnline, onStaged }: Props) {
           <p>{t("After this step, run the draft preflight and impact preview in the publication section before publishing.")}</p>
         </div> : null}
       </div> : null}
+      </div>
     </div> : null}
   </details>
 }

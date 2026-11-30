@@ -21,9 +21,10 @@ interface Props {
   isOnline: boolean
   onChanged: () => Promise<void>
   preferredVersionId?: string
+  view?: "publication" | "history" | "all"
 }
 
-export function DrinkingWindowReleasePanel({ householdId, isOnline, onChanged, preferredVersionId }: Props) {
+export function DrinkingWindowReleasePanel({ householdId, isOnline, onChanged, preferredVersionId, view = "all" }: Props) {
   const { t } = useLanguage()
   const [workspace, setWorkspace] = useState<ReleaseWorkspace | null>(null)
   const [selectedId, setSelectedId] = useState("")
@@ -33,12 +34,18 @@ export function DrinkingWindowReleasePanel({ householdId, isOnline, onChanged, p
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
+  function visibleVersions(next: ReleaseWorkspace) {
+    return next.versions.filter((version) => view === "all"
+      || (view === "publication" ? version.status === "draft" : version.status !== "draft"))
+  }
+
   async function refresh() {
     if (!isOnline) return
     const next = await getReleaseWorkspace()
     setWorkspace(next)
-    setSelectedId((current) => next.versions.some((version) => version.versionId === current)
-      ? current : next.versions[0]?.versionId ?? "")
+    const visible = visibleVersions(next)
+    setSelectedId((current) => visible.some((version) => version.versionId === current)
+      ? current : visible[0]?.versionId ?? "")
   }
 
   async function draftChanged() {
@@ -54,14 +61,15 @@ export function DrinkingWindowReleasePanel({ householdId, isOnline, onChanged, p
     void getReleaseWorkspace().then((next) => {
       if (!cancelled) {
         setWorkspace(next)
-        setSelectedId((current) => next.versions.some((version) => version.versionId === preferredVersionId)
-          ? preferredVersionId! : current || next.versions[0]?.versionId || "")
+        const visible = visibleVersions(next)
+        setSelectedId((current) => visible.some((version) => version.versionId === preferredVersionId)
+          ? preferredVersionId! : visible.some((version) => version.versionId === current) ? current : visible[0]?.versionId || "")
       }
     }).catch((caught: unknown) => {
       if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to load versions")
     })
     return () => { cancelled = true }
-  }, [isOnline, preferredVersionId])
+  }, [isOnline, preferredVersionId, view])
 
   async function act(action: "copy" | "check" | "impact" | "pilot" | "publish") {
     if (!selectedId || !isOnline) return
@@ -111,27 +119,34 @@ export function DrinkingWindowReleasePanel({ householdId, isOnline, onChanged, p
 
   const selected = workspace?.versions.find((version) => version.versionId === selectedId)
   return <section className="drinking-window-release-panel">
-    <h3>{t("Shared reference versions")}</h3>
-    <p>{t("Prepare a working version, review its dates and sources, then run the final check. A curator can publish it for all cellars without a second approval. Private dates still take priority.")}</p>
+    <h3>{t(view === "history" ? "History and restore" : "Shared reference versions")}</h3>
+    <p>{t(view === "history" ? "Previous versions remain unchanged. Copy one into a draft and review it before any publication."
+      : "Prepare a working version, review its dates and sources, then run the final check. A curator can publish it for all cellars without a second approval. Private dates still take priority.")}</p>
     {error ? <Notice role="alert" tone="warning">{error}</Notice> : null}
     {message ? <Notice role="status" tone="success">{message}</Notice> : null}
-    <label>{t("Reference version")}
+    {workspace && visibleVersions(workspace).length === 0 ? <p>{t(view === "history"
+      ? "No published or previous version is available yet."
+      : "No working version is available yet.")}</p> : null}
+    {workspace && visibleVersions(workspace).length ? <label>{t("Reference version")}
       <select value={selectedId} disabled={!isOnline || busy} onChange={(event) => {
         setSelectedId(event.target.value)
         setPreflight(null)
         setImpact(null)
       }}>
-        {workspace?.versions.map((version) => <option key={version.versionId} value={version.versionId}>
+        {workspace && visibleVersions(workspace).map((version) => <option key={version.versionId} value={version.versionId}>
           {version.versionNumber} · {t(version.status === "draft" ? "Unpublished draft" : version.status === "active" ? "Published reference" : "Previous reference")} · {version.rowCount} {t("windows")}
         </option>)}
       </select>
-    </label>
+    </label> : null}
     {selected ? <div className="drinking-window-review-staging">
       {selected.status === "superseded" ? <p>{t("To restore this previous reference, copy it to a new draft and review it before publishing.")}</p> : null}
       <button type="button" disabled={!isOnline || busy} onClick={() => void act("copy")}>{t("Copy into a new working version")}</button>
       {selected.status === "draft" ? <>
-        <ExactReleaseDraftEditor versionId={selected.versionId} isOnline={isOnline} onChanged={draftChanged} />
-        <FallbackProfileEditor versionId={selected.versionId} isOnline={isOnline} onChanged={draftChanged} />
+        <Notice tone="warning">{t("Publication affects the entire selected version: {count} windows, not only the profile you last opened.", { count: String(selected.rowCount) })}</Notice>
+        <details><summary>{t("Add or change dates in this version")}</summary>
+          <ExactReleaseDraftEditor versionId={selected.versionId} isOnline={isOnline} onChanged={draftChanged} />
+          <FallbackProfileEditor versionId={selected.versionId} isOnline={isOnline} onChanged={draftChanged} />
+        </details>
         <button type="button" disabled={!isOnline || busy} onClick={() => void act("check")}>{t("Check this draft")}</button>
         {preflight && preflight.issueCount > 0 ? <ul>{preflight.issues.map((issue, index) => <li key={`${issue.code}:${issue.subjectId}:${index}`}>
           {t(issue.code)} · {t(issue.subjectKind)}
