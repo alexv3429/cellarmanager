@@ -191,6 +191,225 @@ select isnt(public.get_wine_maturity('fa620000-0000-4000-8000-000000000010')
 select is((public.check_drinking_window_working_draft(
     current_setting('app.profile_flow_version')::uuid)->>'issue_count')::integer, 0,
     'The complete-profile draft passes publication preflight');
+
+-- The same reviewed regional candidate can be checked separately without
+-- selecting or modifying its producer and appellation neighbours. This is
+-- still an internal preflight, not a selective publication.
+reset role;
+select set_config('app.synthetic_selective_revision',private.prepare_drinking_window_revision(
+ 'fa620000-0000-4000-8000-000000000016','region',
+ 'fa620000-0000-4000-8000-000000000005')->>'version_id',true);
+select set_config('app.synthetic_region_candidate',(select id::text from public.drinking_window_reference_rows
+ where version_id=current_setting('app.profile_flow_version')::uuid and scope='region'),true);
+select set_config('app.synthetic_selective_change',private.stage_drinking_window_revision_change(
+ current_setting('app.synthetic_selective_revision')::uuid,'add',null,null,
+ current_setting('app.synthetic_region_candidate')::uuid,
+ private.drinking_window_selective_subject_hash(current_setting('app.synthetic_region_candidate')::uuid))->>'change_id',true);
+select private.record_drinking_window_revision_change_reason(current_setting('app.synthetic_selective_change')::uuid,
+ 'Synthetic regional profile added after checking its provenance.');
+select is((select count(*) from private.drinking_window_revision_readiness_issues(
+ current_setting('app.synthetic_selective_revision')::uuid)),0::bigint,
+ 'A reviewed region can pass selective checks without publishing unrelated profiles');
+select is((private.record_drinking_window_selective_preflight(current_setting('app.synthetic_selective_revision')::uuid,
+ private.drinking_window_revision_fingerprint(current_setting('app.synthetic_selective_revision')::uuid))->>'issue_count')::integer,
+ 0,'The checked selective preflight records zero blockers');
+select set_config('app.synthetic_selective_hash',private.drinking_window_revision_fingerprint(
+ current_setting('app.synthetic_selective_revision')::uuid),true);
+select throws_ok($test$select private.materialize_drinking_window_revision(
+ current_setting('app.synthetic_selective_revision')::uuid,current_setting('app.synthetic_selective_hash'))$test$,
+ '42501','Materialization requires the atomic publication transaction',
+ 'A checked draft cannot be materialized outside the guarded transaction');
+select throws_ok($test$select private.publish_drinking_window_selective_revision(
+ current_setting('app.synthetic_selective_revision')::uuid,current_setting('app.synthetic_selective_hash'))$test$,
+ '23514','Review the current selective impact before publication',
+ 'A selective publication requires its own impact preview');
+select set_config('app.drinking_window_selective_commit','on',true);
+select throws_ok($test$select * from public.publish_drinking_window_reference(
+ current_setting('app.synthetic_selective_revision')::uuid)$test$,
+ '23514','A selective revision cannot use the legacy publisher',
+ 'The old global publisher rejects selective drafts even with the transaction flag');
+select set_config('app.drinking_window_selective_commit','off',true);
+select set_config('app.synthetic_source_count',(select count(*)::text from public.enrichment_sources),true);
+select is((private.record_drinking_window_selective_impact(current_setting('app.synthetic_selective_revision')::uuid,
+ current_setting('app.synthetic_selective_hash'))->'summary'->>'additions')::integer,1,
+ 'The selective impact preview reports exactly one addition');
+select throws_ok($test$select private.publish_drinking_window_selective_revision(
+ current_setting('app.synthetic_selective_revision')::uuid,repeat('0',64))$test$,
+ '40001','The revision changed; check it again','A stale publication fingerprint is rejected');
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000002';
+select throws_ok($test$select private.publish_drinking_window_selective_revision(
+ current_setting('app.synthetic_selective_revision')::uuid,current_setting('app.synthetic_selective_hash'))$test$,
+ '42501','An active curator grant for this profile type is required','A household owner without curator rights cannot publish');
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000001';
+create function pg_temp.abort_synthetic_selective_insert() returns trigger language plpgsql as $$
+begin
+  if new.version_id=current_setting('app.synthetic_selective_revision')::uuid then
+    raise exception 'Synthetic failure after group preparation';
+  end if;
+  return new;
+end;
+$$;
+create trigger synthetic_abort_selective_insert before insert on public.drinking_window_reference_rows
+for each row execute function pg_temp.abort_synthetic_selective_insert();
+select throws_ok($test$select private.publish_drinking_window_selective_revision(
+ current_setting('app.synthetic_selective_revision')::uuid,current_setting('app.synthetic_selective_hash'))$test$,
+ 'P0001','Synthetic failure after group preparation','A failure during publication aborts the operation');
+drop trigger synthetic_abort_selective_insert on public.drinking_window_reference_rows;
+select is((select count(*) from private.drinking_window_revision_group_copies
+ where version_id=current_setting('app.synthetic_selective_revision')::uuid),0::bigint,
+ 'Failed publication rolls back partially created groups');
+select is((select status from public.drinking_window_reference_versions
+ where id=current_setting('app.synthetic_selective_revision')::uuid),'draft',
+ 'Failed publication leaves the revision unpublished');
+select is((private.publish_drinking_window_selective_revision(current_setting('app.synthetic_selective_revision')::uuid,
+ current_setting('app.synthetic_selective_hash'))->>'change_count')::integer,1,
+ 'The checked regional change is published atomically as one new fact');
+select is((private.publish_drinking_window_selective_revision(current_setting('app.synthetic_selective_revision')::uuid,
+ current_setting('app.synthetic_selective_hash'))->>'reused')::boolean,true,
+ 'Retrying the same publication is idempotent');
+select is((select count(*) from private.drinking_window_version_members
+ where version_id=current_setting('app.synthetic_selective_revision')::uuid),1::bigint,
+ 'Only the selected regional window is in the new snapshot');
+select is((select count(*)::text from public.enrichment_sources),current_setting('app.synthetic_source_count'),
+ 'Materializing a change reuses rather than duplicates sources');
+select ok((select jsonb_array_length(source_snapshot->'evidence')>0
+ and jsonb_array_length(source_snapshot->'reviews')>0 and jsonb_array_length(source_snapshot->'notes')>0
+ and jsonb_array_length(source_snapshot->'approval_subjects')>0
+ from private.drinking_window_revision_materializations
+ where version_id=current_setting('app.synthetic_selective_revision')::uuid),
+ 'The source, curator decisions and change reason are retained in the audit snapshot');
+select is((select count(*) from public.drinking_window_reference_rows
+ where version_id=current_setting('app.profile_flow_version')::uuid),3::bigint,
+ 'Selective checking leaves all three source draft windows untouched');
+select set_config('app.synthetic_published_region_row',(select reference_row_id::text
+ from private.drinking_window_version_members where version_id=current_setting('app.synthetic_selective_revision')::uuid),true);
+select set_config('app.synthetic_producer_revision',private.prepare_drinking_window_revision(
+ 'fa620000-0000-4000-8000-000000000017','producer',
+ 'fa620000-0000-4000-8000-000000000007')->>'version_id',true);
+select set_config('app.synthetic_producer_candidate',(select id::text from public.drinking_window_reference_rows
+ where version_id=current_setting('app.profile_flow_version')::uuid and scope='release'),true);
+select set_config('app.synthetic_producer_change',private.stage_drinking_window_revision_change(
+ current_setting('app.synthetic_producer_revision')::uuid,'add',null,null,
+ current_setting('app.synthetic_producer_candidate')::uuid,
+ private.drinking_window_selective_subject_hash(current_setting('app.synthetic_producer_candidate')::uuid))->>'change_id',true);
+select private.record_drinking_window_revision_change_reason(current_setting('app.synthetic_producer_change')::uuid,
+ 'Synthetic producer profile added after checking its provenance.');
+select set_config('app.synthetic_producer_hash',private.drinking_window_revision_fingerprint(
+ current_setting('app.synthetic_producer_revision')::uuid),true);
+select is((private.record_drinking_window_selective_preflight(current_setting('app.synthetic_producer_revision')::uuid,
+ current_setting('app.synthetic_producer_hash'))->>'issue_count')::integer,0,
+ 'A second profile passes its own selective preflight');
+select is((private.record_drinking_window_selective_impact(current_setting('app.synthetic_producer_revision')::uuid,
+ current_setting('app.synthetic_producer_hash'))->'summary'->>'unchanged')::integer,1,
+ 'The second impact preview explicitly preserves the first published window');
+select is((private.publish_drinking_window_selective_revision(current_setting('app.synthetic_producer_revision')::uuid,
+ current_setting('app.synthetic_producer_hash'))->>'change_count')::integer,1,
+ 'A second profile can be published independently');
+select is((select reference_row_id::text from private.drinking_window_version_members
+ where version_id=current_setting('app.synthetic_producer_revision')::uuid
+   and reference_row_id=current_setting('app.synthetic_published_region_row')::uuid),
+ current_setting('app.synthetic_published_region_row'),'A later publication reuses the first fact without duplicating it');
+select is((select count(*) from public.drinking_window_reference_rows
+ where version_id=current_setting('app.profile_flow_version')::uuid),3::bigint,
+ 'Successive selective releases preserve the entire source draft');
+select set_config('app.synthetic_published_producer_row',(select m.reference_row_id::text
+ from private.drinking_window_version_members m join public.drinking_window_reference_rows r on r.id=m.reference_row_id
+ where m.version_id=current_setting('app.synthetic_producer_revision')::uuid and r.scope='release'),true);
+select set_config('app.synthetic_correction_source',gen_random_uuid()::text,true);
+insert into public.drinking_window_reference_versions(id,version_number)
+values(current_setting('app.synthetic_correction_source')::uuid,
+ (select max(version_number)+1 from public.drinking_window_reference_versions));
+select set_config('app.synthetic_region_revised_document',jsonb_set(jsonb_set(
+ current_setting('app.flow_region_document')::jsonb,'{dataset_version}','"1.0.1"'::jsonb),
+ '{ageing_groups,0,windows,0,best_end_year}','2034'::jsonb)::text,true);
+select set_config('app.synthetic_region_revised_import',(public.import_drinking_window_profile_exchange(
+ current_setting('app.synthetic_region_revised_document')::jsonb)->>'id'),true);
+select set_config('app.synthetic_region_revised_hash',(public.preview_drinking_window_place_profile_exchange(
+ current_setting('app.synthetic_region_revised_import')::uuid,
+ current_setting('app.synthetic_correction_source')::uuid)->>'preview_sha256'),true);
+select is((public.stage_drinking_window_place_profile_exchange(
+ current_setting('app.synthetic_region_revised_import')::uuid,current_setting('app.synthetic_correction_source')::uuid,
+ current_setting('app.synthetic_region_revised_hash'),'Synthetic regional correction reviewed for an isolated test.',true)
+ ->>'staged_windows')::integer,1,'A new reviewed regional revision can be prepared independently');
+select set_config('app.synthetic_corrected_candidate',(select id::text from public.drinking_window_reference_rows
+ where version_id=current_setting('app.synthetic_correction_source')::uuid and scope='region'),true);
+select set_config('app.synthetic_correction_revision',private.prepare_drinking_window_revision(
+ 'fa620000-0000-4000-8000-000000000018','region',
+ 'fa620000-0000-4000-8000-000000000005')->>'version_id',true);
+select set_config('app.synthetic_correction_change',private.stage_drinking_window_revision_change(
+ current_setting('app.synthetic_correction_revision')::uuid,'modify',
+ current_setting('app.synthetic_published_region_row')::uuid,
+ private.drinking_window_selective_subject_hash(current_setting('app.synthetic_published_region_row')::uuid),
+ current_setting('app.synthetic_corrected_candidate')::uuid,
+ private.drinking_window_selective_subject_hash(current_setting('app.synthetic_corrected_candidate')::uuid))->>'change_id',true);
+select private.record_drinking_window_revision_change_reason(current_setting('app.synthetic_correction_change')::uuid,
+ 'Synthetic regional correction after checking the revised sources.');
+select set_config('app.synthetic_correction_hash',private.drinking_window_revision_fingerprint(
+ current_setting('app.synthetic_correction_revision')::uuid),true);
+select is((private.record_drinking_window_selective_preflight(current_setting('app.synthetic_correction_revision')::uuid,
+ current_setting('app.synthetic_correction_hash'))->>'issue_count')::integer,0,
+ 'The corrected region passes a separate selective preflight');
+select is((private.record_drinking_window_selective_impact(current_setting('app.synthetic_correction_revision')::uuid,
+ current_setting('app.synthetic_correction_hash'))->'summary'->>'corrections')::integer,1,
+ 'The impact preview distinguishes a correction from an addition');
+select is((private.publish_drinking_window_selective_revision(current_setting('app.synthetic_correction_revision')::uuid,
+ current_setting('app.synthetic_correction_hash'))->>'change_count')::integer,1,
+ 'One reviewed regional correction is published');
+select ok(exists (select 1 from private.drinking_window_version_members
+ where version_id=current_setting('app.synthetic_correction_revision')::uuid
+   and reference_row_id=current_setting('app.synthetic_published_producer_row')::uuid),
+ 'Correcting the region retains the already published producer fact');
+select ok(not exists (select 1 from private.drinking_window_version_members
+ where version_id=current_setting('app.synthetic_correction_revision')::uuid
+   and reference_row_id=current_setting('app.synthetic_published_region_row')::uuid),
+ 'The old regional revision is no longer active but remains in history');
+select is(private.drinking_window_active_match('fa620000-0000-4000-8000-000000000010')->>'matched_scope',
+ 'release','The producer remains active after the region correction');
+select is(private.drinking_window_active_match('fa620000-0000-4000-8000-000000000014')->>'best_end_year',
+ '2034','The corrected regional dates are active before restoration');
+select set_config('app.synthetic_restore_revision',private.prepare_drinking_window_selective_restore(
+ 'fa620000-0000-4000-8000-000000000019',current_setting('app.synthetic_selective_revision')::uuid,
+ 'Restore the earlier synthetic shared reference after review.')->>'version_id',true);
+select is((private.preview_drinking_window_selective_restore(current_setting('app.synthetic_restore_revision')::uuid)
+ ->'summary'->>'removals')::integer,1,'Restore preview makes the producer removal explicit');
+select is((private.preview_drinking_window_selective_restore(current_setting('app.synthetic_restore_revision')::uuid)
+ ->'summary'->>'corrections')::integer,1,'Restore preview makes the regional date change explicit');
+update public.enrichment_curator_eligibilities set eligibility_status='revoked',revoked_at=now()
+where user_id='fa620000-0000-4000-8000-000000000001';
+select ok(exists (select 1 from private.drinking_window_restore_issues(current_setting('app.synthetic_restore_revision')::uuid)
+ where issue_code='historical_approval_no_longer_valid'),
+ 'Restoration blocks a previous approval when the reviewer no longer has permission');
+update public.enrichment_curator_eligibilities set eligibility_status='active',revoked_at=null
+where user_id='fa620000-0000-4000-8000-000000000001';
+select set_config('app.synthetic_restore_hash',private.drinking_window_restore_fingerprint(
+ current_setting('app.synthetic_restore_revision')::uuid),true);
+select throws_ok($test$select private.publish_drinking_window_selective_restore(
+ current_setting('app.synthetic_restore_revision')::uuid,current_setting('app.synthetic_restore_hash'),gen_random_uuid())$test$,
+ '23514','A current successful restore comparison is required','Restoration requires a reviewed current comparison');
+select set_config('app.synthetic_restore_check',(private.check_drinking_window_selective_restore(
+ current_setting('app.synthetic_restore_revision')::uuid,current_setting('app.synthetic_restore_hash'))->>'check_id'),true);
+select is((private.publish_drinking_window_selective_restore(current_setting('app.synthetic_restore_revision')::uuid,
+ current_setting('app.synthetic_restore_hash'),current_setting('app.synthetic_restore_check')::uuid)->>'reused')::boolean,false,
+ 'A reviewed previous selective version is restored as a new publication');
+select is((private.publish_drinking_window_selective_restore(current_setting('app.synthetic_restore_revision')::uuid,
+ current_setting('app.synthetic_restore_hash'),current_setting('app.synthetic_restore_check')::uuid)->>'reused')::boolean,true,
+ 'Retrying the restoration is idempotent');
+select is((select reference_row_id::text from private.drinking_window_version_members
+ where version_id=current_setting('app.synthetic_restore_revision')::uuid),
+ current_setting('app.synthetic_published_region_row'),'Restoration reuses the original window without copying it');
+select is((select count(*) from public.drinking_window_reference_rows
+ where version_id=current_setting('app.profile_flow_version')::uuid),3::bigint,
+ 'Restoration does not modify the original research draft');
+set local role authenticated;
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000002';
+select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000014') #>> '{reference,matched_scope}',
+ 'region','The selectively published region reaches another household');
+select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000014') #>> '{reference,best_end_year}',
+ '2032','The second household receives the restored regional dates');
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000001';
+select isnt(public.get_wine_maturity('fa620000-0000-4000-8000-000000000010') #>> '{reference,matched_scope}',
+ 'release','Restoring the earlier version removes the later producer window as previewed');
+
 select is((public.preview_drinking_window_publication_impact(
     current_setting('app.profile_flow_version')::uuid)->>'matched_count')::integer, 4,
     'Impact preview finds exact and broader matches in two separate cellars');
@@ -295,6 +514,60 @@ select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000011')
  ->> 'effective_source','manual','Republication preserves the other household’s private dates');
 select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000011')
  #>> '{override,best_end_year}','2042','The private window is not overwritten during restoration');
+
+-- A pre-existing whole-version publication can also be restored by
+-- reference, provided its original fingerprint, evidence and reviews match.
+reset role;
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000001';
+select is(private.drinking_window_historical_fingerprint(current_setting('app.profile_flow_version')::uuid),
+ (select content_sha256 from public.drinking_window_reference_versions where id=current_setting('app.profile_flow_version')::uuid),
+ 'The legacy version still matches its published sources and review fingerprint');
+select set_config('app.synthetic_legacy_restore',private.prepare_drinking_window_selective_restore(
+ 'fa620000-0000-4000-8000-000000000020',current_setting('app.profile_flow_version')::uuid,
+ 'Restore the previously published synthetic legacy reference.')->>'version_id',true);
+select is((private.preview_drinking_window_selective_restore(current_setting('app.synthetic_legacy_restore')::uuid)
+ ->'summary'->>'unchanged')::integer,3,'Equivalent historical facts are recognized without false differences');
+select is((private.preview_drinking_window_selective_restore(current_setting('app.synthetic_legacy_restore')::uuid)
+ ->'summary'->>'corrections')::integer,0,'Copied identifiers do not create false corrections');
+update public.enrichment_curator_eligibilities set rationale='A different synthetic curator grant explanation.'
+where user_id='fa620000-0000-4000-8000-000000000001';
+select ok(exists(select 1 from private.drinking_window_restore_issues(current_setting('app.synthetic_legacy_restore')::uuid)
+ where issue_code='historical_source_changed'),
+ 'Changed historical source or approval metadata blocks a legacy restore');
+update public.enrichment_curator_eligibilities set rationale='Tests the complete profile exchange through publication.'
+where user_id='fa620000-0000-4000-8000-000000000001';
+select set_config('app.synthetic_legacy_restore_hash',private.drinking_window_restore_fingerprint(
+ current_setting('app.synthetic_legacy_restore')::uuid),true);
+create temporary table synthetic_legacy_restore_check as select private.check_drinking_window_selective_restore(
+ current_setting('app.synthetic_legacy_restore')::uuid,current_setting('app.synthetic_legacy_restore_hash')) result;
+select is((select (result->>'issue_count')::integer from synthetic_legacy_restore_check),0,
+ 'An unchanged reviewed legacy publication passes no-copy restore checks');
+select is((select count(*) from public.drinking_window_reference_rows
+ where version_id=current_setting('app.synthetic_legacy_restore')::uuid),0::bigint,
+ 'Restoring a legacy version does not copy its window facts');
+select is((private.publish_drinking_window_selective_restore(current_setting('app.synthetic_legacy_restore')::uuid,
+ current_setting('app.synthetic_legacy_restore_hash'),(select (result->>'check_id')::uuid from synthetic_legacy_restore_check))
+ ->>'reused')::boolean,false,'The checked legacy reference can be restored as a new no-copy publication');
+set local role authenticated;
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000002';
+select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000011')->>'effective_source',
+ 'manual','No-copy restoration leaves another household’s private window intact');
+reset role;
+set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000001';
+select set_config('app.synthetic_second_legacy_restore',private.prepare_drinking_window_selective_restore(
+ 'fa620000-0000-4000-8000-000000000021',current_setting('app.flow_restore')::uuid,
+ 'Restore a second synthetic legacy publication for comparison.')->>'version_id',true);
+select set_config('app.synthetic_second_legacy_hash',private.drinking_window_restore_fingerprint(
+ current_setting('app.synthetic_second_legacy_restore')::uuid),true);
+select set_config('app.synthetic_second_legacy_check',(private.check_drinking_window_selective_restore(
+ current_setting('app.synthetic_second_legacy_restore')::uuid,current_setting('app.synthetic_second_legacy_hash'))->>'check_id'),true);
+select private.publish_drinking_window_selective_restore(current_setting('app.synthetic_second_legacy_restore')::uuid,
+ current_setting('app.synthetic_second_legacy_hash'),current_setting('app.synthetic_second_legacy_check')::uuid);
+select set_config('app.synthetic_mixed_restore',private.prepare_drinking_window_selective_restore(
+ 'fa620000-0000-4000-8000-000000000022',current_setting('app.synthetic_legacy_restore')::uuid,
+ 'Restore a selective state containing previously reviewed legacy facts.')->>'version_id',true);
+select is((select count(*) from private.drinking_window_restore_issues(current_setting('app.synthetic_mixed_restore')::uuid)),0::bigint,
+ 'A selective snapshot can restore unchanged, historically verified legacy facts');
 
 select * from finish();
 rollback;

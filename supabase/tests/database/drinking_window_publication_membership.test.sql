@@ -31,7 +31,9 @@ values
  ('fa720000-0000-4000-8000-000000000008','fa720000-0000-4000-8000-000000000005','region',
   'fa720000-0000-4000-8000-000000000002','red',2023,true,2025,2027,2031,'Synthetic other draft window.'),
  ('fa720000-0000-4000-8000-000000000017','fa720000-0000-4000-8000-000000000005','region',
-  'fa720000-0000-4000-8000-000000000002','red',2020,true,2022,2024,2028,'Synthetic unrelated pending window.');
+  'fa720000-0000-4000-8000-000000000002','red',2020,true,2022,2024,2028,'Synthetic unrelated pending window.'),
+ ('fa720000-0000-4000-8000-000000000023','fa720000-0000-4000-8000-000000000005','region',
+  'fa720000-0000-4000-8000-000000000002','red',2022,true,2024,2026,2030,'Synthetic published window.');
 insert into public.drinking_window_ageing_groups(id,version_id,scope,region_id,wine_color,group_key,definition)
 values ('fa720000-0000-4000-8000-000000000011','fa720000-0000-4000-8000-000000000005',
  'region','fa720000-0000-4000-8000-000000000002','red','synthetic-long-ageing','Synthetic group definition.');
@@ -102,6 +104,11 @@ select is((select count(*) from public.drinking_window_reference_rows where id i
  ('fa720000-0000-4000-8000-000000000006','fa720000-0000-4000-8000-000000000007',
   'fa720000-0000-4000-8000-000000000008')),3::bigint,
  'Preparing a revision neither copies nor changes the source windows');
+select throws_ok($test$select private.stage_drinking_window_revision_change(
+ (select (result->>'version_id')::uuid from synthetic_revision_result),'modify',
+ 'fa720000-0000-4000-8000-000000000006',private.drinking_window_selective_subject_hash('fa720000-0000-4000-8000-000000000006'),
+ 'fa720000-0000-4000-8000-000000000023',private.drinking_window_selective_subject_hash('fa720000-0000-4000-8000-000000000023'))$test$,
+ '23514','The proposed window is unchanged','An identical re-import does not create another window revision');
 create temporary table synthetic_change_result as
 select private.stage_drinking_window_revision_change(
  (select (result->>'version_id')::uuid from synthetic_revision_result),'modify',
@@ -205,6 +212,26 @@ select public.record_drinking_window_reference_review('fa720000-0000-4000-8000-0
 select isnt(private.drinking_window_revision_fingerprint(
  (select (result->>'version_id')::uuid from synthetic_revision_result)),(select value from synthetic_preflight_hash),
  'A selected curator decision changes the revision fingerprint');
+select throws_ok($test$select private.record_drinking_window_selective_preflight(
+ (select (result->>'version_id')::uuid from synthetic_revision_result),repeat('0',64))$test$,
+ '40001','The revision changed; refresh before checking','An outdated preflight fingerprint is rejected');
+create temporary table synthetic_preflight_record as
+select private.record_drinking_window_selective_preflight(
+ (select (result->>'version_id')::uuid from synthetic_revision_result),private.drinking_window_revision_fingerprint(
+ (select (result->>'version_id')::uuid from synthetic_revision_result))) result;
+select ok((select (result->>'issue_count')::integer from synthetic_preflight_record)>0,
+ 'A preflight records the actual outstanding blockers');
+select is((select (result->>'publication_enabled')::boolean from synthetic_preflight_record),false,
+ 'Recording a preflight never enables publication');
+select throws_ok($test$update private.drinking_window_selective_preflights set issue_count=0
+ where id=(select (result->>'preflight_id')::uuid from synthetic_preflight_record)$test$,
+ '23514','Selective preflight history is immutable','A previous preflight cannot be silently changed');
+select private.record_drinking_window_revision_change_reason(
+ (select (result->>'change_id')::uuid from synthetic_change_result),'Synthetic updated explanation for the correction.');
+select isnt(private.drinking_window_revision_fingerprint(
+ (select (result->>'version_id')::uuid from synthetic_revision_result)),
+ (select result->>'content_sha256' from synthetic_preflight_record),
+ 'Changing a reason invalidates the recorded preflight');
 select ok(jsonb_array_length(private.preview_drinking_window_revision(
  (select (result->>'version_id')::uuid from synthetic_revision_result))->'candidate_issues')>0,
  'The change preview reports missing source and approval checks');
@@ -296,7 +323,7 @@ values ('fa720000-0000-4000-8000-000000000005','fa720000-0000-4000-8000-00000000
 select set_config('app.drinking_window_publication','on',true);
 select throws_ok($test$update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('b',64)
  where id='fa720000-0000-4000-8000-000000000004'$test$,
- '23514','Selective reference publication is not available yet','The legacy publisher cannot activate an incomplete selective snapshot');
+ '23514','Selective reference publication requires its guarded transaction','The legacy publisher cannot activate an incomplete selective snapshot');
 update public.drinking_window_reference_versions set status='superseded'
 where id='fa720000-0000-4000-8000-000000000003';
 update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('b',64)
