@@ -4,6 +4,7 @@ import { exportFullProfileExchange, listFullProfileExchanges, previewFullProfile
   type FullProfileImport, type FullProfilePreview, type ProfileKind } from "../data/drinkingWindowProfileExchange"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
+import { CanonicalReferenceBrowser } from "./CanonicalReferenceBrowser"
 
 interface Props {
   isOnline: boolean
@@ -20,7 +21,7 @@ function records(value: unknown): Record<string, unknown>[] {
     Boolean(item) && typeof item === "object" && !Array.isArray(item)) : []
 }
 
-export function SharedProfileLibrary({ isOnline, onImport, onReview }: Props) {
+function ImportedProfileContributions({ isOnline, onImport, onReview }: Props) {
   const { t } = useLanguage()
   const [profiles, setProfiles] = useState<FullProfileImport[]>([])
   const [query, setQuery] = useState("")
@@ -53,7 +54,7 @@ export function SharedProfileLibrary({ isOnline, onImport, onReview }: Props) {
   const filtered = profiles.filter((profile) => (kind === "all" || profile.kind === kind)
     && normalized(profile.name).includes(normalized(query)))
   return <section className="shared-profile-library">
-    <h3>{t("Profile library")}</h3>
+    <h4>{t("Imported profile contributions")}</h4>
     <p>{t("Find an imported profile to inspect its contents and prepare changes. An imported document is not necessarily published.")}</p>
     {error ? <Notice tone="warning" role="alert">{error}</Notice> : null}
     {selected ? <div>
@@ -106,5 +107,16 @@ export function SharedProfileLibrary({ isOnline, onImport, onReview }: Props) {
       </li>)}</ul>
       {!filtered.length ? <p>{t("No profiles match this search.")}</p> : null}
     </>}
+  </section>
+}
+
+export function SharedProfileLibrary(props: Props) {
+  const { t } = useLanguage()
+  return <section className="shared-profile-library">
+    <h3>{t("Profile library")}</h3>
+    <CanonicalReferenceBrowser isOnline={props.isOnline} />
+    <details><summary>{t("Imported profile contributions")}</summary>
+      <ImportedProfileContributions {...props} />
+    </details>
   </section>
 }

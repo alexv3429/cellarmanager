@@ -13,6 +13,7 @@ vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({
   t: (key: string, values?: Record<string, string>) => Object.entries(values || {})
     .reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), key),
 }) }))
+vi.mock("./CanonicalReferenceBrowser", () => ({ CanonicalReferenceBrowser: () => <div>Common identities</div> }))
 
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>

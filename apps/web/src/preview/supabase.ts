@@ -30,9 +30,30 @@ const profiles = ["producer", "appellation", "region"].map((kind) => ({
   schema_version: kind === "producer" ? "1.1.0" : "1.0.0", dataset_version: "1.0.0",
   release_count: kind === "producer" ? 1 : 0, submitted_at: "2026-01-01T00:00:00Z",
 }))
+const identities = [
+  { id: "canonical-producer", kind: "producer", name: "Domaine Exemple (fictif)", detail: null, parent_id: null },
+  { id: "canonical-product", kind: "product", name: "Cuvée Exemple (fictive)", detail: "Domaine Exemple (fictif)", parent_id: "canonical-producer" },
+  { id: "canonical-release", kind: "release", name: "2022", detail: "Domaine Exemple · Cuvée Exemple", parent_id: "canonical-product" },
+  { id: "canonical-package", kind: "package", name: "750 ml · 1", detail: "Domaine Exemple · Cuvée Exemple · 2022", parent_id: "canonical-release" },
+  { id: "canonical-region", kind: "region", name: "Région Exemple (fictive)", detail: null, parent_id: null },
+  { id: "canonical-appellation", kind: "appellation", name: "Appellation Exemple (fictive)", detail: "Région Exemple", parent_id: "canonical-region" },
+]
+const demoWindow = { id: "demo-window", version_id: "active", version_number: 1, version_status: "active", scope: "release",
+  subject_hash: null,
+  vintage_year: 2022, wine_color: "red", format_ml: 750, producer_name: "Domaine Exemple (fictif)",
+  product_name: "Cuvée Exemple (fictive)", appellation_name: "Appellation Exemple", region_name: "Région Exemple",
+  first_trial_year: 2025, best_start_year: 2028, best_end_year: 2035, rationale: "Dates purement fictives pour l’aperçu.",
+  sources: [{ name: "Source fictive", url: "https://example.invalid/", part: "first_trial", role: "context",
+    review_status: "pending", reuse_right: "unknown" }] }
 
 export const supabase = {
   async rpc(name: string, args: Record<string, unknown>) {
+    const canonical = identities.find((item) => item.id === args.p_id && item.kind === args.p_kind)
+    const query = String(args.p_query || "").toLocaleLowerCase()
+    const matching = identities.filter((item) => (args.p_kind === "all" || args.p_kind === item.kind
+      || (args.p_kind === "place" && (item.kind === "region" || item.kind === "appellation")))
+      && (!args.p_parent_id || args.p_parent_id === item.parent_id)
+      && `${item.name} ${item.detail ?? ""}`.toLocaleLowerCase().includes(query))
     const responses: Record<string, unknown> = {
       get_drinking_window_review_workspace: { eligible: true, identity_requests: [], candidates: [] },
       get_drinking_window_reference_drafts: { eligible: true, drafts: [{ version_id: "draft", version_number: 2, subjects: [] }] },
@@ -47,6 +68,16 @@ export const supabase = {
       suggest_drinking_window_profile_identities: { profile_id: args.p_id, published: false, wines_linked: 0,
         producer_matches: 0, producer_id: null, cuvees: {}, ambiguous_cuvees: [] },
       get_reviewed_profile_identity_mappings: {},
+      search_common_library_subjects: { items: matching.slice(Number(args.p_offset || 0), Number(args.p_offset || 0) + 30), has_more: matching.length > Number(args.p_offset || 0) + 30 },
+      get_common_library_subject: canonical ? { subject: canonical, aliases: [],
+        children: { items: identities.filter((item) => item.parent_id === canonical.id), has_more: false },
+        windows: { items: canonical.kind === "region" || canonical.kind === "appellation" ? [] : [demoWindow,
+          { ...demoWindow, id: "demo-draft", version_id: "draft", version_number: 2, version_status: "draft", subject_hash: "a".repeat(64) }], has_more: false,
+          published_count: canonical.kind === "region" || canonical.kind === "appellation" ? 0 : 1,
+          draft_count: canonical.kind === "region" || canonical.kind === "appellation" ? 0 : 1 } } : undefined,
+      get_drinking_window_draft_row_correction: { hash: "a".repeat(64), first_trial_year: 2025,
+        best_start_year: 2028, best_end_year: 2035, rationale: "Dates fictives pour l’aperçu uniquement.",
+        linked: [], available: [], history: [] },
       preview_drinking_window_profile_exchange: { profile_id: args.p_id, version_id: args.p_version_id,
         preview_sha256: "b".repeat(64), rows: [{ key: "example:2022", status: "ready",
           cuvee: "Cuvée Exemple (fictive)", vintage: "2022", format_ml: "750",
