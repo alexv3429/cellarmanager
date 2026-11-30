@@ -71,7 +71,10 @@ structure measurements use separate typed relations. Evidence is linked to
 existing evidence records with distinct support, contradiction or context
 roles. Draft and reviewed records coexist; reviewed content and links are
 immutable, and review requires a current reviewed supporting source with
-storage, display and shared-reuse rights. Version-membership infrastructure
+storage, display and shared-reuse rights. A supporting source must have the
+same canonical subject and compatible colour/vintage scope; broader sources
+may remain context but cannot silently approve a more specific fact.
+Version-membership infrastructure
 points at existing reference versions without copying facts. There is no
 household key, JSON knowledge payload, duplicate canonical identity or source.
 
@@ -81,6 +84,17 @@ automated review decisions, the shared publication and
 restoration transactions, impact/fingerprint integration, public readers and
 role/device end-to-end testing are not yet implemented. In particular, the
 mere existence of the membership table is not selective publication; do not
-enable or expose facts through the app until the existing version operations
+enable facts or expose them as published user-facing advice until version operations
 are extended and tested to preserve them atomically. No new facts or profiles
 were published by this migration.
+
+A fail-closed database guard prevents the existing window-only publisher from
+activating a snapshot containing typed facts, or silently discarding previously
+published typed facts. This temporary guard must be replaced only as part of the
+fully tested, integrated publication and restoration workflow; it is not an
+implementation of that workflow.
+
+A local curator-only reader and library panel now distinguish facts belonging
+to the active reference from drafts, without relying on household data. They
+are read-only: their synthetic published example is not a real publication,
+and the user-facing reader remains intentionally unimplemented.

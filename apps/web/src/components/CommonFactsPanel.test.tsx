@@ -1,0 +1,40 @@
+// @vitest-environment jsdom
+import { act } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { getCommonSubjectFacts } from "../data/commonLibraryFacts"
+import { CommonFactsPanel } from "./CommonFactsPanel"
+
+vi.mock("../data/commonLibraryFacts", () => ({ getCommonSubjectFacts: vi.fn() }))
+vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
+let container: HTMLDivElement
+let root: ReturnType<typeof createRoot>
+const subject = { id: "p", kind: "producer" as const, name: "Synthetic producer", detail: null, parentId: null }
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getCommonSubjectFacts).mockResolvedValue({ hasMore: false, items: [
+    { id: "one", family: "narrative", origin: "producer_statement", status: "reviewed", published: true,
+      predecessorId: null, firstVintage: null, lastVintage: null, color: null,
+      values: [{ label: "History", value: "Published synthetic history" }], sources: [] },
+    { id: "two", family: "narrative", origin: "recommendation", status: "draft", published: false,
+      predecessorId: "one", firstVintage: null, lastVintage: null, color: null,
+      values: [{ label: "History", value: "Draft synthetic history" }], sources: [] },
+  ] })
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container)
+})
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+describe("common knowledge panel", () => {
+  it("separates published knowledge from a pending revision", async () => {
+    await act(async () => root.render(<CommonFactsPanel subject={subject} isOnline />))
+    expect(container.textContent).toContain("Published reference")
+    expect(container.textContent).toContain("Published synthetic history")
+    expect(container.textContent).toContain("Changes in preparation")
+    expect(container.textContent).toContain("Draft synthetic history")
+  })
+  it("shows a loading error rather than saying no knowledge exists", async () => {
+    vi.mocked(getCommonSubjectFacts).mockRejectedValue(new Error("Synthetic unavailable"))
+    await act(async () => root.render(<CommonFactsPanel subject={subject} isOnline />))
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Synthetic unavailable")
+    expect(container.textContent).not.toContain("No common knowledge is recorded")
+  })
+})

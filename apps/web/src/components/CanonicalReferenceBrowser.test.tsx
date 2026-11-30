@@ -9,6 +9,7 @@ vi.mock("../data/commonLibrary", () => ({ searchCommonLibrary: vi.fn(), getCommo
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
 vi.mock("./DraftRowCorrectionEditor", () => ({ DraftRowCorrectionEditor: ({ rowId }: { rowId: string }) => <div>Editing {rowId}</div> }))
 vi.mock("./FallbackSubjectCorrectionEditor", () => ({ FallbackSubjectCorrectionEditor: () => <div>Fallback editor</div> }))
+vi.mock("./CommonFactsPanel", () => ({ CommonFactsPanel: () => <div>Other common knowledge</div> }))
 
 const producer = { id: "p", kind: "producer" as const, name: "Synthetic Domaine", detail: null, parentId: null }
 const child = { id: "c", kind: "product" as const, name: "Synthetic cuvée", detail: "Synthetic Domaine", parentId: "p" }

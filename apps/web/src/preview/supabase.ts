@@ -78,6 +78,18 @@ export const supabase = {
         { version_id: "demo-active", version_number: 2, status: "active", published_at: null, window_count: 3 },
         { version_id: "demo-previous", version_number: 1, status: "superseded", published_at: null, window_count: 2 },
       ], restores: [{ version_id: "demo-restore", target_number: 1, rationale: "Exemple fictif à vérifier." }] },
+      get_common_library_subject_facts: { items: args.p_subject_id === "canonical-producer" ? [{
+        id: "demo-fact", family: "narrative", origin: "producer_statement", status: "reviewed", published: true,
+        predecessor_id: null, first_vintage_year: null, last_vintage_year: null, wine_color: null,
+        narrative: { language: "fr", history: "Un exemple fictif pour présenter la fiche.", terroir: null,
+          vinification: null, ageing: null, service: null, pairing: null, style: null }, grape: null, structure: null,
+        sources: [{ name: "Source fictive", url: "https://example.invalid/", role: "supports", review_status: "reviewed", reuse_right: "allowed" }],
+      }, {
+        id: "demo-fact-draft", family: "narrative", origin: "editorial_estimate", status: "draft", published: false,
+        predecessor_id: "demo-fact", first_vintage_year: null, last_vintage_year: null, wine_color: null,
+        narrative: { language: "fr", history: "Un complément fictif en préparation.", terroir: null,
+          vinification: null, ageing: null, service: null, pairing: null, style: null }, grape: null, structure: null, sources: [],
+      }] : [], has_more: false },
       preview_common_library_restore: { version_id: "demo-restore", content_sha256: "e".repeat(64), issues: [],
         summary: { additions: 0, corrections: 1, removals: 0, unchanged: 2 }, changes: [{ action: "modify",
           producer_name: "Domaine Exemple (fictif)", product_name: "Cuvée Exemple (fictive)",

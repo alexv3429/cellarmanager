@@ -101,12 +101,40 @@ begin
       and policy.normalized_storage_right='allowed' and policy.cross_household_reuse_right='allowed'
       and policy.display_right='allowed' and policy.effective_from<=current_date
       and (policy.effective_to is null or policy.effective_to>=current_date)
+      and (evidence.wine_color is null or evidence.wine_color=r.wine_color)
+      and ((r.subject_kind='producer' and evidence.scope_level='producer' and evidence.producer_id=r.wine_entity_id)
+        or (r.subject_kind='product' and evidence.scope_level='product' and evidence.product_id=r.wine_entity_id)
+        or (r.subject_kind='release' and evidence.scope_level='release' and evidence.release_id=r.wine_entity_id)
+        or (r.subject_kind='package' and evidence.scope_level='package' and evidence.package_id=r.wine_entity_id)
+        or (r.subject_kind in ('region','appellation') and evidence.scope_level in ('place','vintage')
+          and evidence.place_id=r.place_id and (evidence.vintage_year is null
+            or (r.first_vintage_year=evidence.vintage_year and r.last_vintage_year=evidence.vintage_year))))
   ) then raise exception using errcode='23514', message='A fact snapshot requires a reviewed fact and currently reusable source'; end if;
   return case when tg_op='DELETE' then old else new end;
 end;
 $$;
 create trigger common_library_fact_version_members_guard before insert or update or delete
 on private.common_library_fact_version_members for each row execute function private.guard_common_library_fact_version_member();
+
+-- Fail closed until both selective publication and restoration include fact
+-- membership in their fingerprints, impact and atomic switch. In particular,
+-- an old window-only publisher must never silently discard common facts.
+create function private.block_unintegrated_common_fact_publication()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.status='active' and old.status is distinct from 'active' and (
+    exists(select 1 from private.common_library_fact_version_members where version_id=new.id)
+    or exists(select 1 from private.common_library_fact_version_members m
+      join public.drinking_window_reference_versions v on v.id=m.version_id
+      where v.status in ('active','superseded'))
+  ) then
+    raise exception using errcode='23514', message='Common fact publication requires the integrated reference workflow';
+  end if;
+  return new;
+end;
+$$;
+create trigger common_library_facts_publication_guard before update of status on public.drinking_window_reference_versions
+for each row execute function private.block_unintegrated_common_fact_publication();
 
 create function private.validate_common_library_fact_root()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -155,6 +183,14 @@ begin
       and policy.status='reviewed' and policy.normalized_storage_right='allowed'
       and policy.cross_household_reuse_right='allowed' and policy.display_right='allowed'
       and policy.effective_from<=current_date and (policy.effective_to is null or policy.effective_to>=current_date)
+      and (evidence.wine_color is null or evidence.wine_color=new.wine_color)
+      and ((new.subject_kind='producer' and evidence.scope_level='producer' and evidence.producer_id=new.wine_entity_id)
+        or (new.subject_kind='product' and evidence.scope_level='product' and evidence.product_id=new.wine_entity_id)
+        or (new.subject_kind='release' and evidence.scope_level='release' and evidence.release_id=new.wine_entity_id)
+        or (new.subject_kind='package' and evidence.scope_level='package' and evidence.package_id=new.wine_entity_id)
+        or (new.subject_kind in ('region','appellation') and evidence.scope_level in ('place','vintage')
+          and evidence.place_id=new.place_id and (evidence.vintage_year is null
+            or (new.first_vintage_year=evidence.vintage_year and new.last_vintage_year=evidence.vintage_year))))
   ) then
     raise exception using errcode='23514', message='Reviewed common facts require a reviewed reusable supporting source';
   end if;
@@ -247,7 +283,8 @@ revoke all on public.common_library_fact_revisions,public.common_library_narrati
   public.common_library_grape_facts,public.common_library_structure_facts,public.common_library_fact_evidence,
   private.common_library_fact_version_members from public,anon,authenticated,powersync_role,service_role;
 revoke all on function private.validate_common_library_fact_root(),private.guard_common_library_fact_detail(),
-  private.validate_common_library_fact_shape(),private.guard_common_library_fact_version_member()
+  private.validate_common_library_fact_shape(),private.guard_common_library_fact_version_member(),
+  private.block_unintegrated_common_fact_publication()
   from public,anon,authenticated,powersync_role,service_role;
 
 commit;

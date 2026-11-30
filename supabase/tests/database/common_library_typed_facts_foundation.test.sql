@@ -3,7 +3,11 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
 select no_plan();
 
-insert into auth.users(id,email) values ('fa730000-0000-4000-8000-000000000001','facts-curator@example.test');
+insert into auth.users(id,email) values ('fa730000-0000-4000-8000-000000000001','facts-curator@example.test'),
+ ('fa730000-0000-4000-8000-000000000018','facts-member@example.test');
+insert into public.enrichment_curator_eligibilities(user_id,display_name,profile_scopes,rationale,granted_by)
+ values ('fa730000-0000-4000-8000-000000000001','Synthetic fact reviewer',array['drinking-window'],
+ 'Tests synthetic common knowledge access.','database-test');
 insert into public.wine_reference_entities(id,entity_type) values
  ('fa730000-0000-4000-8000-000000000002','producer'),('fa730000-0000-4000-8000-000000000003','product');
 insert into public.wine_reference_producers(id,canonical_name)
@@ -73,6 +77,12 @@ update public.enrichment_source_policies set status='reviewed',terms_checked_on=
  cross_household_reuse_right='allowed' where id='fa730000-0000-4000-8000-000000000008';
 update public.enrichment_evidence set review_status='reviewed',reviewed_by='fa730000-0000-4000-8000-000000000001',
  reviewed_at=now() where id='fa730000-0000-4000-8000-000000000010';
+insert into public.common_library_fact_evidence(revision_id,evidence_id,evidence_role)
+ values ('fa730000-0000-4000-8000-000000000013','fa730000-0000-4000-8000-000000000010','supports');
+select throws_ok($test$update public.common_library_fact_revisions set review_status='reviewed',reviewed_by='fa730000-0000-4000-8000-000000000001',
+ reviewed_at=now(),review_reason='Synthetic review for an isolated test.' where id='fa730000-0000-4000-8000-000000000013'$test$,
+ '23514','Reviewed common facts require a reviewed reusable supporting source',
+ 'Producer-level source evidence cannot silently approve an exact cuvée fact');
 update public.common_library_fact_revisions set review_status='reviewed',reviewed_by='fa730000-0000-4000-8000-000000000001',
  reviewed_at=now(),review_reason='Synthetic review for an isolated test.' where id='fa730000-0000-4000-8000-000000000012';
 select throws_ok($test$update public.common_library_narrative_facts set history_text='Changed' where revision_id='fa730000-0000-4000-8000-000000000012'$test$,
@@ -92,8 +102,22 @@ select lives_ok($test$insert into private.common_library_fact_version_members(ve
  'A reviewed and reusable fact can be referenced without duplicating it');
 select set_config('app.drinking_window_publication','on',true);
 update public.drinking_window_reference_versions set status='superseded' where status='active';
+select throws_ok($test$update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('a',64)
+ where id='fa730000-0000-4000-8000-000000000017'$test$,
+ '23514','Common fact publication requires the integrated reference workflow',
+ 'The existing window-only publisher cannot activate unsupported fact snapshots');
+-- Simulate an existing published fact for reader and immutability tests only;
+-- this DDL and all synthetic records are rolled back with the test.
+alter table public.drinking_window_reference_versions disable trigger common_library_facts_publication_guard;
 update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('a',64)
  where id='fa730000-0000-4000-8000-000000000017';
+alter table public.drinking_window_reference_versions enable trigger common_library_facts_publication_guard;
+insert into public.drinking_window_reference_versions(id,version_number)
+ values ('fa730000-0000-4000-8000-000000000019',(select max(version_number)+1 from public.drinking_window_reference_versions));
+select throws_ok($test$update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('b',64)
+ where id='fa730000-0000-4000-8000-000000000019'$test$,
+ '23514','Common fact publication requires the integrated reference workflow',
+ 'A window-only release cannot silently discard facts already in a published snapshot');
 select set_config('app.drinking_window_publication','off',true);
 select throws_ok($test$delete from private.common_library_fact_version_members
  where version_id='fa730000-0000-4000-8000-000000000017'$test$,
@@ -119,5 +143,23 @@ select throws_ok($test$set constraints all immediate$test$,'23514','A narrative 
 delete from public.common_library_narrative_facts where revision_id='fa730000-0000-4000-8000-000000000016';
 delete from public.common_library_fact_revisions where id='fa730000-0000-4000-8000-000000000016';
 set constraints all immediate;
+select ok(not has_function_privilege('anon','public.get_common_library_subject_facts(text,uuid,integer,integer)','execute'),
+ 'Anonymous users cannot invoke the curator fact reader');
+set local role authenticated;
+set local request.jwt.claim.sub='fa730000-0000-4000-8000-000000000018';
+select throws_ok($test$select public.get_common_library_subject_facts('producer','fa730000-0000-4000-8000-000000000002',50,0)$test$,
+ '42501','An active curator grant for this profile type is required','A non-curator cannot inspect unpublished facts');
+set local request.jwt.claim.sub='fa730000-0000-4000-8000-000000000001';
+select is((select count(*) from pg_catalog.jsonb_array_elements(public.get_common_library_subject_facts(
+ 'producer','fa730000-0000-4000-8000-000000000002',50,0)->'items') f where (f->>'published')::boolean),1::bigint,
+ 'The library reader separately marks the currently published fact');
+select is((select count(*) from pg_catalog.jsonb_array_elements(public.get_common_library_subject_facts(
+ 'producer','fa730000-0000-4000-8000-000000000002',50,0)->'items') f where not (f->>'published')::boolean and f->>'status'='draft'),1::bigint,
+ 'The same subject can have a distinct draft revision');
+select is((public.get_common_library_subject_facts('product','fa730000-0000-4000-8000-000000000003',50,0)
+ ->'items'->0->'grape'->>'name'),'Synthetic grape','The curator reader exposes typed grape knowledge independently of any cellar');
+select throws_ok($test$select public.get_common_library_subject_facts('appellation','fa730000-0000-4000-8000-000000000004',50,0)$test$,
+ '22023','Choose an existing common subject','A subject cannot be read under the wrong canonical kind');
+reset role;
 select * from finish();
 rollback;
