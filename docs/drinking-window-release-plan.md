@@ -21,7 +21,63 @@ examples.
 
 ## Binding closure roadmap — owner decision, 25 November 2026
 
-The product contract's 25 November clarification governs acceptance. Historical entries below are retained as evidence, not active requirements. Actual cellar reconciliation, real profile intake and editorial publication, and any personal coverage target are separate operational work.
+The product contract's 30 November common-library architecture and 25 November delivery clarification govern acceptance. Historical entries below are retained as evidence, not active requirements. Actual cellar reconciliation, broad real-profile intake and editorial publication, and any personal coverage target are separate operational work.
+
+### Gate 5 — durable common-library foundations (owner clarification, 30 November)
+
+All work remains in the existing **PR #234** unless the owner explicitly
+changes that decision. The library is common, durable and independent of
+cellars; imports are contributions, not separate producer identities. Reuse
+the existing canonical producer/product/release/package and geographic-place
+identities and their aliases; LWIN is an attributed source, not a mandatory
+identity. The [evidence-based audit](shared-reference-library-audit.md)
+distinguishes what already exists, what the draft frontend actually exposes,
+and what still needs to be built.
+
+1. **Finish the architecture and data-boundary design:** map existing
+   canonical entities, profile facts, evidence, versioning, private links and
+   reader paths; specify safe reuse instead of a second identity catalogue.
+   Identify the smallest missing data/API changes and submit any data-model
+   evolution for owner approval **before implementation**. Preserve history
+   and all existing data, including the 281 pending windows.
+2. **Library and contributions:** provide a curator library searchable by
+   producer, cuvée, vintage/format, appellation and region. Show the canonical
+   subject's published facts/sources separately from pending contributions;
+   support reviewed editing and enrichment and new profile imports, exact
+   re-import idempotency, validated cross-version mapping reuse, ambiguity and
+   provenance. Do not present an imported JSON or the preview's current import
+   list as the complete shared library.
+3. **Selective revision and release:** permit a reviewed single-profile
+   change to be prepared, checked and published without unintentionally
+   publishing or deleting other work. Preserve previously published content,
+   unrelated drafts, 281 pending windows, evidence and permissions; show the
+   exact before/after scope, fingerprint and impact. A curator can approve
+   their own properly checked contribution. Rehearse concurrent edits,
+   idempotency, rejection, version history and safe restore with synthetic
+   data and an isolated database. Do not assume that copying a global draft
+   constitutes selective publication.
+4. **Use the common library for drinking windows:** exercise canonical
+   producer/cuvée → appellation → region selection with three dates from one
+   eligible source, correct vintage/colour/format and reviewed applicability.
+   Verify private dates and offsets, provenance, two-household isolation,
+   legacy-transition labels, curator authorization and safe no-match behavior.
+5. **Validate and deploy:** complete desktop/mobile usability and role tests;
+   prepare one genuine previously reviewed pilot, prove its exact scope and
+   preservation of all unrelated content, then request specific authorization
+   before any remote schema change or real publication. Deploy and perform
+   official-app postflight and owner acceptance. Gate 5 is not PASS while
+   this remains only a mock, an unpublished plan or an untested feature.
+
+**Separate subsequent integrations, not Gate 5 blockers:** (a) manual-entry
+search and suggestions through canonical producers → cuvées → vintages/formats,
+including free creation and no silent overwrite; (b) CSV/Excel preview and
+resolution against the same reference while keeping household data private;
+(c) OCR/label suggestions against the same reference, preserving uncertainty
+and explicit user confirmation; (d) broader style, pairing and serving
+consumers with provenance and rights. Each integration needs its own scoped
+design, safety and offline/performance tests and release decision. They must
+not delay the generic Gate 5 drinking-window foundation merely to achieve
+coverage of one person's cellar.
 
 ### Gate 4 — PR #231 (5/6)
 
