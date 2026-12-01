@@ -120,6 +120,16 @@ select is((select count(*) from private.common_library_fact_version_members wher
  'A second release preserves the existing fact and adds only the selected one');
 select ok((select enabled and version_id=current_setting('app.second_version')::uuid from private.drinking_window_runtime_switch where singleton),
  'An already enabled engine follows the complete new reference');
+select set_config('app.window_revision',(private.prepare_drinking_window_revision('fa750000-0000-4000-8000-000000000018',
+ 'producer','fa750000-0000-4000-8000-000000000003')->>'version_id'),true);
+select set_config('app.window_preview',private.drinking_window_revision_fingerprint(current_setting('app.window_revision')::uuid),true);
+update public.enrichment_source_policies set display_right='prohibited' where id='fa750000-0000-4000-8000-000000000005';
+select isnt(private.drinking_window_revision_fingerprint(current_setting('app.window_revision')::uuid),current_setting('app.window_preview'),
+ 'Changing a published fact source invalidates a later window comparison');
+select ok(exists(select 1 from private.drinking_window_snapshot_issues(current_setting('app.window_revision')::uuid)
+ where issue_code='fact_source_unavailable' and reference_row_id=current_setting('app.other_fact')::uuid),
+ 'A window-only release detects a published fact whose source is no longer reusable');
+update public.enrichment_source_policies set display_right='allowed' where id='fa750000-0000-4000-8000-000000000005';
 update private.drinking_window_runtime_switch set enabled=false,version_id=null where singleton;
 set local role authenticated;
 select set_config('app.corrected_fact',(public.create_common_library_narrative_draft('fa750000-0000-4000-8000-000000000014',

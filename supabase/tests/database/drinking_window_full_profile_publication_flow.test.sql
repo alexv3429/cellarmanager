@@ -660,5 +660,72 @@ select set_config('app.synthetic_mixed_restore',private.prepare_drinking_window_
 select is((select count(*) from private.drinking_window_restore_issues(current_setting('app.synthetic_mixed_restore')::uuid)),0::bigint,
  'A selective snapshot can restore unchanged, historically verified legacy facts');
 
+-- Publish a separate synthetic fact, then update an existing window. The
+-- combined publisher must carry the fact, preserve private cellar choices,
+-- and roll back both manifests if activation fails.
+insert into public.enrichment_sources(id,source_key,source_name,source_kind)
+ values('fa620000-0000-4000-8000-000000000030','flow-combined-source','Synthetic combined source','producer');
+insert into public.enrichment_source_policies(id,source_id,policy_version,effective_from,status,terms_checked_on,evidence_url,
+ display_right,normalized_storage_right,raw_payload_storage_right,offline_sync_right,retention_right,cross_household_reuse_right)
+ values('fa620000-0000-4000-8000-000000000031','fa620000-0000-4000-8000-000000000030',1,current_date,'reviewed',current_date,
+ 'https://example.invalid/terms','allowed','allowed','prohibited','prohibited','allowed','allowed');
+insert into public.enrichment_evidence(id,source_id,source_policy_id,source_record_url,content_mode,claim_type,scope_level,producer_id,
+ review_status,reviewed_by,reviewed_at) values('fa620000-0000-4000-8000-000000000032','fa620000-0000-4000-8000-000000000030',
+ 'fa620000-0000-4000-8000-000000000031','https://example.invalid/producer','pointer-only','producer-style','producer',
+ 'fa620000-0000-4000-8000-000000000007','reviewed','fa620000-0000-4000-8000-000000000001',now());
+set local role authenticated;
+select set_config('app.combined_fact',(public.create_common_library_narrative_draft('fa620000-0000-4000-8000-000000000033',
+ 'producer','fa620000-0000-4000-8000-000000000007','producer_statement','history','Synthetic domain history','fr')->>'revision_id'),true);
+select public.attach_common_library_fact_evidence(current_setting('app.combined_fact')::uuid,'fa620000-0000-4000-8000-000000000032','supports');
+select set_config('app.combined_fact_hash',public.get_common_library_fact_review(current_setting('app.combined_fact')::uuid)->>'content_sha256',true);
+select public.review_common_library_fact(current_setting('app.combined_fact')::uuid,current_setting('app.combined_fact_hash'),'Synthetic producer information checked.');
+select set_config('app.combined_fact_version',(public.prepare_common_library_fact_revision('fa620000-0000-4000-8000-000000000034',
+ current_setting('app.combined_fact')::uuid,current_setting('app.combined_fact_hash'),'Add synthetic producer history.')->>'version_id'),true);
+select set_config('app.combined_fact_preview',public.preview_common_library_fact_revision(current_setting('app.combined_fact_version')::uuid)->>'content_sha256',true);
+select set_config('app.combined_fact_check',(public.check_common_library_fact_revision(current_setting('app.combined_fact_version')::uuid,
+ current_setting('app.combined_fact_preview'))->>'check_id'),true);
+select public.publish_common_library_fact_revision(current_setting('app.combined_fact_version')::uuid,
+ current_setting('app.combined_fact_preview'),current_setting('app.combined_fact_check')::uuid);
+select set_config('app.combined_window_candidate',public.get_common_library_revision_candidate(current_setting('app.synthetic_corrected_candidate')::uuid)::text,true);
+select set_config('app.combined_window_version',(public.prepare_common_library_revision('fa620000-0000-4000-8000-000000000035',
+ current_setting('app.synthetic_corrected_candidate')::uuid,current_setting('app.combined_window_candidate')::jsonb->>'candidate_sha256',
+ (current_setting('app.combined_window_candidate')::jsonb->>'previous_id')::uuid,
+ current_setting('app.combined_window_candidate')::jsonb->>'previous_sha256','Synthetic region correction with facts preserved.')->>'version_id'),true);
+select set_config('app.combined_window_hash',public.preview_common_library_revision(current_setting('app.combined_window_version')::uuid)->>'preflight_sha256',true);
+select is((public.check_common_library_revision(current_setting('app.combined_window_version')::uuid,current_setting('app.combined_window_hash'))->>'issue_count')::integer,
+ 0,'Window and fact baseline pass the combined selective preflight');
+select public.preview_common_library_revision_impact(current_setting('app.combined_window_version')::uuid,current_setting('app.combined_window_hash'));
+reset role;
+create function pg_temp.abort_combined_window_activation() returns trigger language plpgsql as $$
+begin if new.id=current_setting('app.combined_window_version')::uuid and new.status='active' then
+  raise exception using errcode='P0001',message='Synthetic combined window failure'; end if; return new; end $$;
+create trigger synthetic_abort_combined_window after update on public.drinking_window_reference_versions
+ for each row execute function pg_temp.abort_combined_window_activation();
+set local role authenticated;
+select throws_ok($test$select public.publish_common_library_revision(current_setting('app.combined_window_version')::uuid,
+ current_setting('app.combined_window_hash'))$test$,'P0001','Synthetic combined window failure',
+ 'A combined window activation failure rolls back the entire release');
+reset role;
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.combined_window_version')::uuid),0::bigint,
+ 'Failed combined publication leaves no partial common fact manifest');
+select is((select status from public.drinking_window_reference_versions where id=current_setting('app.combined_fact_version')::uuid),'active',
+ 'Failed combined publication keeps the previous common reference active');
+drop trigger synthetic_abort_combined_window on public.drinking_window_reference_versions;
+set local role authenticated;
+select is((public.publish_common_library_revision(current_setting('app.combined_window_version')::uuid,
+ current_setting('app.combined_window_hash'))->>'reused')::boolean,false,'A checked window can be published with existing facts');
+select is((public.publish_common_library_revision(current_setting('app.combined_window_version')::uuid,
+ current_setting('app.combined_window_hash'))->>'reused')::boolean,true,'A combined window publication retry is idempotent');
+reset role;
+select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.combined_window_version')::uuid
+ and revision_id=current_setting('app.combined_fact')::uuid),'The window release retains the unrelated published fact by reference');
+select is((select subject_sha256 from private.common_library_fact_member_hashes where version_id=current_setting('app.combined_window_version')::uuid
+ and revision_id=current_setting('app.combined_fact')::uuid),current_setting('app.combined_fact_hash'),
+ 'The window release preserves the existing fact and source fingerprint');
+set local role authenticated;
+set local request.jwt.claim.sub='fa620000-0000-4000-8000-000000000002';
+select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000011')->>'effective_source','manual',
+ 'The combined window release preserves the other household private dates');
+
 select * from finish();
 rollback;
