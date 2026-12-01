@@ -118,6 +118,15 @@ select is((public.preview_common_library_fact_revision(current_setting('app.fact
  'A clean preview does not authorize or enable publication');
 select set_config('app.fact_preview_hash',public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->>'content_sha256',true);
 reset role;
+update public.enrichment_curator_eligibilities set granted_at=now()+interval '1 second'
+ where user_id='fa740000-0000-4000-8000-000000000001';
+set local role authenticated;
+select ok((public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->'issues') @>
+ jsonb_build_array(jsonb_build_object('code','missing_current_review','revision_id',current_setting('app.narrative')::uuid)),
+ 'A review made before the current curator grant cannot validate a release');
+reset role;
+update public.enrichment_curator_eligibilities set granted_at=now()
+ where user_id='fa740000-0000-4000-8000-000000000001';
 update public.enrichment_source_policies set display_right='prohibited' where id='fa740000-0000-4000-8000-000000000011';
 set local role authenticated;
 select ok((public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->'issues') @>
@@ -249,6 +258,17 @@ select ok(exists(select 1 from private.common_library_fact_version_members where
  'The manifest replaces only the selected predecessor and preserves the unrelated fact');
 select is((select status from public.drinking_window_reference_versions where id=current_setting('app.correction_revision')::uuid),
  'draft','Materialization alone never publishes the correction');
+select is((select subject_sha256 from private.common_library_fact_member_hashes
+ where version_id=current_setting('app.fact_revision')::uuid and revision_id=current_setting('app.unrelated')::uuid),
+ private.common_library_fact_review_fingerprint(current_setting('app.unrelated')::uuid),
+ 'The baseline retains the original source and fact fingerprint');
+update public.enrichment_source_policies set display_right='prohibited' where id='fa740000-0000-4000-8000-000000000011';
+set local role authenticated;
+select ok((public.preview_common_library_fact_revision(current_setting('app.correction_revision')::uuid)->'issues') @>
+ jsonb_build_array(jsonb_build_object('code','baseline_fact_changed','revision_id',current_setting('app.unrelated')::uuid)),
+ 'A changed source on an unrelated published fact blocks an incomplete restoration or release');
+reset role;
+update public.enrichment_source_policies set display_right='allowed' where id='fa740000-0000-4000-8000-000000000011';
 -- A cuvée's producer relationship can change after a proposal was prepared.
 -- Its comparison must become stale instead of publishing under the wrong domain.
 insert into public.wine_reference_entities(id,entity_type) values
@@ -289,5 +309,63 @@ reset role;
 select throws_ok($test$select private.materialize_common_library_fact_revision(current_setting('app.product_revision')::uuid,
  current_setting('app.product_preview_hash'))$test$,'40001','The fact comparison changed; review it again',
  'A stale canonical scope cannot be materialized');
+-- Simulate two previously published synthetic versions to exercise a
+-- restoration comparison. Trigger changes and all fixture rows roll back.
+insert into private.drinking_window_publications(version_id,content_sha256,reviewed_household_count)
+ values(current_setting('app.fact_revision')::uuid,repeat('a',64),0);
+alter table public.drinking_window_reference_versions disable trigger common_library_facts_publication_guard;
+update public.drinking_window_reference_versions set status='superseded' where id=current_setting('app.fact_revision')::uuid;
+update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('c',64)
+ where id=current_setting('app.correction_revision')::uuid;
+alter table public.drinking_window_reference_versions enable trigger common_library_facts_publication_guard;
+insert into private.drinking_window_publications(version_id,replaced_version_id,content_sha256,reviewed_household_count)
+ values(current_setting('app.correction_revision')::uuid,current_setting('app.fact_revision')::uuid,repeat('c',64),0);
+set local role authenticated;
+select set_config('app.restore_revision',(public.prepare_common_library_restore(
+ 'fa740000-0000-4000-8000-000000000025',current_setting('app.fact_revision')::uuid,
+ 'Synthetic restore of the earlier reference.')->>'version_id'),true);
+select is((public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)->'fact_summary'->>'corrections')::integer,
+ 1,'The restore comparison identifies the selected fact correction');
+select is((public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)->'fact_summary'->>'unchanged')::integer,
+ 1,'The restore comparison preserves the unrelated fact');
+select is((public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)->'fact_changes'->0->'target'->'narrative'->>'history_text'),
+ 'Synthetic story','The restore comparison shows the exact historical fact');
+select is(jsonb_array_length(public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)->'issues'),0,
+ 'A valid synthetic historical reference has no restore comparison issues');
+select is((public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)->>'publication_ready')::boolean,false,
+ 'A restore comparison does not enable publication');
+select set_config('app.restore_hash',public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)->>'content_sha256',true);
+reset role;
+select set_config('app.common_library_fact_materialization','off',true);
+select throws_ok($test$select private.materialize_common_library_fact_restore(current_setting('app.restore_revision')::uuid,
+ current_setting('app.restore_hash'))$test$,'42501','Fact materialization requires the atomic publication transaction',
+ 'Restore materialization requires the guarded transaction');
+select set_config('app.common_library_fact_materialization','on',true);
+select is((private.materialize_common_library_fact_restore(current_setting('app.restore_revision')::uuid,
+ current_setting('app.restore_hash'))->>'member_count')::integer,2,'A restore manifest references the complete historical fact set');
+select is((private.materialize_common_library_fact_restore(current_setting('app.restore_revision')::uuid,
+ current_setting('app.restore_hash'))->>'reused')::boolean,true,'A restore manifest retry is idempotent');
+select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.restore_revision')::uuid
+ and revision_id=current_setting('app.narrative')::uuid)
+ and exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.restore_revision')::uuid
+ and revision_id=current_setting('app.unrelated')::uuid)
+ and not exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.restore_revision')::uuid
+ and revision_id=current_setting('app.successor')::uuid),'The restore manifest matches the earlier version without copying facts');
+select is((select status from public.drinking_window_reference_versions where id=current_setting('app.restore_revision')::uuid),
+ 'draft','A prepared restoration never activates itself');
+set local role authenticated;
+set local request.jwt.claim.sub='fa740000-0000-4000-8000-000000000002';
+select throws_ok($test$select public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)$test$,
+ '42501','An active curator grant for this profile type is required','A non-curator cannot inspect the restore comparison');
+set local request.jwt.claim.sub='fa740000-0000-4000-8000-000000000001';
+reset role;
+update public.enrichment_source_policies set display_right='prohibited' where id='fa740000-0000-4000-8000-000000000011';
+set local role authenticated;
+select ok((public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)->'issues') @>
+ jsonb_build_array(jsonb_build_object('code','target_source_unavailable','revision_id',current_setting('app.narrative')::uuid)),
+ 'Restoration flags unavailable historical source rights');
+select isnt(public.preview_common_library_fact_restore(current_setting('app.restore_revision')::uuid)->>'content_sha256',
+ current_setting('app.restore_hash'),'Changed historical source rights invalidate a restore comparison');
+reset role;
 select * from finish();
 rollback;

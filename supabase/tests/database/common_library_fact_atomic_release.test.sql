@@ -1,0 +1,193 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path=public,extensions,pg_catalog;
+select no_plan();
+insert into auth.users(id,email) values ('fa750000-0000-4000-8000-000000000001','curator@example.test'),
+ ('fa750000-0000-4000-8000-000000000002','member@example.test');
+insert into public.enrichment_curator_eligibilities(user_id,display_name,profile_scopes,rationale,granted_by)
+ values('fa750000-0000-4000-8000-000000000001','Synthetic curator',array['drinking-window'],
+ 'Exercise atomic releases in a rolled-back test.','database-test');
+insert into public.wine_reference_entities(id,entity_type) values('fa750000-0000-4000-8000-000000000003','producer');
+insert into public.wine_reference_producers(id,canonical_name) values('fa750000-0000-4000-8000-000000000003','Synthetic producer');
+insert into public.enrichment_sources(id,source_key,source_name,source_kind)
+ values('fa750000-0000-4000-8000-000000000004','synthetic-atomic-source','Synthetic source','producer');
+insert into public.enrichment_source_policies(id,source_id,policy_version,effective_from,status,terms_checked_on,evidence_url,
+ display_right,normalized_storage_right,raw_payload_storage_right,offline_sync_right,retention_right,cross_household_reuse_right)
+ values('fa750000-0000-4000-8000-000000000005','fa750000-0000-4000-8000-000000000004',1,current_date,'reviewed',current_date,
+ 'https://example.invalid/terms','allowed','allowed','prohibited','prohibited','allowed','allowed');
+insert into public.enrichment_evidence(id,source_id,source_policy_id,source_record_url,content_mode,claim_type,scope_level,producer_id,
+ review_status,reviewed_by,reviewed_at) values('fa750000-0000-4000-8000-000000000006','fa750000-0000-4000-8000-000000000004',
+ 'fa750000-0000-4000-8000-000000000005','https://example.invalid/producer','pointer-only','producer-style','producer',
+ 'fa750000-0000-4000-8000-000000000003','reviewed','fa750000-0000-4000-8000-000000000001',now());
+update private.drinking_window_runtime_switch set enabled=false,version_id=null where singleton;
+select set_config('app.initial_active',coalesce((select id::text from public.drinking_window_reference_versions where status='active'),''),true);
+set local role authenticated;
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
+select set_config('app.first_fact',(public.create_common_library_narrative_draft('fa750000-0000-4000-8000-000000000010',
+ 'producer','fa750000-0000-4000-8000-000000000003','producer_statement','history','Synthetic first history','fr')->>'revision_id'),true);
+select public.attach_common_library_fact_evidence(current_setting('app.first_fact')::uuid,'fa750000-0000-4000-8000-000000000006','supports');
+select set_config('app.first_fact_hash',public.get_common_library_fact_review(current_setting('app.first_fact')::uuid)->>'content_sha256',true);
+select public.review_common_library_fact(current_setting('app.first_fact')::uuid,current_setting('app.first_fact_hash'),'Synthetic source checked carefully.');
+select set_config('app.first_version',(public.prepare_common_library_fact_revision('fa750000-0000-4000-8000-000000000011',
+ current_setting('app.first_fact')::uuid,current_setting('app.first_fact_hash'),'Add synthetic history to common reference.')->>'version_id'),true);
+select set_config('app.first_preview',public.preview_common_library_fact_revision(current_setting('app.first_version')::uuid)->>'content_sha256',true);
+select is(jsonb_array_length(public.preview_common_library_fact_revision(current_setting('app.first_version')::uuid)->'issues'),0,'First synthetic release has no blockers');
+select set_config('app.first_check',(public.check_common_library_fact_revision(current_setting('app.first_version')::uuid,
+ current_setting('app.first_preview'))->>'check_id'),true);
+select set_config('app.competing_version',(public.prepare_common_library_fact_revision('fa750000-0000-4000-8000-000000000017',
+ current_setting('app.first_fact')::uuid,current_setting('app.first_fact_hash'),'Competing synthetic reference proposal.')->>'version_id'),true);
+select set_config('app.competing_preview',public.preview_common_library_fact_revision(current_setting('app.competing_version')::uuid)->>'content_sha256',true);
+select set_config('app.competing_check',(public.check_common_library_fact_revision(current_setting('app.competing_version')::uuid,
+ current_setting('app.competing_preview'))->>'check_id'),true);
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
+select throws_ok($test$select public.publish_common_library_fact_revision(current_setting('app.first_version')::uuid,
+ current_setting('app.first_preview'),current_setting('app.first_check')::uuid)$test$,'42501',
+ 'An active curator grant for this profile type is required','A non-curator cannot publish a common reference');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
+select throws_ok($test$select public.publish_common_library_fact_revision(current_setting('app.first_version')::uuid,
+ repeat('f',64),current_setting('app.first_check')::uuid)$test$,'40001','The comparison changed; review it again',
+ 'A stale fingerprint cannot be published');
+reset role;
+select ok(not has_table_privilege('authenticated','private.common_library_fact_publications','insert')
+ and not has_table_privilege('service_role','private.common_library_fact_publications','insert')
+ and not has_function_privilege('anon','public.publish_common_library_fact_revision(uuid,text,uuid)','execute'),
+ 'Untrusted roles cannot insert publication records or invoke publication anonymously');
+select set_config('app.common_library_fact_publication','on',true);
+select set_config('app.drinking_window_selective_commit','on',true);
+select set_config('app.drinking_window_publication','on',true);
+select throws_ok($test$update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('a',64)
+ where id=current_setting('app.first_version')::uuid$test$,'23514','Common fact publication requires the integrated reference workflow',
+ 'Transaction flags alone cannot bypass the combined-manifest guard');
+select set_config('app.common_library_fact_publication','off',true);
+select set_config('app.drinking_window_selective_commit','off',true);
+select set_config('app.drinking_window_publication','off',true);
+update public.enrichment_source_policies set display_right='prohibited' where id='fa750000-0000-4000-8000-000000000005';
+set local role authenticated;
+select throws_ok($test$select public.publish_common_library_fact_revision(current_setting('app.first_version')::uuid,
+ current_setting('app.first_preview'),current_setting('app.first_check')::uuid)$test$,'40001','The comparison changed; review it again',
+ 'A source rights change after the check prevents publication');
+reset role;
+update public.enrichment_source_policies set display_right='allowed' where id='fa750000-0000-4000-8000-000000000005';
+-- A deliberately injected failure after the status switch proves that the
+-- manifest, publication audit and activation roll back together.
+create function pg_temp.reject_synthetic_activation() returns trigger language plpgsql as $$
+begin if new.id=current_setting('app.first_version')::uuid and new.status='active' then
+  raise exception using errcode='P0001',message='Synthetic activation failure'; end if; return new; end $$;
+create trigger synthetic_activation_failure after update on public.drinking_window_reference_versions
+ for each row execute function pg_temp.reject_synthetic_activation();
+set local role authenticated;
+select throws_ok($test$select public.publish_common_library_fact_revision(current_setting('app.first_version')::uuid,
+ current_setting('app.first_preview'),current_setting('app.first_check')::uuid)$test$,'P0001','Synthetic activation failure',
+ 'An activation failure aborts the whole publication');
+reset role;
+select is((select status from public.drinking_window_reference_versions where id=current_setting('app.first_version')::uuid),'draft',
+ 'A failed publication leaves its version in preparation');
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.first_version')::uuid),0::bigint,
+ 'A failed publication leaves no partial fact manifest');
+select is((select count(*) from private.common_library_fact_publications where version_id=current_setting('app.first_version')::uuid),0::bigint,
+ 'A failed publication leaves no publication record');
+drop trigger synthetic_activation_failure on public.drinking_window_reference_versions;
+set local role authenticated;
+select is((public.publish_common_library_fact_revision(current_setting('app.first_version')::uuid,
+ current_setting('app.first_preview'),current_setting('app.first_check')::uuid)->>'reused')::boolean,false,
+ 'A curator can atomically publish a checked synthetic fact');
+select is((public.publish_common_library_fact_revision(current_setting('app.first_version')::uuid,
+ current_setting('app.first_preview'),current_setting('app.first_check')::uuid)->>'reused')::boolean,true,
+ 'Retrying the same current publication is idempotent');
+select throws_ok($test$select public.publish_common_library_fact_revision(current_setting('app.competing_version')::uuid,
+ current_setting('app.competing_preview'),current_setting('app.competing_check')::uuid)$test$,'23514',
+ 'A current successful reference check is required','A competing revision cannot silently overwrite a changed baseline');
+reset role;
+select is((select enabled from private.drinking_window_runtime_switch where singleton),false,
+ 'Publishing knowledge does not activate a disabled drinking-window engine');
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.first_version')::uuid),1::bigint,
+ 'The first common version contains exactly its selected fact');
+update private.drinking_window_runtime_switch set enabled=true,version_id=current_setting('app.first_version')::uuid where singleton;
+set local role authenticated;
+select set_config('app.other_fact',(public.create_common_library_narrative_draft('fa750000-0000-4000-8000-000000000012',
+ 'producer','fa750000-0000-4000-8000-000000000003','producer_statement','terroir','Synthetic unrelated terroir','fr')->>'revision_id'),true);
+select public.attach_common_library_fact_evidence(current_setting('app.other_fact')::uuid,'fa750000-0000-4000-8000-000000000006','supports');
+select set_config('app.other_hash',public.get_common_library_fact_review(current_setting('app.other_fact')::uuid)->>'content_sha256',true);
+select public.review_common_library_fact(current_setting('app.other_fact')::uuid,current_setting('app.other_hash'),'Synthetic source checked carefully.');
+select set_config('app.second_version',(public.prepare_common_library_fact_revision('fa750000-0000-4000-8000-000000000013',
+ current_setting('app.other_fact')::uuid,current_setting('app.other_hash'),'Add synthetic unrelated terroir.')->>'version_id'),true);
+select set_config('app.second_preview',public.preview_common_library_fact_revision(current_setting('app.second_version')::uuid)->>'content_sha256',true);
+select set_config('app.second_check',(public.check_common_library_fact_revision(current_setting('app.second_version')::uuid,
+ current_setting('app.second_preview'))->>'check_id'),true);
+select public.publish_common_library_fact_revision(current_setting('app.second_version')::uuid,current_setting('app.second_preview'),current_setting('app.second_check')::uuid);
+reset role;
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.second_version')::uuid),2::bigint,
+ 'A second release preserves the existing fact and adds only the selected one');
+select ok((select enabled and version_id=current_setting('app.second_version')::uuid from private.drinking_window_runtime_switch where singleton),
+ 'An already enabled engine follows the complete new reference');
+update private.drinking_window_runtime_switch set enabled=false,version_id=null where singleton;
+set local role authenticated;
+select set_config('app.corrected_fact',(public.create_common_library_narrative_draft('fa750000-0000-4000-8000-000000000014',
+ 'producer','fa750000-0000-4000-8000-000000000003','producer_statement','history','Synthetic corrected history','fr',
+ null,null,null,null,current_setting('app.first_fact')::uuid)->>'revision_id'),true);
+select public.attach_common_library_fact_evidence(current_setting('app.corrected_fact')::uuid,'fa750000-0000-4000-8000-000000000006','supports');
+select set_config('app.corrected_hash',public.get_common_library_fact_review(current_setting('app.corrected_fact')::uuid)->>'content_sha256',true);
+select public.review_common_library_fact(current_setting('app.corrected_fact')::uuid,current_setting('app.corrected_hash'),'Synthetic correction checked carefully.');
+select set_config('app.third_version',(public.prepare_common_library_fact_revision('fa750000-0000-4000-8000-000000000015',
+ current_setting('app.corrected_fact')::uuid,current_setting('app.corrected_hash'),'Correct synthetic published history.')->>'version_id'),true);
+select set_config('app.third_preview',public.preview_common_library_fact_revision(current_setting('app.third_version')::uuid)->>'content_sha256',true);
+select set_config('app.third_check',(public.check_common_library_fact_revision(current_setting('app.third_version')::uuid,
+ current_setting('app.third_preview'))->>'check_id'),true);
+select public.publish_common_library_fact_revision(current_setting('app.third_version')::uuid,current_setting('app.third_preview'),current_setting('app.third_check')::uuid);
+reset role;
+select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.third_version')::uuid and revision_id=current_setting('app.corrected_fact')::uuid)
+ and exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.third_version')::uuid and revision_id=current_setting('app.other_fact')::uuid)
+ and not exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.third_version')::uuid and revision_id=current_setting('app.first_fact')::uuid),
+ 'A correction replaces only its predecessor and preserves the other fact');
+select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.second_version')::uuid and revision_id=current_setting('app.first_fact')::uuid),
+ 'The earlier published version still references its original fact');
+set local role authenticated;
+select set_config('app.restore_version',(public.prepare_common_library_restore('fa750000-0000-4000-8000-000000000016',
+ current_setting('app.second_version')::uuid,'Restore synthetic earlier combined reference.')->>'version_id'),true);
+select is((public.preview_common_library_fact_restore(current_setting('app.restore_version')::uuid)->'fact_summary'->>'corrections')::integer,1,
+ 'The restore comparison shows the exact changed fact');
+select is((public.preview_common_library_fact_restore(current_setting('app.restore_version')::uuid)->'fact_summary'->>'unchanged')::integer,1,
+ 'The restore comparison shows the unrelated fact as unchanged');
+select set_config('app.restore_preview',public.preview_common_library_fact_restore(current_setting('app.restore_version')::uuid)->>'content_sha256',true);
+select set_config('app.restore_check',(public.check_common_library_fact_restore(current_setting('app.restore_version')::uuid,
+ current_setting('app.restore_preview'))->>'check_id'),true);
+reset role;
+update public.enrichment_source_policies set display_right='prohibited' where id='fa750000-0000-4000-8000-000000000005';
+set local role authenticated;
+select throws_ok($test$select public.publish_common_library_fact_restore(current_setting('app.restore_version')::uuid,
+ current_setting('app.restore_preview'),current_setting('app.restore_check')::uuid)$test$,'40001','The comparison changed; review it again',
+ 'Changed historical source rights prevent restoration');
+reset role;
+update public.enrichment_source_policies set display_right='allowed' where id='fa750000-0000-4000-8000-000000000005';
+create function pg_temp.reject_synthetic_restore() returns trigger language plpgsql as $$
+begin if new.id=current_setting('app.restore_version')::uuid and new.status='active' then
+  raise exception using errcode='P0001',message='Synthetic restoration failure'; end if; return new; end $$;
+create trigger synthetic_restore_failure after update on public.drinking_window_reference_versions
+ for each row execute function pg_temp.reject_synthetic_restore();
+set local role authenticated;
+select throws_ok($test$select public.publish_common_library_fact_restore(current_setting('app.restore_version')::uuid,
+ current_setting('app.restore_preview'),current_setting('app.restore_check')::uuid)$test$,'P0001','Synthetic restoration failure',
+ 'A restoration failure aborts the whole operation');
+reset role;
+select is((select status from public.drinking_window_reference_versions where id=current_setting('app.third_version')::uuid),'active',
+ 'A failed restoration leaves the current reference active');
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.restore_version')::uuid),0::bigint,
+ 'A failed restoration leaves no partial fact manifest');
+select is((select count(*) from private.common_library_fact_publications where version_id=current_setting('app.restore_version')::uuid),0::bigint,
+ 'A failed restoration leaves no publication record');
+drop trigger synthetic_restore_failure on public.drinking_window_reference_versions;
+set local role authenticated;
+select is((public.publish_common_library_fact_restore(current_setting('app.restore_version')::uuid,
+ current_setting('app.restore_preview'),current_setting('app.restore_check')::uuid)->>'reused')::boolean,false,
+ 'A curator can atomically restore the checked historical reference');
+select is((public.publish_common_library_fact_restore(current_setting('app.restore_version')::uuid,
+ current_setting('app.restore_preview'),current_setting('app.restore_check')::uuid)->>'reused')::boolean,true,
+ 'Retrying the current restoration is idempotent');
+reset role;
+select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.restore_version')::uuid and revision_id=current_setting('app.first_fact')::uuid)
+ and exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.restore_version')::uuid and revision_id=current_setting('app.other_fact')::uuid)
+ and not exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.restore_version')::uuid and revision_id=current_setting('app.corrected_fact')::uuid),
+ 'Restoration reinstates the historical facts and preserves the unrelated fact');
+select is((select enabled from private.drinking_window_runtime_switch where singleton),false,'Restoration does not activate a disabled engine');
+select * from finish();
+rollback;
