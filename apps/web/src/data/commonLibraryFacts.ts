@@ -121,8 +121,9 @@ export async function createStructureDraft(draft: StructuredDraft & { dimensions
   return text(result.revision_id)
 }
 export interface FactSource { id: string; name: string; url: string | null }
-export async function getFactSources(revisionId: string, options: Options = {}): Promise<CommonPage<FactSource>> {
-  const result = await callFact("list_common_library_fact_sources", { p_revision_id: revisionId }, options)
+export async function getFactSources(revisionId: string, options: Options & { query?: string; offset?: number } = {}): Promise<CommonPage<FactSource>> {
+  const result = await callFact("list_common_library_fact_sources", { p_revision_id: revisionId,
+    p_query: options.query ?? "", p_limit: 30, p_offset: options.offset ?? 0 }, options)
   if (!Array.isArray(result.items) || typeof result.has_more !== "boolean") throw new Error("Invalid common fact response")
   return { items: result.items.map((entry) => { const source = object(entry); return { id: text(source.id),
     name: text(source.name), url: nullableText(source.url) } }), hasMore: result.has_more }

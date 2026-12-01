@@ -2667,6 +2667,7 @@
 .common-fact-editor select,
 .common-fact-editor input:not([type="checkbox"]),
 .common-fact-editor textarea,
+.common-fact-source-picker input,
 .common-fact-source-picker select {
   width: 100%;
   min-width: 0;

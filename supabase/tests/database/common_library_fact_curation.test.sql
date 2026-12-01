@@ -105,12 +105,27 @@ select is((public.review_common_library_fact(current_setting('app.narrative')::u
  'A curator may review a supported fact without publishing it');
 select is((public.review_common_library_fact(current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
  'Synthetic checked source and fact content.')->>'reused')::boolean,true,'A repeated identical review is idempotent');
+select set_config('app.fact_revision',(public.prepare_common_library_fact_revision(
+ 'fa740000-0000-4000-8000-000000000014',current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
+ 'Synthetic selective fact proposal.')->>'version_id'),true);
+select is((public.prepare_common_library_fact_revision(
+ 'fa740000-0000-4000-8000-000000000014',current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
+ 'Synthetic selective fact proposal.')->>'reused')::boolean,true,'A repeated selective proposal is idempotent');
+select throws_ok($test$select public.prepare_common_library_fact_revision(
+ 'fa740000-0000-4000-8000-000000000014',current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
+ 'A different synthetic explanation.')$test$,'23514','This request already describes another revision',
+ 'A request cannot silently change its proposed content');
+select throws_ok($test$select public.prepare_common_library_fact_revision(
+ 'fa740000-0000-4000-8000-000000000015',current_setting('app.grape')::uuid,repeat('a',64),
+ 'Synthetic unreviewed fact proposal.')$test$,'23514','Choose a reviewed common fact',
+ 'An unreviewed fact cannot be staged for publication');
 select throws_ok($test$select public.attach_common_library_fact_evidence(current_setting('app.narrative')::uuid,
  'fa740000-0000-4000-8000-000000000012','context')$test$,'23514','Choose an editable fact draft',
  'Reviewed fact sources cannot be modified in place');
-select is((public.create_common_library_narrative_draft(
+select set_config('app.successor',(public.create_common_library_narrative_draft(
  'fa740000-0000-4000-8000-000000000013','producer','fa740000-0000-4000-8000-000000000003',
- 'producer_statement','history','Revised synthetic story','fr',null,null,null,null,current_setting('app.narrative')::uuid)->>'published')::boolean,false,
+ 'producer_statement','history','Revised synthetic story','fr',null,null,null,null,current_setting('app.narrative')::uuid)->>'revision_id'),true);
+select is((public.get_common_library_fact_review(current_setting('app.successor')::uuid)->>'status'),'draft',
  'A reviewed fact can have a separate unpublished revision');
 set local request.jwt.claim.sub='fa740000-0000-4000-8000-000000000002';
 select throws_ok($test$select public.get_common_library_fact_review(current_setting('app.narrative')::uuid)$test$,
@@ -120,6 +135,10 @@ select throws_ok($test$select public.list_common_library_fact_sources(current_se
 select throws_ok($test$select public.remove_common_library_fact_evidence(current_setting('app.narrative')::uuid,
  'fa740000-0000-4000-8000-000000000012','supports')$test$,
  '42501','An active curator grant for this profile type is required','A non-curator cannot remove a shared source');
+select throws_ok($test$select public.prepare_common_library_fact_revision(
+ 'fa740000-0000-4000-8000-000000000016',current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
+ 'Synthetic unauthorized proposal.')$test$,'42501','An active curator grant for this profile type is required',
+ 'A non-curator cannot prepare a shared fact publication');
 set local request.jwt.claim.sub='fa740000-0000-4000-8000-000000000001';
 reset role;
 set constraints all immediate;
@@ -129,5 +148,50 @@ select is((select count(*) from private.common_library_fact_review_decisions d w
  'The approval decision is retained once for audit');
 select is((select count(*) from private.common_library_fact_version_members m join public.common_library_fact_revisions r on r.id=m.revision_id
  where r.created_by='fa740000-0000-4000-8000-000000000001'),0::bigint,'No prepared fact is attached to a published snapshot');
+select is((select count(*) from private.common_library_fact_revision_changes where version_id=current_setting('app.fact_revision')::uuid),1::bigint,
+ 'Exactly one reviewed fact is staged without copying it');
+select is((select status from public.drinking_window_reference_versions where id=current_setting('app.fact_revision')::uuid),'draft',
+ 'Preparing the fact does not activate the common reference');
+select set_config('app.drinking_window_publication','on',true);
+select set_config('app.drinking_window_selective_commit','on',true);
+select throws_ok($test$update public.drinking_window_reference_versions set status='active',published_at=now()
+ where id=current_setting('app.fact_revision')::uuid$test$,'23514','Common fact publication requires the integrated reference workflow',
+ 'The existing publisher cannot silently omit the staged fact');
+insert into public.drinking_window_reference_versions(id,version_number)
+ values('fa740000-0000-4000-8000-000000000018',(select max(version_number)+1 from public.drinking_window_reference_versions));
+update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('b',64)
+ where id='fa740000-0000-4000-8000-000000000018';
+set local role authenticated;
+select throws_ok($test$select public.prepare_common_library_fact_revision(
+ 'fa740000-0000-4000-8000-000000000014',current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
+ 'Synthetic selective fact proposal.')$test$,'40001','The published baseline changed; prepare a fresh revision',
+ 'A prepared fact cannot silently rebase onto a different published reference');
+reset role;
+update public.drinking_window_reference_versions set status='superseded'
+ where id='fa740000-0000-4000-8000-000000000018';
+-- Simulate a published baseline only inside this rolled-back synthetic test.
+insert into private.common_library_fact_version_members(version_id,revision_id)
+ values(current_setting('app.fact_revision')::uuid,current_setting('app.narrative')::uuid);
+alter table public.drinking_window_reference_versions disable trigger common_library_facts_publication_guard;
+update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('a',64)
+ where id=current_setting('app.fact_revision')::uuid;
+alter table public.drinking_window_reference_versions enable trigger common_library_facts_publication_guard;
+set local role authenticated;
+select is((public.attach_common_library_fact_evidence(current_setting('app.successor')::uuid,
+ 'fa740000-0000-4000-8000-000000000012','supports')->>'published')::boolean,false,
+ 'A correction links an existing source without changing the published fact');
+select set_config('app.successor_hash',public.get_common_library_fact_review(current_setting('app.successor')::uuid)->>'content_sha256',true);
+select is((public.review_common_library_fact(current_setting('app.successor')::uuid,current_setting('app.successor_hash'),
+ 'Synthetic checked corrected information.')->>'reviewed')::boolean,true,'A corrected fact can be reviewed');
+select set_config('app.correction_revision',(public.prepare_common_library_fact_revision(
+ 'fa740000-0000-4000-8000-000000000017',current_setting('app.successor')::uuid,current_setting('app.successor_hash'),
+ 'Synthetic correction to a published fact.')->>'version_id'),true);
+reset role;
+select is((select action from private.common_library_fact_revision_changes where version_id=current_setting('app.correction_revision')::uuid),
+ 'modify','A correction explicitly refers to the published predecessor');
+select is((select previous_revision_id from private.common_library_fact_revision_changes where version_id=current_setting('app.correction_revision')::uuid),
+ current_setting('app.narrative')::uuid,'The original published fact is retained by reference');
+select is((select status from public.drinking_window_reference_versions where id=current_setting('app.fact_revision')::uuid),
+ 'active','Preparing a correction does not change the active synthetic baseline');
 select * from finish();
 rollback;

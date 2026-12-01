@@ -9,10 +9,14 @@ export function CommonFactSourcePicker({ revisionId, onSaved }: { revisionId: st
   const [selected, setSelected] = useState("")
   const [busy, setBusy] = useState(false)
   const [hasMore, setHasMore] = useState(false)
+  const [query, setQuery] = useState("")
+  const [activeQuery, setActiveQuery] = useState("")
   const [error, setError] = useState("")
-  async function load() {
+  async function load(search = "", append = false) {
     setBusy(true); setError("")
-    try { const page = await getFactSources(revisionId); setSources(page.items); setHasMore(page.hasMore) }
+    try { const page = await getFactSources(revisionId, { query: search, offset: append ? sources?.length ?? 0 : 0 })
+      setSources((current) => append ? [...(current ?? []), ...page.items] : page.items)
+      setActiveQuery(search); setHasMore(page.hasMore); if (!append) setSelected("") }
     catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to read sources") }
     finally { setBusy(false) }
   }
@@ -25,13 +29,16 @@ export function CommonFactSourcePicker({ revisionId, onSaved }: { revisionId: st
   return <div className="common-fact-source-picker">
     {!sources ? <button type="button" disabled={busy} onClick={() => void load()}>{t("Choose an existing source")}</button> : <>
       <p>{t("Only sources already checked for this reference are shown. Adding a source does not publish this information.")}</p>
+      <label>{t("Search sources")}<input type="search" value={query} maxLength={100} disabled={busy}
+        onChange={(event) => setQuery(event.target.value)} /></label>
+      <button type="button" disabled={busy} onClick={() => void load(query)}>{t("Search")}</button>
       {sources.length ? <><label>{t("Source")}
         <select value={selected} disabled={busy} onChange={(event) => setSelected(event.target.value)}>
           <option value="">{t("Choose a source")}</option>
           {sources.map((source) => <option key={source.id} value={source.id}>{source.name}{source.url ? ` · ${source.url}` : ""}</option>)}
         </select></label>
         <button type="button" disabled={!selected || busy} onClick={() => void attach()}>{t("Attach this source")}</button>
-        {hasMore ? <p>{t("Only the first sources are shown.")}</p> : null}</> : <p>{t("No checked source is available for this reference yet.")}</p>}
+        {hasMore ? <button type="button" disabled={busy} onClick={() => void load(activeQuery, true)}>{t("Show more sources")}</button> : null}</> : <p>{t("No checked source matches this search for this reference.")}</p>}
       <button type="button" disabled={busy} onClick={() => setSources(null)}>{t("Close")}</button>
     </>}
     {error ? <Notice tone="warning" role="alert">{t(error)}</Notice> : null}
