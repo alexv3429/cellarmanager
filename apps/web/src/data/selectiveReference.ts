@@ -1,3 +1,5 @@
+import { parseFactComparisonChange, type FactComparisonChange } from "./commonLibraryFactRevisions"
+
 interface RpcOptions {
   rpc?: (name: string, parameters: Record<string, unknown>) => PromiseLike<{ data?: unknown; error: { message: string } | null }>
 }
@@ -38,7 +40,7 @@ export interface SelectiveCandidate {
   first: number; bestStart: number; bestEnd: number
   previousFirst: number | null; previousBestStart: number | null; previousBestEnd: number | null
 }
-export interface SelectiveVersion { id: string; number: number; kind: string; profileId: string; name: string; changeCount: number }
+export interface SelectiveVersion { id: string; number: number; kind: string; profileId: string; name: string; changeCount: number; revisionType?: "window" | "fact" | "mixed" }
 export interface SelectiveDates { first: number; bestStart: number; bestEnd: number; vintage: number; formatMl: number | null }
 export interface SelectiveChange {
   id: string; action: "add" | "modify" | "remove"; producer: string | null; product: string | null
@@ -51,11 +53,12 @@ export interface SelectivePreview {
   issues: { check: string; code: string }[]
 }
 export interface SelectiveImpact { additions: number; corrections: number; removals: number; unchanged: number }
-export interface PublicationHistoryItem { id: string; number: number; status: "active" | "superseded"; publishedAt: string | null; windowCount: number }
+export interface PublicationHistoryItem { id: string; number: number; status: "active" | "superseded"; publishedAt: string | null; windowCount: number; factCount?: number }
 export interface PendingRestore { id: string; targetNumber: number; reason: string }
 export interface RestorePreview {
   versionId: string; sha256: string; summary: SelectiveImpact; issues: string[]
   changes: { action: "add" | "modify" | "remove"; identity: string; previous: SelectiveDates | null; target: SelectiveDates | null }[]
+  factAware?: boolean; factSummary?: SelectiveImpact; factChanges?: FactComparisonChange[]
 }
 
 function dates(value: unknown): SelectiveDates | null {
@@ -82,8 +85,11 @@ export async function listSelectiveVersions(options: RpcOptions = {}): Promise<S
   if (!Array.isArray(result.items)) throw new Error("Invalid selective reference response")
   return result.items.map((value) => {
     const item = object(value)
+    if (item.revision_type !== undefined && item.revision_type !== "window" && item.revision_type !== "fact" && item.revision_type !== "mixed")
+      throw new Error("Invalid selective reference response")
     return { id: text(item.version_id), number: number(item.version_number), kind: text(item.profile_kind),
-      profileId: text(item.profile_id), name: text(item.profile_name), changeCount: number(item.change_count) }
+      profileId: text(item.profile_id), name: text(item.profile_name), changeCount: number(item.change_count),
+      revisionType: item.revision_type ?? "window" }
   })
 }
 
@@ -135,7 +141,7 @@ export async function getPublicationHistory(options: RpcOptions = {}): Promise<{
     const row = object(value)
     if (row.status !== "active" && row.status !== "superseded") throw new Error("Invalid selective reference response")
     return { id: text(row.version_id), number: number(row.version_number), status: row.status,
-      publishedAt: optionalText(row.published_at), windowCount: number(row.window_count) }
+      publishedAt: optionalText(row.published_at), windowCount: number(row.window_count), factCount: row.fact_count === undefined ? 0 : number(row.fact_count) }
   })
   const restores = response.restores.map((value): PendingRestore => {
     const row = object(value)
@@ -151,7 +157,16 @@ export async function getRestorePreview(versionId: string, options: RpcOptions =
   const response = object(await call("preview_common_library_restore", { p_version_id: versionId }, options))
   const summary = object(response.summary)
   if (!Array.isArray(response.changes) || !Array.isArray(response.issues)) throw new Error("Invalid selective reference response")
+  if (response.fact_aware !== undefined && typeof response.fact_aware !== "boolean") throw new Error("Invalid selective reference response")
+  let factSummary: SelectiveImpact | undefined, factChanges: FactComparisonChange[] | undefined
+  if (response.fact_aware === true) {
+    const facts = object(response.fact_summary)
+    if (!Array.isArray(response.fact_changes)) throw new Error("Invalid selective reference response")
+    factSummary = { additions: number(facts.additions), corrections: number(facts.corrections), removals: number(facts.removals), unchanged: number(facts.unchanged) }
+    factChanges = response.fact_changes.map((value) => parseFactComparisonChange(value, "target"))
+  }
   return { versionId: text(response.version_id), sha256: hash(response.content_sha256),
+    factAware: response.fact_aware === true, factSummary, factChanges,
     summary: { additions: number(summary.additions), corrections: number(summary.corrections), removals: number(summary.removals), unchanged: number(summary.unchanged) },
     issues: response.issues.map((value) => text(object(value).issue_code)),
     changes: response.changes.map((value) => {

@@ -46,4 +46,18 @@ describe("reference restoration", () => {
     expect(container.textContent).not.toContain("Restore this reference")
     expect(publishRestore).not.toHaveBeenCalled()
   })
+  it("shows fact additions, corrections and removals before a combined restoration", async () => {
+    vi.mocked(getRestorePreview).mockResolvedValue({ ...preview, factAware: true,
+      factSummary: { additions: 0, corrections: 1, removals: 0, unchanged: 1 }, factChanges: [{ action: "modify", reason: null,
+        previous: { id: "current-fact", subjectName: "Synthetic domain", origin: "editorial_estimate", firstVintage: null,
+          lastVintage: null, color: null, values: [{ label: "History", value: "Current synthetic history" }], sources: [] },
+        candidate: { id: "old-fact", subjectName: "Synthetic domain", origin: "editorial_estimate", firstVintage: null,
+          lastVintage: null, color: null, values: [{ label: "History", value: "Earlier synthetic history" }], sources: [] } }] })
+    await act(async () => root.render(<SelectiveRestorePanel isOnline onChanged={vi.fn()} />))
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Review comparison")?.click())
+    expect(container.textContent).toContain("Current synthetic history")
+    expect(container.textContent).toContain("Earlier synthetic history")
+    expect(container.textContent).toContain("information item unchanged")
+    expect(publishRestore).not.toHaveBeenCalled()
+  })
 })

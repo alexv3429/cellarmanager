@@ -142,7 +142,8 @@ export function CanonicalReferenceBrowser({ isOnline, onRevisionPrepared }: Prop
         </li>)}</ul>
         {selected.children.hasMore ? <button type="button" disabled={loading} onClick={() => void moreChildren()}>{t("Show more related identities")}</button> : null}
       </> : null}
-      <CommonFactsPanel key={`${selected.subject.kind}:${selected.subject.id}`} subject={selected.subject} isOnline={isOnline} />
+      <CommonFactsPanel key={`${selected.subject.kind}:${selected.subject.id}`} subject={selected.subject} isOnline={isOnline}
+        onRevisionPrepared={onRevisionPrepared} />
       <h5>{t("Drinking windows for this subject")}</h5>
       <p>{t("Published reference")}: {selected.windows.publishedCount} · {t("Changes in preparation")}: {selected.windows.draftCount}</p>
       {(["active", "draft"] as const).map((status) => {

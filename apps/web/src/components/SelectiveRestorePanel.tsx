@@ -3,6 +3,7 @@ import { checkRestore, getPublicationHistory, getRestorePreview, prepareRestore,
   type PendingRestore, type PublicationHistoryItem, type RestorePreview, type SelectiveDates } from "../data/selectiveReference"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
+import { FactComparisonView } from "./FactComparisonView"
 
 function dates(value: SelectiveDates | null): string {
   return value ? `${value.first} / ${value.bestStart}–${value.bestEnd}${value.formatMl ? ` · ${value.formatMl} ml` : ""}` : "—"
@@ -72,7 +73,8 @@ export function SelectiveRestorePanel({ isOnline, onChanged }: { isOnline: boole
     {!preview ? <>
       {history.length ? <ul className="drinking-window-review-list">{history.map((item) => <li key={item.id}>
         <strong>{t("Version")} {item.number} · {t(item.status === "active" ? "Published reference" : "Previous reference")}</strong>
-        <span>{item.windowCount} {t("windows")}{item.publishedAt ? ` · ${new Date(item.publishedAt).toLocaleDateString()}` : ""}</span>
+        <span>{item.windowCount} {t("windows")}{item.factCount ? ` · ${item.factCount} ${t(item.factCount === 1 ? "other information item" : "other information items")}` : ""}
+          {item.publishedAt ? ` · ${new Date(item.publishedAt).toLocaleDateString()}` : ""}</span>
         {item.status === "superseded" ? <button type="button" disabled={!isOnline || busy} onClick={() => {
           setTarget(item.id); setReason(""); request.current = crypto.randomUUID()
         }}>{t("Compare for restoration")}</button> : null}
@@ -96,6 +98,12 @@ export function SelectiveRestorePanel({ isOnline, onChanged }: { isOnline: boole
         {change.previous ? <span>{t("Currently published")}: {dates(change.previous)}</span> : null}
         {change.target ? <span>{t("After restoration")}: {dates(change.target)}</span> : null}
       </li>)}</ul>
+      {preview.factAware && preview.factSummary && preview.factChanges ? <>
+        <h4>{t("Other common knowledge")}</h4>
+        <p>{preview.factSummary.additions} {t(preview.factSummary.additions === 1 ? "addition" : "additions")}, {preview.factSummary.corrections} {t(preview.factSummary.corrections === 1 ? "correction" : "corrections")}, {preview.factSummary.removals} {t(preview.factSummary.removals === 1 ? "removal" : "removals")}, {preview.factSummary.unchanged} {t(preview.factSummary.unchanged === 1 ? "information item unchanged" : "information items unchanged")}.</p>
+        {preview.factChanges.length ? <FactComparisonView changes={preview.factChanges} targetLabel="After restoration" />
+          : <p>{t("No other common information will change.")}</p>}
+      </> : null}
       {preview.issues.length ? <Notice tone="warning">{t("The previous version or its sources need further review before restoration.")}</Notice> : null}
       <button type="button" disabled={!isOnline || busy} onClick={() => void check()}>{t("Check this restoration")}</button>
       {checkId ? <button type="button" disabled={!isOnline || busy} onClick={() => void publish()}>{t("Restore this reference")}</button> : null}

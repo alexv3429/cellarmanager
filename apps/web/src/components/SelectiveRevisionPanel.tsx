@@ -3,6 +3,7 @@ import { checkSelectiveRevision, getSelectiveImpact, getSelectivePreview, listSe
   type SelectiveDates, type SelectiveImpact, type SelectivePreview, type SelectiveVersion } from "../data/selectiveReference"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
+import { FactRevisionPanel } from "./FactRevisionPanel"
 
 interface Props { isOnline: boolean; preferredVersionId?: string; onPublished: () => Promise<void> }
 
@@ -38,8 +39,9 @@ export function SelectiveRevisionPanel({ isOnline, preferredVersionId, onPublish
       setVersions(items)
       const preferred = items.find((item) => item.id === preferredVersionId)
       if (preferred) {
-        const detail = await getSelectivePreview(preferred.id)
-        if (!cancelled) { setSelected(preferred); setPreview(detail) }
+        if (preferred.revisionType === "fact" || preferred.revisionType === "mixed") setSelected(preferred)
+        else { const detail = await getSelectivePreview(preferred.id)
+          if (!cancelled) { setSelected(preferred); setPreview(detail) } }
       }
     }).catch((caught: unknown) => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to load publication reviews") })
     return () => { cancelled = true }
@@ -47,7 +49,8 @@ export function SelectiveRevisionPanel({ isOnline, preferredVersionId, onPublish
 
   async function open(item: SelectiveVersion) {
     setBusy(true); setError(""); setMessage(""); setChecked(false); setImpact(null)
-    try { setPreview(await getSelectivePreview(item.id)); setSelected(item) }
+    try { if (item.revisionType === "fact" || item.revisionType === "mixed") { setPreview(null); setSelected(item) }
+      else { setPreview(await getSelectivePreview(item.id)); setSelected(item) } }
     catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to load publication reviews") }
     finally { setBusy(false) }
   }
@@ -92,9 +95,15 @@ export function SelectiveRevisionPanel({ isOnline, preferredVersionId, onPublish
     {!selected ? <>
       {versions.length ? <ul className="drinking-window-review-list">{versions.map((item) => <li key={item.id}>
         <button type="button" disabled={!isOnline || busy} onClick={() => void open(item)}>{item.name}</button>
-        <small>{t(item.kind)} · {item.changeCount} {t(item.changeCount === 1 ? "change prepared" : "changes prepared")}</small>
+        <small>{t(item.kind)} · {t(item.revisionType === "fact" ? "Common information" : item.revisionType === "mixed" ? "Mixed changes" : "Drinking windows")}
+          {` · ${item.changeCount} `}{t(item.changeCount === 1 ? "change prepared" : "changes prepared")}</small>
       </li>)}</ul> : <p>{t("No selected changes are ready to review.")}</p>}
-    </> : preview ? <>
+    </> : selected.revisionType === "fact" ? <FactRevisionPanel versionId={selected.id} name={selected.name} isOnline={isOnline}
+      onBack={() => setSelected(null)} onPublished={async () => { setVersions(await listSelectiveVersions()); setSelected(null)
+        setMessage(t("The selected changes are published. Other drafts remain in preparation.")); await onPublished() }} />
+      : selected.revisionType === "mixed" ? <><button type="button" onClick={() => setSelected(null)}>{t("Back to prepared profiles")}</button>
+        <Notice tone="warning">{t("Combined window and information changes must be reviewed separately for now.")}</Notice></>
+      : preview ? <>
       <button type="button" disabled={busy} onClick={() => { setSelected(null); setPreview(null); setChecked(false); setImpact(null) }}>{t("Back to prepared profiles")}</button>
       <h4>{selected.name}</h4>
       <p>{t("Only the changes below will be published. Other published profiles and unrelated drafts are preserved.")}</p>

@@ -8,6 +8,7 @@ import { SelectiveRevisionPanel } from "./SelectiveRevisionPanel"
 vi.mock("../data/selectiveReference", () => ({ checkSelectiveRevision: vi.fn(), getSelectiveImpact: vi.fn(),
   getSelectivePreview: vi.fn(), listSelectiveVersions: vi.fn(), publishSelectiveRevision: vi.fn() }))
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
+vi.mock("./FactRevisionPanel", () => ({ FactRevisionPanel: () => <div>Fact comparison</div> }))
 
 let container: HTMLDivElement
 let root: Root
@@ -57,5 +58,12 @@ describe("selective publication", () => {
     await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Check these changes")?.click())
     expect(container.textContent).not.toContain("Review publication impact")
     expect(publishSelectiveRevision).not.toHaveBeenCalled()
+  })
+  it("opens fact changes in their own comparison instead of the window-only workflow", async () => {
+    vi.mocked(listSelectiveVersions).mockResolvedValue([{ ...version, revisionType: "fact" }])
+    await act(async () => root.render(<SelectiveRevisionPanel isOnline onPublished={vi.fn()} />))
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === version.name)?.click())
+    expect(container.textContent).toContain("Fact comparison")
+    expect(getSelectivePreview).not.toHaveBeenCalled()
   })
 })

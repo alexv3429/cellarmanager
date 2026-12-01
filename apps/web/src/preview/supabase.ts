@@ -45,6 +45,12 @@ const demoWindow = { id: "demo-window", version_id: "active", version_number: 1,
   first_trial_year: 2025, best_start_year: 2028, best_end_year: 2035, rationale: "Dates purement fictives pour l’aperçu.",
   sources: [{ name: "Source fictive", url: "https://example.invalid/", part: "first_trial", role: "context",
     review_status: "pending", reuse_right: "unknown" }] }
+const demoFact = { id: "demo-fact-draft", subject_name: "Domaine Exemple (fictif)", subject_kind: "producer",
+  family: "narrative", origin: "editorial_estimate", first_vintage: null, last_vintage: null, color: null,
+  narrative: { language: "fr", history_text: "Un complément fictif en préparation.", terroir_text: null,
+    vinification_text: null, ageing_text: null, service_text: null, pairing_text: null, style_text: null },
+  grape: null, structure: null, sources: [{ name: "Source fictive", url: "https://example.invalid/",
+    role: "supports", status: "reviewed", reuse_right: "allowed" }] }
 
 export const supabase = {
   async rpc(name: string, args: Record<string, unknown>) {
@@ -73,10 +79,12 @@ export const supabase = {
         unchanged: false, first_trial_year: 2025, best_start_year: 2028, best_end_year: 2035,
         previous_first_trial_year: 2024, previous_best_start_year: 2026, previous_best_end_year: 2030 },
       get_common_library_selective_revisions: { items: [{ version_id: "demo-revision", version_number: 2,
-        profile_kind: "producer", profile_id: "canonical-producer", profile_name: "Domaine Exemple (fictif)", change_count: 1 }] },
+        profile_kind: "producer", profile_id: "canonical-producer", profile_name: "Domaine Exemple (fictif)", revision_type: "window", change_count: 1 },
+        { version_id: "demo-fact-revision", version_number: 3, profile_kind: "producer", profile_id: "canonical-producer",
+          profile_name: "Domaine Exemple (fictif)", revision_type: "fact", change_count: 1 }] },
       get_common_library_publication_history: { items: [
-        { version_id: "demo-active", version_number: 2, status: "active", published_at: null, window_count: 3 },
-        { version_id: "demo-previous", version_number: 1, status: "superseded", published_at: null, window_count: 2 },
+        { version_id: "demo-active", version_number: 2, status: "active", published_at: null, window_count: 3, fact_count: 2 },
+        { version_id: "demo-previous", version_number: 1, status: "superseded", published_at: null, window_count: 2, fact_count: 1 },
       ], restores: [{ version_id: "demo-restore", target_number: 1, rationale: "Exemple fictif à vérifier." }] },
       get_common_library_subject_facts: { items: args.p_subject_id === "canonical-producer" ? [{
         id: "demo-fact", family: "narrative", origin: "producer_statement", status: "reviewed", published: true,
@@ -92,7 +100,13 @@ export const supabase = {
           vinification: null, ageing: null, service: null, pairing: null, style: null }, grape: null, structure: null,
         sources: [{ name: "Source fictive", url: "https://example.invalid/", role: "supports", review_status: "reviewed", reuse_right: "allowed" }],
       }] : [], has_more: false },
-      preview_common_library_restore: { version_id: "demo-restore", content_sha256: "e".repeat(64), issues: [],
+      preview_common_library_fact_revision: { version_id: "demo-fact-revision", content_sha256: "f".repeat(64), issues: [],
+        fact_summary: { additions: 1, corrections: 0, removals: 0, unchanged: 1 }, unchanged_windows: 3,
+        changes: [{ action: "add", previous: null, candidate: demoFact, reason: "Exemple fictif uniquement." }] },
+      preview_common_library_restore: { version_id: "demo-restore", content_sha256: "e".repeat(64), issues: [], fact_aware: true,
+        fact_summary: { additions: 0, corrections: 1, removals: 0, unchanged: 1 },
+        fact_changes: [{ action: "modify", previous: demoFact, target: { ...demoFact, id: "demo-old-fact",
+          narrative: { ...demoFact.narrative, history_text: "Une ancienne information fictive." } } }],
         summary: { additions: 0, corrections: 1, removals: 0, unchanged: 2 }, changes: [{ action: "modify",
           producer_name: "Domaine Exemple (fictif)", product_name: "Cuvée Exemple (fictive)",
           previous: { vintage_year: 2022, format_ml: 750, first_trial_year: 2025, best_start_year: 2028, best_end_year: 2035 },
