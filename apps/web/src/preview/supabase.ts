@@ -74,6 +74,8 @@ export const supabase = {
       suggest_drinking_window_profile_identities: { profile_id: args.p_id, published: false, wines_linked: 0,
         producer_matches: 0, producer_id: null, cuvees: {}, ambiguous_cuvees: [] },
       get_reviewed_profile_identity_mappings: {},
+      preview_common_library_producer_style: { text: "Description fictive pour tester la présentation.",
+        source_ids: ["replace_source_id"], status: "ready", preview_sha256: "e".repeat(64) },
       get_common_library_revision_candidate: { candidate_id: "demo-draft", candidate_sha256: "b".repeat(64),
         profile_kind: "producer", profile_id: "canonical-producer", previous_id: "demo-window", previous_sha256: "c".repeat(64),
         unchanged: false, first_trial_year: 2025, best_start_year: 2028, best_end_year: 2035,

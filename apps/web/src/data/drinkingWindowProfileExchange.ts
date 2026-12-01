@@ -346,6 +346,28 @@ async function call(name: string, parameters: Record<string, unknown>, options: 
   return result.data
 }
 
+export interface ImportedProducerStyle {
+  text: string | null
+  sourceIds: string[]
+  status: string
+  previewSha256: string
+}
+
+export async function previewImportedProducerStyle(id: string, language: string, options: RpcOptions = {}): Promise<ImportedProducerStyle> {
+  const result = object(await call("preview_common_library_producer_style", { p_exchange: id, p_language: language }, options), "Imported style")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  return { text: typeof result.text === "string" ? result.text : null,
+    sourceIds: array(result.source_ids, "Sources").map((id) => string(id, "Source")),
+    status: string(result.status, "Status"), previewSha256: hash }
+}
+
+export async function stageImportedProducerStyle(id: string, language: string, previewSha256: string, options: RpcOptions = {}): Promise<void> {
+  await call("stage_common_library_producer_style", {
+    p_exchange: id, p_language: language, p_preview_sha256: previewSha256,
+  }, options)
+}
+
 export async function importFullProfileExchange(input: unknown, options: RpcOptions = {}): Promise<FullProfileImport> {
   const preview = previewFullProfileExchange(input)
   const response = object(await call("import_drinking_window_profile_exchange", {

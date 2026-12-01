@@ -26,6 +26,7 @@ import { useLanguage } from "../i18n/useLanguage"
 import { CurationClimatCreation } from "./CurationClimatCreation"
 import { Notice } from "./Notice"
 import { ProfileLwinSearch } from "./ProfileLwinSearch"
+import { ImportedProducerStyle } from "./ImportedProducerStyle"
 
 interface Props {
   isOnline: boolean
@@ -593,6 +594,8 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
       {mode === "review" && reviewStep === "review" ? <button type="button" onClick={() => setReviewStep("mapping")}>{t("Back to identities")}</button> : null}
       {mode === "review" && reviewStep === "approve" ? <button type="button" onClick={() => setReviewStep("review")}>{t("Back to proposed changes")}</button> : null}
       <div hidden={mode === "review" && reviewStep === "approve"}>
+      {selectedDocument?.kind === "producer" && selectedProfileId ? <ImportedProducerStyle
+        key={selectedProfileId} profileId={selectedProfileId} document={selectedDocument.document} isOnline={isOnline} /> : null}
       <label>{t("Unpublished reference draft")}
         <select value={versionId} disabled={!isOnline || busy}
           onChange={(event) => { setVersionId(event.target.value); setStagingPreview(null) }}>
