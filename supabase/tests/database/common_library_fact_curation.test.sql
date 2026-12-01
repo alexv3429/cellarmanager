@@ -108,6 +108,26 @@ select is((public.review_common_library_fact(current_setting('app.narrative')::u
 select set_config('app.fact_revision',(public.prepare_common_library_fact_revision(
  'fa740000-0000-4000-8000-000000000014',current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
  'Synthetic selective fact proposal.')->>'version_id'),true);
+select is((public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->'changes'->0->>'action'),
+ 'add','The selective comparison identifies the addition');
+select is((public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->'changes'->0->'candidate'->'narrative'->>'history_text'),
+ 'Synthetic story','The comparison shows the exact typed content');
+select is(jsonb_array_length(public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->'issues'),0,
+ 'A currently reviewed synthetic fact with a reusable source has no preparation issues');
+select is((public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->>'publication_ready')::boolean,false,
+ 'A clean preview does not authorize or enable publication');
+select set_config('app.fact_preview_hash',public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->>'content_sha256',true);
+reset role;
+update public.enrichment_source_policies set display_right='prohibited' where id='fa740000-0000-4000-8000-000000000011';
+set local role authenticated;
+select ok((public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->'issues') @>
+ jsonb_build_array(jsonb_build_object('code','candidate_source_unavailable','revision_id',current_setting('app.narrative')::uuid)),
+ 'The preview flags a source that is no longer displayable');
+select isnt(public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)->>'content_sha256',
+ current_setting('app.fact_preview_hash'),'A changed source policy invalidates the displayed comparison');
+reset role;
+update public.enrichment_source_policies set display_right='allowed' where id='fa740000-0000-4000-8000-000000000011';
+set local role authenticated;
 select is((public.prepare_common_library_fact_revision(
  'fa740000-0000-4000-8000-000000000014',current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
  'Synthetic selective fact proposal.')->>'reused')::boolean,true,'A repeated selective proposal is idempotent');
@@ -139,6 +159,8 @@ select throws_ok($test$select public.prepare_common_library_fact_revision(
  'fa740000-0000-4000-8000-000000000016',current_setting('app.narrative')::uuid,current_setting('app.narrative_hash'),
  'Synthetic unauthorized proposal.')$test$,'42501','An active curator grant for this profile type is required',
  'A non-curator cannot prepare a shared fact publication');
+select throws_ok($test$select public.preview_common_library_fact_revision(current_setting('app.fact_revision')::uuid)$test$,
+ '42501','An active curator grant for this profile type is required','A non-curator cannot inspect a curator publication comparison');
 set local request.jwt.claim.sub='fa740000-0000-4000-8000-000000000001';
 reset role;
 set constraints all immediate;
