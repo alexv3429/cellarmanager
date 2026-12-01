@@ -6,9 +6,11 @@ import regionTemplate from "../../../../docs/examples/region-profile-template.js
 
 const producer = structuredClone(producerTemplate)
 producer.producer.name = "Domaine Exemple (fictif)"
+producer.sources[0].title = "Source fictive"
 producer.cuvees[0].name = "Cuvée Exemple (fictive)"
 producer.cuvees[0].appellation = "Appellation Exemple"
 producer.cuvees[0].region = "Région Exemple"
+;(producer.cuvees[0] as unknown as Record<string, unknown>).grape = "Cépage fictif"
 ;(producer.exact_release_calibrations as unknown[]).push({
   cuvee_id: "replace_cuvee_id", vintage: 2022, format_ml: 750,
   release_existence: { status: "confirmed_by_named_vintage_source", source_ids: ["replace_source_id"],
@@ -21,8 +23,10 @@ producer.cuvees[0].region = "Région Exemple"
 })
 const appellation = structuredClone(appellationTemplate)
 appellation.place.name = "Appellation Exemple (fictive)"
+appellation.sources[0].title = "Source fictive"
 const region = structuredClone(regionTemplate)
 region.place.name = "Région Exemple (fictive)"
+region.sources[0].title = "Source fictive"
 ;(appellation.facts as unknown[]).push({ kind: "history", text: "Histoire fictive de cette appellation.", source_ids: ["replace_source_id"] })
 ;(region.facts as unknown[]).push({ kind: "history", text: "Histoire fictive de cette région.", source_ids: ["replace_source_id"] })
 const documents: Record<string, unknown> = { producer, appellation, region }
@@ -80,6 +84,8 @@ export const supabase = {
         source_ids: ["replace_source_id"], status: "ready", preview_sha256: "e".repeat(64) },
       preview_common_library_place_fact: { text: "Histoire fictive pour tester la présentation.",
         source_ids: ["replace_source_id"], status: "ready", preview_sha256: "f".repeat(64) },
+      preview_common_library_cuvee_fact: { text: "Cépage fictif", source_ids: ["replace_source_id"],
+        status: "ready", preview_sha256: "d".repeat(64) },
       get_common_library_fact_source_leads: { items: [{ name: "Source fictive", url: "https://example.invalid/" }], reviewed: false },
       search_common_library_source_catalog: { items: [{ id: "source-demo", name: "Source fictive", kind: "producer",
         url: "https://example.invalid/", usable: true }] },

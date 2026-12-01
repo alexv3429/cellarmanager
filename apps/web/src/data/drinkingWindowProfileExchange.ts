@@ -383,6 +383,21 @@ export async function stageImportedPlaceFact(id: string, index: number, previewS
   }, options)
 }
 
+export type ImportedCuveeField = "grape" | "site_description" | "style_summary"
+export async function previewImportedCuveeFact(id: string, cuveeId: string, field: ImportedCuveeField,
+  options: RpcOptions = {}): Promise<ImportedProducerStyle> {
+  const result = object(await call("preview_common_library_cuvee_fact", { p_exchange: id, p_cuvee: cuveeId, p_field: field }, options), "Imported cuvée fact")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  return { text: typeof result.text === "string" ? result.text : null,
+    sourceIds: Array.isArray(result.source_ids) ? result.source_ids.filter((id): id is string => typeof id === "string" && !!id.trim()) : [],
+    status: string(result.status, "Status"), previewSha256: hash }
+}
+export async function stageImportedCuveeFact(id: string, cuveeId: string, field: ImportedCuveeField, previewSha256: string,
+  options: RpcOptions = {}): Promise<void> {
+  await call("stage_common_library_cuvee_fact", { p_exchange: id, p_cuvee: cuveeId, p_field: field, p_preview_sha256: previewSha256 }, options)
+}
+
 export async function importFullProfileExchange(input: unknown, options: RpcOptions = {}): Promise<FullProfileImport> {
   const preview = previewFullProfileExchange(input)
   const response = object(await call("import_drinking_window_profile_exchange", {

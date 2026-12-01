@@ -3,6 +3,12 @@ import { frenchTextExtended } from "./frenchTextExtended"
 /** French interface copy keyed by its English source. User and wine data are not translated. */
 export const frenchText: Readonly<Record<string, string>> = {
   ...frenchTextExtended,
+  "Choose a cuvée": "Choisir une cuvée",
+  "Information about the cuvées": "Informations sur les cuvées",
+  "Prepare one cuvée detail at a time. Only confirmed shared identities are used; no vintage is created.": "Préparez une information de cuvée à la fois. Seules les identités communes confirmées sont utilisées ; aucun millésime n’est créé.",
+  "Confirm the shared producer and cuvée identities first": "Confirmez d’abord les identités communes du producteur et de la cuvée",
+  "This grape description needs review before import": "Cette description des cépages doit être examinée avant import",
+  "Check the cuvée color in the profile": "Vérifiez la couleur de la cuvée dans le profil",
   "Continue": "Continuer",
   "Back": "Retour",
   "Step 1 of 3 · Identify the source": "Étape 1 sur 3 · Identifier la source",
