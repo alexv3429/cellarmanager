@@ -2,8 +2,9 @@ import { useState } from "react"
 import { attachFactSource, getFactSources, type FactSource } from "../data/commonLibraryFacts"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
+import { CommonFactSourceAssessment } from "./CommonFactSourceAssessment"
 
-export function CommonFactSourcePicker({ revisionId, onSaved }: { revisionId: string; onSaved: () => void }) {
+export function CommonFactSourcePicker({ revisionId, fingerprint, onSaved }: { revisionId: string; fingerprint?: string | null; onSaved: () => void }) {
   const { t } = useLanguage()
   const [sources, setSources] = useState<FactSource[] | null>(null)
   const [selected, setSelected] = useState("")
@@ -41,6 +42,7 @@ export function CommonFactSourcePicker({ revisionId, onSaved }: { revisionId: st
         {hasMore ? <button type="button" disabled={busy} onClick={() => void load(activeQuery, true)}>{t("Show more sources")}</button> : null}</> : <p>{t("No checked source matches this search for this reference.")}</p>}
       <button type="button" disabled={busy} onClick={() => setSources(null)}>{t("Close")}</button>
     </>}
+    {fingerprint ? <CommonFactSourceAssessment revisionId={revisionId} fingerprint={fingerprint} onSaved={onSaved} /> : null}
     {error ? <Notice tone="warning" role="alert">{t(error)}</Notice> : null}
   </div>
 }

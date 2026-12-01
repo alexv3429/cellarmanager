@@ -131,6 +131,39 @@ export async function getFactSources(revisionId: string, options: Options & { qu
 export async function attachFactSource(revisionId: string, sourceId: string, options: Options = {}): Promise<void> {
   await callFact("attach_common_library_fact_evidence", { p_revision_id: revisionId, p_evidence_id: sourceId, p_role: "supports" }, options)
 }
+export interface FactSourceLead { name: string; url: string }
+export interface FactSourceCatalogEntry { id: string; name: string; kind: string; url: string | null; usable: boolean }
+export interface FactSourceAssessment { sourceName: string; sourceUrl: string; claimNote: string; rightsUrl: string; rightsNote: string; assessedAt: string }
+export interface FactSourceAssessmentInput {
+  requestId: string; revisionId: string; fingerprint: string; existingSourceId: string | null
+  sourceName: string; sourceKind: string; sourceUrl: string; claimNote: string
+  rightsUrl: string; rightsNote: string; claimChecked: boolean; rightsChecked: boolean
+}
+export async function getFactSourceLeads(revisionId: string, options: Options = {}): Promise<FactSourceLead[]> {
+  const result = await callFact("get_common_library_fact_source_leads", { p_revision_id: revisionId }, options)
+  if (!Array.isArray(result.items)) throw new Error("Invalid common fact response")
+  return result.items.map((entry) => { const row = object(entry); return { name: text(row.name), url: text(row.url) } })
+}
+export async function searchFactSourceCatalog(query: string, options: Options = {}): Promise<FactSourceCatalogEntry[]> {
+  const result = await callFact("search_common_library_source_catalog", { p_query: query }, options)
+  if (!Array.isArray(result.items)) throw new Error("Invalid common fact response")
+  return result.items.map((entry) => { const row = object(entry)
+    if (typeof row.usable !== "boolean") throw new Error("Invalid common fact response")
+    return { id: text(row.id), name: text(row.name), kind: text(row.kind), url: nullableText(row.url), usable: row.usable } })
+}
+export async function assessFactSource(input: FactSourceAssessmentInput, options: Options = {}): Promise<void> {
+  await callFact("assess_common_library_fact_source", { p_request_id: input.requestId, p_revision_id: input.revisionId,
+    p_expected_sha256: input.fingerprint, p_existing_source_id: input.existingSourceId,
+    p_source_name: input.sourceName, p_source_kind: input.sourceKind, p_source_url: input.sourceUrl,
+    p_claim_note: input.claimNote, p_rights_evidence_url: input.rightsUrl, p_rights_note: input.rightsNote,
+    p_claim_checked: input.claimChecked, p_rights_checked: input.rightsChecked }, options)
+}
+export async function getFactSourceAssessments(revisionId: string, options: Options = {}): Promise<FactSourceAssessment[]> {
+  const result = await callFact("get_common_library_fact_source_assessments", { p_revision_id: revisionId }, options)
+  if (!Array.isArray(result.items)) throw new Error("Invalid common fact response")
+  return result.items.map((entry) => { const row = object(entry); return { sourceName: text(row.source_name), sourceUrl: text(row.source_url),
+    claimNote: text(row.claim_note), rightsUrl: text(row.rights_evidence_url), rightsNote: text(row.rights_note), assessedAt: text(row.assessed_at) } })
+}
 export async function getFactReviewFingerprint(revisionId: string, options: Options = {}): Promise<string> {
   const review = await callFact("get_common_library_fact_review", { p_revision_id: revisionId }, options)
   return text(review.content_sha256)

@@ -2703,6 +2703,27 @@
   gap: 8px;
 }
 
+.common-fact-source-assessment {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.common-fact-source-picker label.common-fact-source-assessment__confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.common-fact-source-picker .common-fact-source-assessment__confirmation input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  margin: 3px 0 0;
+}
+
 .research-proposal-editor__core,
 .research-proposal-editor__number-grid {
   display: grid;

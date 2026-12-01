@@ -6,6 +6,7 @@ import { Notice } from "./Notice"
 import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
 import { CommonFactSourcePicker } from "./CommonFactSourcePicker"
 import { CommonFactReview } from "./CommonFactReview"
+import { CommonFactSourceHistory } from "./CommonFactSourceHistory"
 import { PrepareFactRevision } from "./PrepareFactRevision"
 
 const originLabels: Record<string, string> = { documented_fact: "Documented fact", producer_statement: "Producer statement",
@@ -60,10 +61,10 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
           {item.sources.length ? <details><summary>{t("Sources and rights")}</summary><ul>{item.sources.map((source, index) => <li key={`${source.name}:${source.role}:${index}`}>
             {source.url?.startsWith("https://") ? <a href={source.url}>{source.name}</a> : source.name}
             {` · ${t(source.role)} · ${t(source.status)} · ${t(source.rights)}`}
-          </li>)}</ul></details> : <span>{t("No source is recorded for this fact.")}</span>}
+          </li>)}</ul>{isOnline ? <CommonFactSourceHistory revisionId={item.id} /> : null}</details> : <span>{t("No source is recorded for this fact.")}</span>}
           {item.status === "reviewed" && !editor ?
             <button type="button" disabled={!isOnline} onClick={() => setEditor(item)}>{t("Prepare a correction")}</button> : null}
-          {item.status === "draft" && isOnline ? <CommonFactSourcePicker revisionId={item.id}
+          {item.status === "draft" && isOnline ? <CommonFactSourcePicker revisionId={item.id} fingerprint={item.reviewFingerprint}
             onSaved={() => setRevision((value) => value + 1)} /> : null}
           {item.status === "draft" && item.reviewFingerprint && item.sources.some((source) => source.role === "supports") && isOnline ?
             <CommonFactReview revisionId={item.id} fingerprint={item.reviewFingerprint}
