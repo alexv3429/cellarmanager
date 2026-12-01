@@ -174,6 +174,17 @@ select is((select count(*) from private.common_library_fact_revision_changes whe
  'Exactly one reviewed fact is staged without copying it');
 select is((select status from public.drinking_window_reference_versions where id=current_setting('app.fact_revision')::uuid),'draft',
  'Preparing the fact does not activate the common reference');
+select throws_ok($test$select private.materialize_common_library_fact_revision(current_setting('app.fact_revision')::uuid,
+ current_setting('app.fact_preview_hash'))$test$,'42501','Fact materialization requires the atomic publication transaction',
+ 'The manifest builder cannot run outside a guarded transaction');
+select set_config('app.common_library_fact_materialization','on',true);
+select is((private.materialize_common_library_fact_revision(current_setting('app.fact_revision')::uuid,
+ current_setting('app.fact_preview_hash'))->>'member_count')::integer,1,
+ 'A fact manifest references the selected reviewed fact without copying it');
+select is((private.materialize_common_library_fact_revision(current_setting('app.fact_revision')::uuid,
+ current_setting('app.fact_preview_hash'))->>'reused')::boolean,true,'A matching materialization retry is idempotent');
+select throws_ok($test$select private.materialize_common_library_fact_revision(current_setting('app.fact_revision')::uuid,
+ repeat('f',64))$test$,'40001','The fact comparison changed; review it again','A stale comparison cannot be materialized');
 select set_config('app.drinking_window_publication','on',true);
 select set_config('app.drinking_window_selective_commit','on',true);
 select throws_ok($test$update public.drinking_window_reference_versions set status='active',published_at=now()
@@ -192,8 +203,19 @@ reset role;
 update public.drinking_window_reference_versions set status='superseded'
  where id='fa740000-0000-4000-8000-000000000018';
 -- Simulate a published baseline only inside this rolled-back synthetic test.
+set constraints all deferred;
+set local role authenticated;
+select set_config('app.unrelated',(public.create_common_library_narrative_draft(
+ 'fa740000-0000-4000-8000-000000000019','producer','fa740000-0000-4000-8000-000000000003',
+ 'producer_statement','terroir','Unrelated synthetic terroir','fr')->>'revision_id'),true);
+select public.attach_common_library_fact_evidence(current_setting('app.unrelated')::uuid,
+ 'fa740000-0000-4000-8000-000000000012','supports');
+select public.review_common_library_fact(current_setting('app.unrelated')::uuid,
+ public.get_common_library_fact_review(current_setting('app.unrelated')::uuid)->>'content_sha256',
+ 'Synthetic checked unrelated knowledge.');
+reset role;
 insert into private.common_library_fact_version_members(version_id,revision_id)
- values(current_setting('app.fact_revision')::uuid,current_setting('app.narrative')::uuid);
+ values(current_setting('app.fact_revision')::uuid,current_setting('app.unrelated')::uuid);
 alter table public.drinking_window_reference_versions disable trigger common_library_facts_publication_guard;
 update public.drinking_window_reference_versions set status='active',published_at=now(),content_sha256=repeat('a',64)
  where id=current_setting('app.fact_revision')::uuid;
@@ -208,6 +230,7 @@ select is((public.review_common_library_fact(current_setting('app.successor')::u
 select set_config('app.correction_revision',(public.prepare_common_library_fact_revision(
  'fa740000-0000-4000-8000-000000000017',current_setting('app.successor')::uuid,current_setting('app.successor_hash'),
  'Synthetic correction to a published fact.')->>'version_id'),true);
+select set_config('app.correction_hash',public.preview_common_library_fact_revision(current_setting('app.correction_revision')::uuid)->>'content_sha256',true);
 reset role;
 select is((select action from private.common_library_fact_revision_changes where version_id=current_setting('app.correction_revision')::uuid),
  'modify','A correction explicitly refers to the published predecessor');
@@ -215,5 +238,56 @@ select is((select previous_revision_id from private.common_library_fact_revision
  current_setting('app.narrative')::uuid,'The original published fact is retained by reference');
 select is((select status from public.drinking_window_reference_versions where id=current_setting('app.fact_revision')::uuid),
  'active','Preparing a correction does not change the active synthetic baseline');
+select is((private.materialize_common_library_fact_revision(current_setting('app.correction_revision')::uuid,
+ current_setting('app.correction_hash'))->>'member_count')::integer,2,'A correction retains unrelated facts in the prepared manifest');
+select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.correction_revision')::uuid
+ and revision_id=current_setting('app.unrelated')::uuid)
+ and exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.correction_revision')::uuid
+ and revision_id=current_setting('app.successor')::uuid)
+ and not exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.correction_revision')::uuid
+ and revision_id=current_setting('app.narrative')::uuid),
+ 'The manifest replaces only the selected predecessor and preserves the unrelated fact');
+select is((select status from public.drinking_window_reference_versions where id=current_setting('app.correction_revision')::uuid),
+ 'draft','Materialization alone never publishes the correction');
+-- A cuvée's producer relationship can change after a proposal was prepared.
+-- Its comparison must become stale instead of publishing under the wrong domain.
+insert into public.wine_reference_entities(id,entity_type) values
+ ('fa740000-0000-4000-8000-000000000020','producer'),('fa740000-0000-4000-8000-000000000021','product');
+insert into public.wine_reference_producers(id,canonical_name) values ('fa740000-0000-4000-8000-000000000020','Second synthetic producer');
+insert into public.wine_reference_products(id,producer_id,canonical_name)
+ values('fa740000-0000-4000-8000-000000000021','fa740000-0000-4000-8000-000000000003','Synthetic cuvee');
+insert into public.enrichment_evidence(id,source_id,source_policy_id,source_record_url,content_mode,claim_type,scope_level,product_id,
+ review_status,reviewed_by,reviewed_at) values ('fa740000-0000-4000-8000-000000000022',
+ 'fa740000-0000-4000-8000-000000000010','fa740000-0000-4000-8000-000000000011','https://example.invalid/cuvee',
+ 'pointer-only','cuvee-site','product','fa740000-0000-4000-8000-000000000021','reviewed',
+ 'fa740000-0000-4000-8000-000000000001',now());
+set local role authenticated;
+select set_config('app.product_fact',(public.create_common_library_narrative_draft(
+ 'fa740000-0000-4000-8000-000000000023','product','fa740000-0000-4000-8000-000000000021',
+ 'documented_fact','terroir','Synthetic cuvee terroir','fr')->>'revision_id'),true);
+select public.attach_common_library_fact_evidence(current_setting('app.product_fact')::uuid,
+ 'fa740000-0000-4000-8000-000000000022','supports');
+select set_config('app.product_hash',public.get_common_library_fact_review(current_setting('app.product_fact')::uuid)->>'content_sha256',true);
+select public.review_common_library_fact(current_setting('app.product_fact')::uuid,current_setting('app.product_hash'),
+ 'Synthetic checked cuvee knowledge.');
+select set_config('app.product_revision',(public.prepare_common_library_fact_revision(
+ 'fa740000-0000-4000-8000-000000000024',current_setting('app.product_fact')::uuid,current_setting('app.product_hash'),
+ 'Synthetic producer profile change.')->>'version_id'),true);
+select set_config('app.product_preview_hash',public.preview_common_library_fact_revision(current_setting('app.product_revision')::uuid)->>'content_sha256',true);
+select is((public.preview_common_library_fact_revision(current_setting('app.product_revision')::uuid)->>'profile_id')::uuid,
+ 'fa740000-0000-4000-8000-000000000003'::uuid,'A cuvee contribution is scoped to its canonical producer');
+reset role;
+update public.wine_reference_products set producer_id='fa740000-0000-4000-8000-000000000020'
+ where id='fa740000-0000-4000-8000-000000000021';
+set local role authenticated;
+select ok((public.preview_common_library_fact_revision(current_setting('app.product_revision')::uuid)->'issues') @>
+ jsonb_build_array(jsonb_build_object('code','candidate_scope_changed','revision_id',current_setting('app.product_fact')::uuid)),
+ 'Changing a cuvee producer blocks publication under the old identity');
+select isnt(public.preview_common_library_fact_revision(current_setting('app.product_revision')::uuid)->>'content_sha256',
+ current_setting('app.product_preview_hash'),'Changing the canonical producer invalidates the comparison');
+reset role;
+select throws_ok($test$select private.materialize_common_library_fact_revision(current_setting('app.product_revision')::uuid,
+ current_setting('app.product_preview_hash'))$test$,'40001','The fact comparison changed; review it again',
+ 'A stale canonical scope cannot be materialized');
 select * from finish();
 rollback;
