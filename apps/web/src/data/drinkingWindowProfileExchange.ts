@@ -358,13 +358,28 @@ export async function previewImportedProducerStyle(id: string, language: string,
   const hash = string(result.preview_sha256, "Preview hash")
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
   return { text: typeof result.text === "string" ? result.text : null,
-    sourceIds: array(result.source_ids, "Sources").map((id) => string(id, "Source")),
+    sourceIds: Array.isArray(result.source_ids) ? result.source_ids.filter((id): id is string => typeof id === "string" && !!id.trim()) : [],
     status: string(result.status, "Status"), previewSha256: hash }
 }
 
 export async function stageImportedProducerStyle(id: string, language: string, previewSha256: string, options: RpcOptions = {}): Promise<void> {
   await call("stage_common_library_producer_style", {
     p_exchange: id, p_language: language, p_preview_sha256: previewSha256,
+  }, options)
+}
+
+export async function previewImportedPlaceFact(id: string, index: number, options: RpcOptions = {}): Promise<ImportedProducerStyle> {
+  const result = object(await call("preview_common_library_place_fact", { p_exchange: id, p_index: index }, options), "Imported place fact")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  return { text: typeof result.text === "string" ? result.text : null,
+    sourceIds: Array.isArray(result.source_ids) ? result.source_ids.filter((id): id is string => typeof id === "string" && !!id.trim()) : [],
+    status: string(result.status, "Status"), previewSha256: hash }
+}
+
+export async function stageImportedPlaceFact(id: string, index: number, previewSha256: string, options: RpcOptions = {}): Promise<void> {
+  await call("stage_common_library_place_fact", {
+    p_exchange: id, p_index: index, p_preview_sha256: previewSha256,
   }, options)
 }
 

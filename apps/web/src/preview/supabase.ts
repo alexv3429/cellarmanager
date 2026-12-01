@@ -23,6 +23,8 @@ const appellation = structuredClone(appellationTemplate)
 appellation.place.name = "Appellation Exemple (fictive)"
 const region = structuredClone(regionTemplate)
 region.place.name = "Région Exemple (fictive)"
+;(appellation.facts as unknown[]).push({ kind: "history", text: "Histoire fictive de cette appellation.", source_ids: ["replace_source_id"] })
+;(region.facts as unknown[]).push({ kind: "history", text: "Histoire fictive de cette région.", source_ids: ["replace_source_id"] })
 const documents: Record<string, unknown> = { producer, appellation, region }
 const profiles = ["producer", "appellation", "region"].map((kind) => ({
   id: kind, document_sha256: "a".repeat(64), profile_kind: kind,
@@ -76,6 +78,8 @@ export const supabase = {
       get_reviewed_profile_identity_mappings: {},
       preview_common_library_producer_style: { text: "Description fictive pour tester la présentation.",
         source_ids: ["replace_source_id"], status: "ready", preview_sha256: "e".repeat(64) },
+      preview_common_library_place_fact: { text: "Histoire fictive pour tester la présentation.",
+        source_ids: ["replace_source_id"], status: "ready", preview_sha256: "f".repeat(64) },
       get_common_library_revision_candidate: { candidate_id: "demo-draft", candidate_sha256: "b".repeat(64),
         profile_kind: "producer", profile_id: "canonical-producer", previous_id: "demo-window", previous_sha256: "c".repeat(64),
         unchanged: false, first_trial_year: 2025, best_start_year: 2028, best_end_year: 2035,

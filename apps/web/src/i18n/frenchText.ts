@@ -3,6 +3,16 @@ import { frenchTextExtended } from "./frenchTextExtended"
 /** French interface copy keyed by its English source. User and wine data are not translated. */
 export const frenchText: Readonly<Record<string, string>> = {
   ...frenchTextExtended,
+  "Serving advice": "Conseils de service",
+  "Structure": "Structure",
+  "Information in this profile": "Informations de ce profil",
+  "Choose information to prepare. Some formats remain in the original file until they can be imported without losing detail.": "Choisissez une information à préparer. Certaines restent dans le fichier d’origine tant que leur import ne peut pas préserver tous les détails.",
+  "Choose information": "Choisir une information",
+  "Examine this information": "Examiner cette information",
+  "Check the shared region or appellation identity": "Vérifiez l’identité de la région ou de l’appellation commune",
+  "This type is kept in the file; importing it is not yet supported": "Ce type d’information reste dans le fichier : son import n’est pas encore disponible",
+  "Check the language in the profile": "Vérifiez la langue indiquée dans le profil",
+  "This information has no usable text": "Cette information ne contient pas de texte exploitable",
   "Unable to inspect this information": "Impossible d’examiner cette information.",
   "Information saved for review; nothing has been published.": "Information enregistrée pour vérification ; rien n’a été publié.",
   "Unable to prepare this information": "Impossible de préparer cette information.",

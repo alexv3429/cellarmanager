@@ -27,6 +27,7 @@ import { CurationClimatCreation } from "./CurationClimatCreation"
 import { Notice } from "./Notice"
 import { ProfileLwinSearch } from "./ProfileLwinSearch"
 import { ImportedProducerStyle } from "./ImportedProducerStyle"
+import { ImportedPlaceFacts } from "./ImportedPlaceFacts"
 
 interface Props {
   isOnline: boolean
@@ -595,6 +596,8 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
       {mode === "review" && reviewStep === "approve" ? <button type="button" onClick={() => setReviewStep("review")}>{t("Back to proposed changes")}</button> : null}
       <div hidden={mode === "review" && reviewStep === "approve"}>
       {selectedDocument?.kind === "producer" && selectedProfileId ? <ImportedProducerStyle
+        key={selectedProfileId} profileId={selectedProfileId} document={selectedDocument.document} isOnline={isOnline} /> : null}
+      {selectedDocument && selectedDocument.kind !== "producer" && selectedProfileId ? <ImportedPlaceFacts
         key={selectedProfileId} profileId={selectedProfileId} document={selectedDocument.document} isOnline={isOnline} /> : null}
       <label>{t("Unpublished reference draft")}
         <select value={versionId} disabled={!isOnline || busy}
