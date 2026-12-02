@@ -53,6 +53,7 @@ export interface SelectivePreview {
   issues: { check: string; code: string }[]
 }
 export interface SelectiveImpact { additions: number; corrections: number; removals: number; unchanged: number }
+export interface WindowRemoval { id: string; sha256: string; first: number; bestStart: number; bestEnd: number }
 export interface PublicationHistoryItem { id: string; number: number; status: "active" | "superseded"; publishedAt: string | null; windowCount: number; factCount?: number }
 export interface PendingRestore { id: string; targetNumber: number; reason: string }
 export interface RestorePreview {
@@ -78,6 +79,18 @@ export async function getSelectiveCandidate(id: string, options: RpcOptions = {}
     previousFirst: row.previous_first_trial_year === null ? null : number(row.previous_first_trial_year),
     previousBestStart: row.previous_best_start_year === null ? null : number(row.previous_best_start_year),
     previousBestEnd: row.previous_best_end_year === null ? null : number(row.previous_best_end_year) }
+}
+
+export async function getWindowRemoval(id: string, options: RpcOptions = {}): Promise<WindowRemoval> {
+  const row = object(await call("get_common_library_window_removal", { p_row_id: id }, options))
+  if (row.published !== true) throw new Error("Invalid selective reference response")
+  return { id: text(row.row_id), sha256: hash(row.subject_sha256), first: number(row.first_trial_year),
+    bestStart: number(row.best_start_year), bestEnd: number(row.best_end_year) }
+}
+export async function prepareWindowRemoval(candidate: WindowRemoval, reason: string, requestId: string, options: RpcOptions = {}): Promise<string> {
+  const result = object(await call("prepare_common_library_window_removal", { p_request_id: requestId, p_row_id: candidate.id,
+    p_expected_sha256: candidate.sha256, p_reason: reason }, options))
+  return text(result.version_id)
 }
 
 export async function listSelectiveVersions(options: RpcOptions = {}): Promise<SelectiveVersion[]> {

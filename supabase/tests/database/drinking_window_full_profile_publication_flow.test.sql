@@ -727,5 +727,60 @@ set local request.jwt.claim.sub='fa620000-0000-4000-8000-000000000002';
 select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000011')->>'effective_source','manual',
  'The combined window release preserves the other household private dates');
 
+-- Remove one published synthetic window through the curator workflow. The
+-- historical row and an unrelated published fact remain intact.
+reset role;
+select set_config('app.published_removal_row',(select m.reference_row_id::text from private.drinking_window_version_members m
+ where m.version_id=(select id from public.drinking_window_reference_versions where status='active')
+ and m.identity_key=private.drinking_window_row_identity_key(current_setting('app.synthetic_corrected_candidate')::uuid) limit 1),true);
+select set_config('app.before_removal_count',(select count(*)::text from private.drinking_window_version_members
+ where version_id=(select id from public.drinking_window_reference_versions where status='active')),true);
+set local role authenticated;
+select throws_ok($test$ select public.get_common_library_window_removal(current_setting('app.synthetic_corrected_candidate')::uuid) $test$,
+ '42501','An active curator grant for this profile type is required','An ordinary member cannot prepare a common removal');
+set local request.jwt.claim.sub='fa620000-0000-4000-8000-000000000001';
+select set_config('app.removal_candidate',public.get_common_library_window_removal(current_setting('app.published_removal_row')::uuid)::text,true);
+select throws_ok($test$select public.prepare_common_library_window_removal('fa620000-0000-4000-8000-000000000040',
+ current_setting('app.published_removal_row')::uuid,repeat('0',64),'Remove this synthetic published window.')$test$,
+ '40001','The published window changed; review it again','A stale removal preview is rejected');
+select set_config('app.removal',(public.prepare_common_library_window_removal('fa620000-0000-4000-8000-000000000040',
+ current_setting('app.published_removal_row')::uuid,current_setting('app.removal_candidate')::jsonb->>'subject_sha256',
+ 'Remove this synthetic published window.')->>'version_id'),true);
+select is((public.prepare_common_library_window_removal('fa620000-0000-4000-8000-000000000040',
+ current_setting('app.published_removal_row')::uuid,current_setting('app.removal_candidate')::jsonb->>'subject_sha256',
+ 'Remove this synthetic published window.')->>'reused')::boolean,true,'A removal request can be retried safely');
+select is(public.preview_common_library_revision(current_setting('app.removal')::uuid)->'changes'->0->>'action','remove',
+ 'The preview explicitly shows the removal');
+select ok(jsonb_array_length(public.preview_common_library_revision(current_setting('app.removal')::uuid)->'changes'->0->'sources')>0,
+ 'The preview retains the sources of the window being removed');
+select set_config('app.removal_hash',public.preview_common_library_revision(current_setting('app.removal')::uuid)->>'preflight_sha256',true);
+select is((public.check_common_library_revision(current_setting('app.removal')::uuid,current_setting('app.removal_hash'))->>'issue_count')::integer,
+ 0,'A valid scoped removal passes its checks');
+select is((public.preview_common_library_revision_impact(current_setting('app.removal')::uuid,current_setting('app.removal_hash'))->'summary'->>'removals')::integer,
+ 1,'The impact reports exactly one removed window');
+select public.publish_common_library_revision(current_setting('app.removal')::uuid,current_setting('app.removal_hash'));
+reset role;
+select ok(exists(select 1 from public.drinking_window_reference_rows where id=current_setting('app.published_removal_row')::uuid),
+ 'Removing a window never deletes its historical row');
+select ok(not exists(select 1 from private.drinking_window_version_members where version_id=current_setting('app.removal')::uuid
+ and reference_row_id=current_setting('app.published_removal_row')::uuid),'The new snapshot excludes only the selected window');
+select is((select count(*) from private.drinking_window_version_members where version_id=current_setting('app.removal')::uuid),
+ current_setting('app.before_removal_count')::bigint-1,'All unrelated published windows remain in the new snapshot');
+select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.removal')::uuid
+ and revision_id=current_setting('app.combined_fact')::uuid),'The removal preserves unrelated published facts');
+set local role authenticated;
+select set_config('app.restore_removed',(public.prepare_common_library_restore('fa620000-0000-4000-8000-000000000041',
+ current_setting('app.combined_window_version')::uuid,'Restore the synthetic reference before removal.')->>'version_id'),true);
+select is((public.preview_common_library_restore(current_setting('app.restore_removed')::uuid)->'summary'->>'additions')::integer,
+ 1,'Restoration explicitly identifies the window that will return');
+select set_config('app.restore_removed_hash',public.preview_common_library_restore(current_setting('app.restore_removed')::uuid)->>'content_sha256',true);
+select set_config('app.restore_removed_check',(public.check_common_library_restore(current_setting('app.restore_removed')::uuid,
+ current_setting('app.restore_removed_hash'))->>'check_id'),true);
+select public.publish_common_library_restore(current_setting('app.restore_removed')::uuid,current_setting('app.restore_removed_hash'),
+ current_setting('app.restore_removed_check')::uuid);
+reset role;
+select ok(exists(select 1 from private.drinking_window_version_members where version_id=current_setting('app.restore_removed')::uuid
+ and reference_row_id=current_setting('app.published_removal_row')::uuid),'The checked restoration returns the same historical window');
+
 select * from finish();
 rollback;

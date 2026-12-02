@@ -6,6 +6,7 @@ import { Notice } from "./Notice"
 import { DraftRowCorrectionEditor } from "./DraftRowCorrectionEditor"
 import { FallbackSubjectCorrectionEditor } from "./FallbackSubjectCorrectionEditor"
 import { PrepareSelectiveWindow } from "./PrepareSelectiveWindow"
+import { PrepareWindowRemoval } from "./PrepareWindowRemoval"
 import { CommonFactsPanel } from "./CommonFactsPanel"
 
 interface Props { isOnline: boolean; onRevisionPrepared?: (versionId: string) => void }
@@ -35,6 +36,8 @@ function WindowList({ rows, isOnline, onChanged, onRevisionPrepared }: { rows: C
         {` · ${t(source.part)} · ${t(source.role)} · ${t(source.reviewStatus)} · ${t(source.reuseRight)}`}
       </li>)}</ul> : <p>{t("No linked source is recorded for this window.")}</p>}
     </details>
+    {row.versionStatus === "active" && onRevisionPrepared ? <PrepareWindowRemoval rowId={row.id} isOnline={isOnline}
+      onPrepared={onRevisionPrepared} /> : null}
     {row.versionStatus === "draft" && row.subjectHash ? <>
       {onRevisionPrepared ? <PrepareSelectiveWindow rowId={row.id} isOnline={isOnline} onPrepared={onRevisionPrepared} /> : null}
       <button type="button" onClick={() => setEditing((current) => current === row.id ? null : row.id)}>
