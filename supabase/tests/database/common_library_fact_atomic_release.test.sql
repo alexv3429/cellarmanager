@@ -9,6 +9,28 @@ insert into public.enrichment_curator_eligibilities(user_id,display_name,profile
  'Exercise atomic releases in a rolled-back test.','database-test');
 insert into public.wine_reference_entities(id,entity_type) values('fa750000-0000-4000-8000-000000000003','producer');
 insert into public.wine_reference_producers(id,canonical_name) values('fa750000-0000-4000-8000-000000000003','Synthetic producer');
+-- Historical reviewed research remains available to its existing reader;
+-- it is not silently promoted into the new library or conflated with a
+-- curator-approved fact merely because it has the same canonical subject.
+insert into public.wine_reference_entities(id,entity_type) values('fa750000-0000-4000-8000-000000000020','product');
+insert into public.wine_reference_products(id,producer_id,canonical_name)
+ values('fa750000-0000-4000-8000-000000000020','fa750000-0000-4000-8000-000000000003','Synthetic cuvée');
+insert into public.households(id,name) values('fa750000-0000-4000-8000-000000000021','Synthetic household');
+insert into public.household_members(household_id,user_id,role)
+ values('fa750000-0000-4000-8000-000000000021','fa750000-0000-4000-8000-000000000002','owner');
+insert into public.wines(id,household_id,producer,cuvee,wine_reference_type,wine_reference_id)
+ values('fa750000-0000-4000-8000-000000000022','fa750000-0000-4000-8000-000000000021',
+ 'Synthetic producer','Synthetic cuvée','product','fa750000-0000-4000-8000-000000000020');
+insert into public.enrichment_research_cases(id,subject_key,subject_type,gap_type,claim_type,field_name,subject_snapshot,product_id)
+ values('fa750000-0000-4000-8000-000000000023','synthetic-legacy-grapes','fact','fact-grapes','cuvee-site','grapes','{}',
+ 'fa750000-0000-4000-8000-000000000020');
+insert into public.enrichment_research_drafts(id,case_id,revision,proposal_kind,proposal,rationale,confidence,synthesis_model)
+ values('fa750000-0000-4000-8000-000000000024','fa750000-0000-4000-8000-000000000023',1,'fact','{}',
+ 'Synthetic reviewed research. ',0.8,'synthetic');
+insert into public.enrichment_researched_fact_claims(id,draft_id,product_id,field_name,claim_value,rationale,confidence,reviewed_by,reviewed_at)
+ values('fa750000-0000-4000-8000-000000000025','fa750000-0000-4000-8000-000000000024',
+ 'fa750000-0000-4000-8000-000000000020','grapes','["Synthetic grape"]','Synthetic reviewed research.',0.8,
+ 'fa750000-0000-4000-8000-000000000002',now());
 insert into public.enrichment_sources(id,source_key,source_name,source_kind)
  values('fa750000-0000-4000-8000-000000000004','synthetic-atomic-source','Synthetic source','producer');
 insert into public.enrichment_source_policies(id,source_id,policy_version,effective_from,status,terms_checked_on,evidence_url,
@@ -19,9 +41,21 @@ insert into public.enrichment_evidence(id,source_id,source_policy_id,source_reco
  review_status,reviewed_by,reviewed_at) values('fa750000-0000-4000-8000-000000000006','fa750000-0000-4000-8000-000000000004',
  'fa750000-0000-4000-8000-000000000005','https://example.invalid/producer','pointer-only','producer-style','producer',
  'fa750000-0000-4000-8000-000000000003','reviewed','fa750000-0000-4000-8000-000000000001',now());
+insert into public.enrichment_researched_fact_claim_evidence(claim_id,evidence_id)
+ values('fa750000-0000-4000-8000-000000000025','fa750000-0000-4000-8000-000000000006');
 update private.drinking_window_runtime_switch set enabled=false,version_id=null where singleton;
 select set_config('app.initial_active',coalesce((select id::text from public.drinking_window_reference_versions where status='active'),''),true);
 set local role authenticated;
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
+select throws_ok($test$select public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')$test$,
+ '42501','Wine does not belong to this household','Even a curator cannot inspect another household wine through the legacy reader');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'values'->'grape_composition',
+ '["Synthetic grape"]'::jsonb,'The existing household reader still returns the historical reviewed claim');
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
+ 'https://example.invalid/producer','The existing reader retains the historical source');
+select is(jsonb_array_length(public.get_published_common_library_facts('product','fa750000-0000-4000-8000-000000000020',50,0)->'items'),
+ 0,'A legacy claim is not automatically exposed as an approved common library fact');
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
 select set_config('app.first_fact',(public.create_common_library_narrative_draft('fa750000-0000-4000-8000-000000000010',
  'producer','fa750000-0000-4000-8000-000000000003','producer_statement','history','Synthetic first history','fr')->>'revision_id'),true);
@@ -99,6 +133,14 @@ set local role authenticated;
 select is((public.publish_common_library_fact_revision(current_setting('app.first_version')::uuid,
  current_setting('app.first_preview'),current_setting('app.first_check')::uuid)->>'reused')::boolean,false,
  'A curator can atomically publish a checked synthetic fact');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'values'->'grape_composition',
+ '["Synthetic grape"]'::jsonb,'A common reference publication does not erase historical research suggestions');
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
+ 'https://example.invalid/producer','A common reference publication preserves the legacy source link');
+select is(jsonb_array_length(public.get_published_common_library_facts('product','fa750000-0000-4000-8000-000000000020',50,0)->'items'),
+ 0,'Publication of a different common fact does not promote the legacy claim');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
 select is((public.publish_common_library_fact_revision(current_setting('app.first_version')::uuid,
  current_setting('app.first_preview'),current_setting('app.first_check')::uuid)->>'reused')::boolean,true,
  'Retrying the same current publication is idempotent');
@@ -233,6 +275,12 @@ set local role authenticated;
 select is((public.publish_common_library_restore(current_setting('app.restore_version')::uuid,
  current_setting('app.restore_preview'),current_setting('app.restore_check')::uuid)->>'reused')::boolean,false,
  'A curator can atomically restore the checked historical reference');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'values'->'grape_composition',
+ '["Synthetic grape"]'::jsonb,'Restoring a common reference leaves the historical household suggestion available');
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
+ 'https://example.invalid/producer','Restoration preserves historical source provenance');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
 select is((public.publish_common_library_restore(current_setting('app.restore_version')::uuid,
  current_setting('app.restore_preview'),current_setting('app.restore_check')::uuid)->>'reused')::boolean,true,
  'Retrying the current restoration is idempotent');
