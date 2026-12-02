@@ -41,8 +41,12 @@ insert into public.enrichment_evidence(id,source_id,source_policy_id,source_reco
  review_status,reviewed_by,reviewed_at) values('fa750000-0000-4000-8000-000000000006','fa750000-0000-4000-8000-000000000004',
  'fa750000-0000-4000-8000-000000000005','https://example.invalid/producer','pointer-only','producer-style','producer',
  'fa750000-0000-4000-8000-000000000003','reviewed','fa750000-0000-4000-8000-000000000001',now());
+insert into public.enrichment_evidence(id,source_id,source_policy_id,source_record_url,content_mode,claim_type,scope_level,product_id,
+ review_status,reviewed_by,reviewed_at) values('fa750000-0000-4000-8000-000000000026','fa750000-0000-4000-8000-000000000004',
+ 'fa750000-0000-4000-8000-000000000005','https://example.invalid/cuvee','pointer-only','cuvee-site','product',
+ 'fa750000-0000-4000-8000-000000000020','reviewed','fa750000-0000-4000-8000-000000000002',now());
 insert into public.enrichment_researched_fact_claim_evidence(claim_id,evidence_id)
- values('fa750000-0000-4000-8000-000000000025','fa750000-0000-4000-8000-000000000006');
+ values('fa750000-0000-4000-8000-000000000025','fa750000-0000-4000-8000-000000000026');
 update private.drinking_window_runtime_switch set enabled=false,version_id=null where singleton;
 select set_config('app.initial_active',coalesce((select id::text from public.drinking_window_reference_versions where status='active'),''),true);
 set local role authenticated;
@@ -53,7 +57,7 @@ set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
 select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'values'->'grape_composition',
  '["Synthetic grape"]'::jsonb,'The existing household reader still returns the historical reviewed claim');
 select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
- 'https://example.invalid/producer','The existing reader retains the historical source');
+ 'https://example.invalid/cuvee','The existing reader retains the historical source');
 select is(jsonb_array_length(public.get_published_common_library_facts('product','fa750000-0000-4000-8000-000000000020',50,0)->'items'),
  0,'A legacy claim is not automatically exposed as an approved common library fact');
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
@@ -137,7 +141,7 @@ set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
 select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'values'->'grape_composition',
  '["Synthetic grape"]'::jsonb,'A common reference publication does not erase historical research suggestions');
 select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
- 'https://example.invalid/producer','A common reference publication preserves the legacy source link');
+ 'https://example.invalid/cuvee','A common reference publication preserves the legacy source link');
 select is(jsonb_array_length(public.get_published_common_library_facts('product','fa750000-0000-4000-8000-000000000020',50,0)->'items'),
  0,'Publication of a different common fact does not promote the legacy claim');
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
@@ -279,7 +283,7 @@ set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
 select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'values'->'grape_composition',
  '["Synthetic grape"]'::jsonb,'Restoring a common reference leaves the historical household suggestion available');
 select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
- 'https://example.invalid/producer','Restoration preserves historical source provenance');
+ 'https://example.invalid/cuvee','Restoration preserves historical source provenance');
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
 select is((public.publish_common_library_restore(current_setting('app.restore_version')::uuid,
  current_setting('app.restore_preview'),current_setting('app.restore_check')::uuid)->>'reused')::boolean,true,
