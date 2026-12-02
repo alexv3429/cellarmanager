@@ -289,7 +289,7 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
         : <p>{t("Checking publication status…")}</p>}
       <button type="button" onClick={() => setActiveTab("profiles")}>{t("Browse profiles")}</button>
       <button type="button" onClick={() => setActiveTab("proposals")}>{t("To review")}: {workspace.identityRequests.length} {t("missing identities")} · {workspace.candidates.length} {t("loaded candidates")}</button>
-      <button type="button" onClick={() => setActiveTab("publication")}>{t("Publication")}: {baseDrafts.length} {t("working versions")}</button>
+      <button type="button" onClick={() => setActiveTab("publication")}>{t("Review publications")}</button>
     </div> : null}
 
     {activeTab === "profiles" ? profileToReview ? <>

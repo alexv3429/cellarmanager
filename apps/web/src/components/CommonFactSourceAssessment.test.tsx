@@ -10,6 +10,26 @@ vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string)
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals() })
 
 describe("common source assessment", () => {
+  it("explains when a source search has no result and clears the message for a new search", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+    vi.mocked(getFactSourceLeads).mockResolvedValue([])
+    vi.mocked(searchFactSourceCatalog).mockResolvedValue([])
+    const container = document.createElement("div"), root = createRoot(container)
+    document.body.append(container)
+    await act(async () => root.render(<CommonFactSourceAssessment revisionId="fact" fingerprint="hash" onSaved={() => undefined} />))
+    await act(async () => container.querySelector("button")!.click())
+    const name = container.querySelector<HTMLInputElement>('input:not([type="url"])')!
+    async function setName(value: string) {
+      await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, value)
+        name.dispatchEvent(new Event("input", { bubbles: true })) })
+    }
+    await setName("Unknown source")
+    await act(async () => Array.from(container.querySelectorAll("button")).find((item) => item.textContent === "Find an existing source")!.click())
+    expect(container.textContent).toContain("No existing source found. You can describe a new source below.")
+    await setName("Another source")
+    expect(container.textContent).not.toContain("No existing source found.")
+    await act(async () => root.unmount()); container.remove()
+  })
   it("requires explicit review and preserves the request key on retry", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
     vi.mocked(getFactSourceLeads).mockResolvedValue([{ name: "Synthetic reference", url: "https://example.test/article" }])

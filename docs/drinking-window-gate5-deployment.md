@@ -1,5 +1,12 @@
 # Gate 5 — deployment record and operational runbook
 
+**Update 2 December:** the one-migration procedure below is a historical
+record of the already authorized 30 November operation, not the next
+deployment procedure. The [current closure assessment](drinking-window-gate5-closure-assessment.md)
+records the 46 subsequently pending migrations, their exact inventory, current
+limitations, pilot scope and new authorization/backup/rollback checklist.
+No additional production operation is authorized by either document.
+
 This is the sixth and final planned drinking-window PR. Gate 5 is **not yet
 complete**. This record concerns the generic feature, not matching a particular
 cellar or increasing real-profile coverage. Never publish synthetic advice to

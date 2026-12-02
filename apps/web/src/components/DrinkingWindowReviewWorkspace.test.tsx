@@ -71,6 +71,8 @@ describe("curator drinking-window review workspace", () => {
   it("starts with a dashboard and separates daily tasks and history", async () => {
     await act(async () => root.render(<DrinkingWindowReviewWorkspace householdId="home" isOnline />))
     expect(container.textContent).toContain("At a glance")
+    expect(container.textContent).toContain("Review publications")
+    expect(container.textContent).not.toContain("working versions")
     expect(container.textContent).not.toContain("Publication controls")
     const tabs = [...container.querySelectorAll("nav button")]
     expect(tabs.map((button) => button.textContent)).toEqual(["Dashboard", "Profile library", "Import a profile", "To review", "Publication", "History and restore"])

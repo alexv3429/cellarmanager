@@ -25,6 +25,15 @@ The product contract's 30 November common-library architecture and 25 November d
 
 ### Gate 5 — durable common-library foundations (owner clarification, 30 November)
 
+**Current closure assessment, 2 December:** See the [evidence, exact pending
+migration inventory, scoped pilot and operational checklist](drinking-window-gate5-closure-assessment.md).
+The complete 126-file SQL suite, including pg_cron, passed together on a
+fresh local project with the final schema. Real curator actions were exercised
+against that isolated database, but the owner-accessible functional preview,
+physical iPhone validation, authorized deployment and official postflight
+remain open. Unsupported import fields and broader integrations remain
+explicitly distinguishable follow-up work; no real-cellar coverage is a gate.
+
 All work remains in the existing **PR #234** unless the owner explicitly
 changes that decision. The library is common, durable and independent of
 cellars. The operational source of truth is the normalized, relational,

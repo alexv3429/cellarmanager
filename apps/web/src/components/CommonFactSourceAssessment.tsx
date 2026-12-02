@@ -13,6 +13,7 @@ export function CommonFactSourceAssessment({ revisionId, fingerprint, onSaved }:
   const [step, setStep] = useState<0 | 1 | 2>(0)
   const [leads, setLeads] = useState<FactSourceLead[]>([])
   const [catalog, setCatalog] = useState<FactSourceCatalogEntry[]>([])
+  const [searched, setSearched] = useState(false)
   const [selectedSource, setSelectedSource] = useState("")
   const [name, setName] = useState("")
   const [kind, setKind] = useState("producer")
@@ -34,7 +35,7 @@ export function CommonFactSourceAssessment({ revisionId, fingerprint, onSaved }:
   }
   async function search() {
     setBusy(true); setError("")
-    try { setCatalog(await searchFactSourceCatalog(name)) }
+    try { setCatalog(await searchFactSourceCatalog(name)); setSearched(true) }
     catch (caught) { setError(caught instanceof Error ? caught.message : t("Unable to read sources")) }
     finally { setBusy(false) }
   }
@@ -59,7 +60,7 @@ export function CommonFactSourceAssessment({ revisionId, fingerprint, onSaved }:
       {lead.url.startsWith("https://") ? <> · <a href={lead.url} target="_blank" rel="noreferrer">{t("Open source")}</a></> : null}
     </li>)}</ul></> : null}
     <label>{t("Source name")}<input value={name} maxLength={160} disabled={busy}
-      onChange={(event) => { setName(event.target.value); setSelectedSource(""); resetChecks() }} /></label>
+      onChange={(event) => { setName(event.target.value); setSelectedSource(""); setSearched(false); setCatalog([]); resetChecks() }} /></label>
     <button type="button" disabled={busy || name.trim().length < 2} onClick={() => void search()}>{t("Find an existing source")}</button>
     {catalog.length ? <label>{t("Existing source (optional)")}
       <select value={selectedSource} disabled={busy} onChange={(event) => {
@@ -72,6 +73,7 @@ export function CommonFactSourceAssessment({ revisionId, fingerprint, onSaved }:
           {source.name}{source.usable ? "" : ` · ${t("rights not available")}`}
         </option>)}
       </select></label> : null}
+    {searched && !catalog.length ? <p role="status">{t("No existing source found. You can describe a new source below.")}</p> : null}
     <label>{t("Source type")}<select value={kind} disabled={busy || !!selectedSource} onChange={(event) => { setKind(event.target.value); resetChecks() }}>
       <option value="producer">{t("Producer")}</option><option value="critic">{t("Critic")}</option>
       <option value="provider">{t("Information provider")}</option><option value="vintage-report">{t("Vintage report")}</option>
