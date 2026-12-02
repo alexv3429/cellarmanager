@@ -98,6 +98,8 @@ export const supabase = {
         aromas: ["Fruits fictifs"], source_ids: ["replace_source_id"] },
       get_common_library_window_removal: { row_id: "demo-window", subject_sha256: "a".repeat(64), published: true,
         profile_kind: "producer", profile_id: "canonical-producer", first_trial_year: 2025, best_start_year: 2028, best_end_year: 2035 },
+      get_common_library_fact_removal: { revision_id: "demo-fact", content_sha256: "a".repeat(64), published: true,
+        profile_kind: "producer", profile_id: "canonical-producer" },
       preview_common_library_profile_identities: { status: "ready", producer_name: "Domaine Exemple (fictif)",
         cuvee_items: Object.keys((args.p_cuvees || {}) as Record<string, unknown>).map(() =>
           ({ profile_name: "Cuvée Exemple (fictive)", shared_name: "Cuvée Exemple (fictive)" })),

@@ -8,6 +8,7 @@ import { CommonFactSourcePicker } from "./CommonFactSourcePicker"
 import { CommonFactReview } from "./CommonFactReview"
 import { CommonFactSourceHistory } from "./CommonFactSourceHistory"
 import { PrepareFactRevision } from "./PrepareFactRevision"
+import { PrepareFactRemoval } from "./PrepareFactRemoval"
 
 const originLabels: Record<string, string> = { documented_fact: "Documented fact", producer_statement: "Producer statement",
   editorial_estimate: "Editorial estimate", recommendation: "Recommendation" }
@@ -71,6 +72,7 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
               onSaved={() => setRevision((value) => value + 1)} /> : null}
           {item.status === "reviewed" && !item.published && onRevisionPrepared ?
             <PrepareFactRevision factId={item.id} isOnline={isOnline} onPrepared={onRevisionPrepared} /> : null}
+          {item.published && onRevisionPrepared ? <PrepareFactRemoval factId={item.id} isOnline={isOnline} onPrepared={onRevisionPrepared} /> : null}
         </li>)}</ul></div> : null
     })}
     {hasMore ? <button type="button" disabled={!isOnline || loading} onClick={() => void more()}>{t("Show more common knowledge")}</button> : null}

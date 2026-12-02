@@ -286,5 +286,103 @@ select public.publish_common_library_fact_revision(current_setting('app.appellat
 reset role;
 select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.appellation_version')::uuid),4::bigint,
  'Regional and appellation releases preserve producer knowledge');
+set local role authenticated;
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
+select throws_ok($test$select public.get_common_library_fact_removal(current_setting('app.region_fact')::uuid)$test$,
+ '42501','An active curator grant for this profile type is required','An ordinary member cannot prepare removal of a common fact');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
+select set_config('app.fact_remove_candidate',public.get_common_library_fact_removal(current_setting('app.region_fact')::uuid)::text,true);
+select throws_ok($test$select public.prepare_common_library_fact_removal('fa750000-0000-4000-8000-000000000040',
+ current_setting('app.region_fact')::uuid,repeat('0',64),'Remove synthetic regional information.')$test$,
+ '40001','The published information changed; review it again','A stale fact removal is rejected');
+select set_config('app.fact_removal',(public.prepare_common_library_fact_removal('fa750000-0000-4000-8000-000000000040',
+ current_setting('app.region_fact')::uuid,current_setting('app.fact_remove_candidate')::jsonb->>'content_sha256',
+ 'Remove synthetic regional information.')->>'version_id'),true);
+select is((public.prepare_common_library_fact_removal('fa750000-0000-4000-8000-000000000040',
+ current_setting('app.region_fact')::uuid,current_setting('app.fact_remove_candidate')::jsonb->>'content_sha256',
+ 'Remove synthetic regional information.')->>'reused')::boolean,true,'A fact removal retry is idempotent');
+select throws_ok($test$select public.prepare_common_library_fact_removal('fa750000-0000-4000-8000-000000000040',
+ current_setting('app.region_fact')::uuid,current_setting('app.fact_remove_candidate')::jsonb->>'content_sha256',
+ 'A different reason for the synthetic removal.')$test$,'23514','This request already describes another revision',
+ 'A request cannot silently change its reason');
+select is(public.preview_common_library_fact_revision(current_setting('app.fact_removal')::uuid)->'changes'->0->>'action','remove',
+ 'The preview explicitly shows the information removal');
+select is(public.preview_common_library_fact_revision(current_setting('app.fact_removal')::uuid)->'changes'->0->'previous'->'narrative'->>'terroir_text',
+ 'Synthetic regional terroir','The comparison shows the exact information being removed');
+select is((public.preview_common_library_fact_revision(current_setting('app.fact_removal')::uuid)->'fact_summary'->>'removals')::integer,
+ 1,'The exact fact impact contains one removal');
+select set_config('app.fact_removal_hash',public.preview_common_library_fact_revision(current_setting('app.fact_removal')::uuid)->>'content_sha256',true);
+reset role;
+update public.enrichment_source_policies set display_right='prohibited' where id='fa750000-0000-4000-8000-000000000005';
+set local role authenticated;
+select ok(jsonb_array_length(public.preview_common_library_fact_revision(current_setting('app.fact_removal')::uuid)->'issues')>0,
+ 'Changed source rights block a stale fact-removal comparison');
+reset role;
+update public.enrichment_source_policies set display_right='allowed' where id='fa750000-0000-4000-8000-000000000005';
+set local role authenticated;
+select is((public.check_common_library_fact_revision(current_setting('app.fact_removal')::uuid,current_setting('app.fact_removal_hash'))->>'issue_count')::integer,
+ 0,'The scoped removal passes its checks');
+select set_config('app.fact_removal_check',(public.check_common_library_fact_revision(current_setting('app.fact_removal')::uuid,
+ current_setting('app.fact_removal_hash'))->>'check_id'),true);
+reset role;
+create function pg_temp.reject_fact_removal_activation() returns trigger language plpgsql as $$
+begin if new.id=current_setting('app.fact_removal')::uuid and new.status='active' then
+ raise exception using errcode='P0001',message='Synthetic fact removal failure'; end if; return new; end $$;
+create trigger synthetic_fact_removal_failure after update on public.drinking_window_reference_versions
+ for each row execute function pg_temp.reject_fact_removal_activation();
+set local role authenticated;
+select throws_ok($test$select public.publish_common_library_fact_revision(current_setting('app.fact_removal')::uuid,
+ current_setting('app.fact_removal_hash'),current_setting('app.fact_removal_check')::uuid)$test$,
+ 'P0001','Synthetic fact removal failure','An activation failure rolls back the complete removal');
+reset role;
+select is((select status from public.drinking_window_reference_versions where id=current_setting('app.appellation_version')::uuid),
+ 'active','A failed removal leaves the previous reference active');
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.fact_removal')::uuid),
+ 0::bigint,'A failed removal leaves no partial manifest');
+drop trigger synthetic_fact_removal_failure on public.drinking_window_reference_versions;
+set local role authenticated;
+select public.publish_common_library_fact_revision(current_setting('app.fact_removal')::uuid,current_setting('app.fact_removal_hash'),
+ current_setting('app.fact_removal_check')::uuid);
+reset role;
+select ok(not exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.fact_removal')::uuid
+ and revision_id=current_setting('app.region_fact')::uuid) and exists(select 1 from public.common_library_fact_revisions
+ where id=current_setting('app.region_fact')::uuid),'The fact is excluded from the new reference but preserved in history');
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.fact_removal')::uuid),3::bigint,
+ 'The three unrelated facts remain published');
+set local role authenticated;
+select set_config('app.fact_undo',(public.prepare_common_library_restore('fa750000-0000-4000-8000-000000000041',
+ current_setting('app.appellation_version')::uuid,'Restore synthetic information before removal.')->>'version_id'),true);
+select is((public.preview_common_library_restore(current_setting('app.fact_undo')::uuid)->'fact_summary'->>'additions')::integer,
+ 1,'The restoration comparison identifies the returning fact');
+select set_config('app.fact_undo_hash',public.preview_common_library_restore(current_setting('app.fact_undo')::uuid)->>'content_sha256',true);
+select set_config('app.fact_undo_check',(public.check_common_library_restore(current_setting('app.fact_undo')::uuid,
+ current_setting('app.fact_undo_hash'))->>'check_id'),true);
+select public.publish_common_library_restore(current_setting('app.fact_undo')::uuid,current_setting('app.fact_undo_hash'),current_setting('app.fact_undo_check')::uuid);
+reset role;
+select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.fact_undo')::uuid
+ and revision_id=current_setting('app.region_fact')::uuid),'Restoration reinstates the historical fact by reference');
+-- Emptying the published fact manifest must also remain a controlled release,
+-- not a legacy-publisher bypass or an invalid NULL member.
+select set_config('app.all_fact_ids',(select jsonb_agg(revision_id)::text from private.common_library_fact_version_members
+ where version_id=current_setting('app.fact_undo')::uuid),true);
+set local role authenticated;
+do $$
+declare v_id uuid; v_candidate jsonb; v_version uuid; v_hash text; v_check uuid;
+begin
+ for v_id in select value::uuid from jsonb_array_elements_text(current_setting('app.all_fact_ids')::jsonb) loop
+  v_candidate:=public.get_common_library_fact_removal(v_id);
+  v_version:=(public.prepare_common_library_fact_removal(gen_random_uuid(),v_id,v_candidate->>'content_sha256',
+   'Remove one synthetic fact in a controlled empty-manifest test.')->>'version_id')::uuid;
+  v_hash:=public.preview_common_library_fact_revision(v_version)->>'content_sha256';
+  v_check:=(public.check_common_library_fact_revision(v_version,v_hash)->>'check_id')::uuid;
+  perform public.publish_common_library_fact_revision(v_version,v_hash,v_check);
+ end loop;
+end;
+$$;
+reset role;
+select is((select count(*) from private.common_library_fact_version_members m join public.drinking_window_reference_versions v
+ on v.id=m.version_id and v.status='active'),0::bigint,'The last fact can be removed without creating a null manifest member');
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.fact_undo')::uuid),4::bigint,
+ 'Emptying the current manifest does not erase the earlier four-fact history');
 select * from finish();
 rollback;

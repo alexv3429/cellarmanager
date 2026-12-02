@@ -20,6 +20,18 @@ async function call(name: string, args: Record<string, unknown>, options: Option
   if (result.error) throw new Error(result.error.message)
   return object(result.data)
 }
+export async function getFactRemoval(id: string, options: Options = {}): Promise<{ id: string; fingerprint: string }> {
+  const result = await call("get_common_library_fact_removal", { p_revision_id: id }, options)
+  const fingerprint = text(result.content_sha256)
+  if (result.published !== true || !/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error("Invalid common fact comparison")
+  return { id: text(result.revision_id), fingerprint }
+}
+export async function prepareFactRemoval(candidate: { id: string; fingerprint: string }, reason: string, requestId: string,
+  options: Options = {}): Promise<string> {
+  const result = await call("prepare_common_library_fact_removal", { p_request_id: requestId, p_revision_id: candidate.id,
+    p_expected_sha256: candidate.fingerprint, p_reason: reason }, options)
+  return text(result.version_id)
+}
 export interface FactComparisonDetail {
   id: string; subjectName: string; origin: string; firstVintage: number | null; lastVintage: number | null; color: string | null
   values: { label: string; value: string }[]
