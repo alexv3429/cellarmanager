@@ -29,6 +29,7 @@ import { ProfileLwinSearch } from "./ProfileLwinSearch"
 import { ImportedProducerStyle } from "./ImportedProducerStyle"
 import { ImportedPlaceFacts } from "./ImportedPlaceFacts"
 import { ImportedCuveeFacts } from "./ImportedCuveeFacts"
+import { ImportedCuveeStructure } from "./ImportedCuveeStructure"
 import { ConfirmProfileIdentities } from "./ConfirmProfileIdentities"
 
 interface Props {
@@ -603,6 +604,8 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
       {selectedDocument?.kind === "producer" && selectedProfileId ? <ImportedProducerStyle
         key={selectedProfileId} profileId={selectedProfileId} document={selectedDocument.document} isOnline={isOnline} /> : null}
       {selectedDocument?.kind === "producer" && selectedProfileId ? <ImportedCuveeFacts
+        key={selectedProfileId} profileId={selectedProfileId} document={selectedDocument.document} isOnline={isOnline} /> : null}
+      {selectedDocument?.kind === "producer" && selectedProfileId ? <ImportedCuveeStructure
         key={selectedProfileId} profileId={selectedProfileId} document={selectedDocument.document} isOnline={isOnline} /> : null}
       {selectedDocument && selectedDocument.kind !== "producer" && selectedProfileId ? <ImportedPlaceFacts
         key={selectedProfileId} profileId={selectedProfileId} document={selectedDocument.document} isOnline={isOnline} /> : null}

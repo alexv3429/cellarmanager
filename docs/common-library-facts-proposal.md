@@ -98,3 +98,17 @@ A local curator-only reader and library panel now distinguish facts belonging
 to the active reference from drafts, without relying on household data. They
 are read-only: their synthetic published example is not a real publication,
 and the user-facing reader remains intentionally unimplemented.
+
+## Sensory model extensions
+
+Local migrations `20261202050000`–`20261202070000` extend the typed structure
+relation with a one-to-one concentration/confidence/scope record and ordered,
+individually queryable aroma rows. They preserve the source's wording and mark
+the values as modelled hypotheses rather than measured facts. Revisions and
+selective publications refer to the same canonical subjects and existing
+sources; no duplicate catalogue or JSON-based operational store is created.
+The fingerprint adds the extension only when present, preserving previously
+stored hashes. Reviewed details are immutable and a complete correction keeps
+the model's original scope and confidence. Imported source pointers require
+separate review. Other types of structure input remain in the contribution
+until explicitly supported; importing does not publish.

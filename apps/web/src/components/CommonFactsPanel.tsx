@@ -57,7 +57,7 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
           {item.firstVintage ? <span>{item.lastVintage === null ? `${t("From this vintage onwards")} ${item.firstVintage}`
             : `${t("Vintage")}: ${item.firstVintage}${item.lastVintage === item.firstVintage ? "" : `–${item.lastVintage}`}`}</span> : null}
           {item.color ? <span>{t(item.color)}</span> : null}
-          {item.values.map((value) => <span key={value.label}>{t(value.label)}: {value.value}</span>)}
+          {item.values.map((value) => <span key={value.label}>{t(value.label)}: {value.label === "Nature" || value.label === "Confidence" ? t(value.value) : value.value}</span>)}
           {item.sources.length ? <details><summary>{t("Sources and rights")}</summary><ul>{item.sources.map((source, index) => <li key={`${source.name}:${source.role}:${index}`}>
             {source.url?.startsWith("https://") ? <a href={source.url}>{source.name}</a> : source.name}
             {` · ${t(source.role)} · ${t(source.status)} · ${t(source.rights)}`}

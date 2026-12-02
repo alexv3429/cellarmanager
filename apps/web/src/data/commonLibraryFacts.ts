@@ -4,6 +4,7 @@ export interface CommonFact {
   id: string; family: "narrative" | "grape" | "structure"; origin: string; status: string; published: boolean
   predecessorId: string | null; firstVintage: number | null; lastVintage: number | null; color: string | null
   language?: string | null; confidence?: number | null
+  modelledStructure?: { concentration: number | null; aromas: string[]; confidence: string | null } | null
   reviewFingerprint?: string | null
   values: { label: string; value: string }[]
   sources: { name: string; url: string | null; role: string; status: string; rights: string }[]
@@ -26,13 +27,14 @@ function nullableYear(value: unknown): number | null {
 const narrativeFields: Record<string, string> = { history: "History", terroir: "Terroir", vinification: "Winemaking",
   ageing: "Ageing", service: "Serving", pairing: "Pairing advice", style: "Wine style" }
 const structureFields: Record<string, string> = { body: "Body", acidity: "Acidity", tannin: "Tannin",
-  sweetness: "Sweetness", alcohol: "Alcohol", freshness: "Freshness", savory: "Savory" }
+  sweetness: "Sweetness", alcohol: "Alcohol", freshness: "Freshness", savory: "Savory", concentration: "Concentration" }
 function fact(value: unknown): CommonFact {
   const row = object(value)
   if (row.family !== "narrative" && row.family !== "grape" && row.family !== "structure") throw new Error("Invalid common fact response")
   if (typeof row.published !== "boolean" || !Array.isArray(row.sources)) throw new Error("Invalid common fact response")
   const values: CommonFact["values"] = []
   let language: string | null = null
+  let modelledStructure: CommonFact["modelledStructure"] = null
   if (row.family === "narrative") {
     const narrative = object(row.narrative)
     language = text(narrative.language)
@@ -47,15 +49,24 @@ function fact(value: unknown): CommonFact {
     }
   } else {
     const structure = object(row.structure)
-    for (const [key, label] of Object.entries(structureFields)) if (structure[key] !== null) {
+    for (const [key, label] of Object.entries(structureFields)) if (structure[key] !== null && structure[key] !== undefined) {
       if (typeof structure[key] !== "number" || !Number.isFinite(structure[key])) throw new Error("Invalid common fact response")
       values.push({ label, value: `${structure[key]} / 5` })
+    }
+    if (structure.interpretation === "modelled_hypothesis") {
+      if (!Array.isArray(structure.aromas) || !structure.aromas.every((item) => typeof item === "string")) throw new Error("Invalid common fact response")
+      const aromas = structure.aromas as string[]
+      if (aromas.length) values.push({ label: "Aromas", value: aromas.join(", ") })
+      if (typeof structure.model_confidence === "string") values.push({ label: "Confidence", value: structure.model_confidence })
+      values.push({ label: "Nature", value: "Modelled hypothesis, not a measurement" })
+      modelledStructure = { concentration: typeof structure.concentration === "number" ? structure.concentration : null,
+        aromas, confidence: typeof structure.model_confidence === "string" ? structure.model_confidence : null }
     }
     if (!values.length) throw new Error("Invalid common fact response")
   }
   return { id: text(row.id), family: row.family, origin: text(row.origin), status: text(row.status), published: row.published,
     predecessorId: nullableText(row.predecessor_id), firstVintage: nullableYear(row.first_vintage_year),
-    lastVintage: nullableYear(row.last_vintage_year), color: nullableText(row.wine_color), language,
+    lastVintage: nullableYear(row.last_vintage_year), color: nullableText(row.wine_color), language, modelledStructure,
     confidence: row.confidence === null ? null : typeof row.confidence === "number" ? row.confidence : null,
     reviewFingerprint: typeof row.review_sha256 === "string" && /^[0-9a-f]{64}$/.test(row.review_sha256) ? row.review_sha256 : null, values,
     sources: row.sources.map((value) => { const source = object(value); return { name: text(source.name), url: nullableText(source.url),
@@ -118,6 +129,15 @@ export async function createStructureDraft(draft: StructuredDraft & { dimensions
     p_tannin: draft.dimensions.tannin ?? null, p_sweetness: draft.dimensions.sweetness ?? null,
     p_alcohol: draft.dimensions.alcohol ?? null, p_freshness: draft.dimensions.freshness ?? null,
     p_savory: draft.dimensions.savory ?? null }, options)
+  return text(result.revision_id)
+}
+export async function correctModelledStructure(draft: { requestId: string; predecessorId: string;
+  dimensions: Partial<Record<StructureDimension, number>>; concentration: number | null; aromas: string[] }, options: Options = {}): Promise<string> {
+  const result = await callFact("correct_common_library_modelled_structure", { p_request_id: draft.requestId,
+    p_predecessor_id: draft.predecessorId, p_body: draft.dimensions.body ?? null, p_acidity: draft.dimensions.acidity ?? null,
+    p_tannin: draft.dimensions.tannin ?? null, p_sweetness: draft.dimensions.sweetness ?? null,
+    p_alcohol: draft.dimensions.alcohol ?? null, p_freshness: draft.dimensions.freshness ?? null,
+    p_savory: draft.dimensions.savory ?? null, p_concentration: draft.concentration, p_aromas: draft.aromas }, options)
   return text(result.revision_id)
 }
 export interface FactSource { id: string; name: string; url: string | null }

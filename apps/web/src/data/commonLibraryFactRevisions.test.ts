@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { checkFactRevision, getFactRevisionPreview, prepareFactRevision, publishFactRevision } from "./commonLibraryFactRevisions"
+import { checkFactRevision, getFactRevisionPreview, parseFactComparisonDetail, prepareFactRevision, publishFactRevision } from "./commonLibraryFactRevisions"
 import { getRestorePreview } from "./selectiveReference"
 
 const fact = { id: "f", subject_name: "Synthetic domain · Cuvée", subject_kind: "product", origin: "editorial_estimate",
@@ -24,6 +24,13 @@ describe("common fact release client", () => {
     await checkFactRevision("v", "sha", { rpc }); await publishFactRevision("v", "sha", "check", { rpc })
     expect(rpc).toHaveBeenNthCalledWith(1, "prepare_common_library_fact_revision", expect.objectContaining({ p_candidate_sha256: "hash" }))
     expect(rpc).toHaveBeenNthCalledWith(3, "publish_common_library_fact_revision", { p_version_id: "v", p_expected_sha256: "sha", p_check_id: "check" })
+  })
+  it("includes concentration, aromas and model status in the exact comparison", () => {
+    const detail = parseFactComparisonDetail({ ...fact, family: "structure", structure: { body: 3, concentration: 4,
+      aromas: ["fruit", "épices"], model_confidence: "low", interpretation: "modelled_hypothesis" } })
+    expect(detail?.values).toContainEqual({ label: "Concentration", value: "4 / 5" })
+    expect(detail?.values).toContainEqual({ label: "Aromas", value: "fruit, épices" })
+    expect(detail?.values).toContainEqual({ label: "Nature", value: "Modelled hypothesis, not a measurement" })
   })
   it("requires fact differences whenever a restore is fact-aware", async () => {
     const response = { version_id: "r", content_sha256: "b".repeat(64), issues: [], changes: [],

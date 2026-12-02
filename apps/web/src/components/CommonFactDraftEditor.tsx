@@ -1,7 +1,7 @@
 import { useState } from "react"
 import type { FormEvent } from "react"
 import type { CommonSubject } from "../data/commonLibrary"
-import { createGrapeDraft, createNarrativeDraft, createStructureDraft, type CommonFact, type FactOrigin,
+import { correctModelledStructure, createGrapeDraft, createNarrativeDraft, createStructureDraft, type CommonFact, type FactOrigin,
   type NarrativeCategory, type StructureDimension } from "../data/commonLibraryFacts"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
@@ -27,6 +27,8 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
   const [percentage, setPercentage] = useState(predecessor?.family === "grape" ? predecessor.values.find((value) => value.label === "Proportion")?.value.replace(/\s*%$/, "") ?? "" : "")
   const [ratings, setRatings] = useState<Partial<Record<StructureDimension, string>>>(() => Object.fromEntries(
     dimensions.map(([key, label]) => [key, predecessor?.family === "structure" ? predecessor.values.find((value) => value.label === label)?.value.replace(/\s*\/\s*5$/, "") ?? "" : ""])))
+  const [concentration, setConcentration] = useState(predecessor?.modelledStructure?.concentration?.toString() ?? "")
+  const [aromas, setAromas] = useState(predecessor?.modelledStructure?.aromas.join("\n") ?? "")
   const [language, setLanguage] = useState(predecessor?.language ?? "fr")
   const [firstVintage, setFirstVintage] = useState(predecessor?.firstVintage?.toString() ?? "")
   const [lastVintage, setLastVintage] = useState(predecessor?.lastVintage?.toString() ?? "")
@@ -42,8 +44,12 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
         firstVintage: firstVintage ? Number(firstVintage) : null, lastVintage: lastVintage ? Number(lastVintage) : null,
         color: color || null, confidence: predecessor?.confidence }
       if (category === "grape") await createGrapeDraft({ ...base, grape: content, percentage: percentage ? Number(percentage) : null })
-      else if (category === "structure") await createStructureDraft({ ...base,
-        dimensions: Object.fromEntries(Object.entries(ratings).filter(([, value]) => value !== "").map(([key, value]) => [key, Number(value)])) })
+      else if (category === "structure") {
+        const dimensions = Object.fromEntries(Object.entries(ratings).filter(([, value]) => value !== "").map(([key, value]) => [key, Number(value)]))
+        if (predecessor?.modelledStructure) await correctModelledStructure({ requestId, predecessorId: predecessor.id, dimensions,
+          concentration: concentration === "" ? null : Number(concentration), aromas: aromas.split("\n").map((value) => value.trim()).filter(Boolean) })
+        else await createStructureDraft({ ...base, dimensions })
+      }
       else await createNarrativeDraft({ ...base, category, content, language })
       onSaved()
     } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to save this draft") }
@@ -58,7 +64,7 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
       </select>
     </label>
     <label>{t("Nature of the information")}
-      <select value={origin} disabled={busy} onChange={(event) => { setOrigin(event.target.value as FactOrigin); changed() }}>
+      <select value={origin} disabled={busy || !!predecessor?.modelledStructure} onChange={(event) => { setOrigin(event.target.value as FactOrigin); changed() }}>
         {origins.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
       </select>
     </label>
@@ -80,6 +86,13 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
         {dimensions.map(([key, label]) => <label key={key}>{t(label)}<input type="number" min="0" max="5" step="0.01"
           value={ratings[key] ?? ""} disabled={busy} onChange={(event) => { setRatings({ ...ratings, [key]: event.target.value }); changed() }} /></label>)}
       </div>
+      {predecessor?.modelledStructure ? <>
+        <p>{t("This is a modelled hypothesis, not a measured tasting. Its original scope and confidence are retained.")}</p>
+        <label>{t("Concentration")}<input type="number" min="0" max="5" step="0.01" value={concentration} disabled={busy}
+          onChange={(event) => { setConcentration(event.target.value); changed() }} /></label>
+        <label>{t("Aromas, one per line")}<textarea value={aromas} disabled={busy}
+          onChange={(event) => { setAromas(event.target.value); changed() }} /></label>
+      </> : null}
     </> : <label>{t("Information")}
       <textarea required minLength={2} maxLength={2000} value={content} disabled={busy}
         onChange={(event) => { setContent(event.target.value); changed() }} />
@@ -87,11 +100,11 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
     <details open={Boolean(predecessor?.firstVintage || predecessor?.color)}>
       <summary>{t("Limit to vintages or a color (optional)")}</summary>
       <div className="common-fact-editor__scope">
-        <label>{t("First vintage")}<input type="number" min="1800" max="2200" step="1" value={firstVintage} disabled={busy}
+        <label>{t("First vintage")}<input type="number" min="1800" max="2200" step="1" value={firstVintage} disabled={busy || !!predecessor?.modelledStructure}
           onChange={(event) => { setFirstVintage(event.target.value); changed() }} /></label>
-        <label>{t("Last vintage")}<input type="number" min="1800" max="2200" step="1" value={lastVintage} disabled={busy}
+        <label>{t("Last vintage")}<input type="number" min="1800" max="2200" step="1" value={lastVintage} disabled={busy || !!predecessor?.modelledStructure}
           onChange={(event) => { setLastVintage(event.target.value); changed() }} /></label>
-        <label>{t("Color")}<select value={color} disabled={busy} onChange={(event) => { setColor(event.target.value); changed() }}>
+        <label>{t("Color")}<select value={color} disabled={busy || !!predecessor?.modelledStructure} onChange={(event) => { setColor(event.target.value); changed() }}>
           <option value="">{t("All colors")}</option>
           {(["red", "white", "rose", "sparkling", "sweet", "fortified", "other"] as const).map((value) => <option key={value} value={value}>{t(value)}</option>)}
         </select></label>

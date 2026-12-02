@@ -11,6 +11,11 @@ producer.cuvees[0].name = "Cuvée Exemple (fictive)"
 producer.cuvees[0].appellation = "Appellation Exemple"
 producer.cuvees[0].region = "Région Exemple"
 ;(producer.cuvees[0] as unknown as Record<string, unknown>).grape = "Cépage fictif"
+;(producer.structure_profiles as unknown[]).push({ cuvee_id: producer.cuvees[0].id,
+  scope: "grape_and_appellation_based_editorial_template_not_vintage_tasting", color: "red",
+  traits_0_to_5: { body: 3, acidity: 4, tannin: 2, sweetness: 0, alcohol: 3, freshness: 4, savoury: 2, concentration: 3 },
+  aroma_families: ["Fruits fictifs"], source_ids: ["replace_source_id"],
+  values_are: "editorial_hypotheses_not_observed_measurements", confidence: "low" })
 ;(producer.exact_release_calibrations as unknown[]).push({
   cuvee_id: "replace_cuvee_id", vintage: 2022, format_ml: 750,
   release_existence: { status: "confirmed_by_named_vintage_source", source_ids: ["replace_source_id"],
@@ -88,6 +93,9 @@ export const supabase = {
         source_ids: ["replace_source_id"], status: "ready", preview_sha256: "f".repeat(64) },
       preview_common_library_cuvee_fact: { text: "Cépage fictif", source_ids: ["replace_source_id"],
         status: "ready", preview_sha256: "d".repeat(64) },
+      preview_common_library_cuvee_structure: { status: "ready", preview_sha256: "a".repeat(64), confidence: "low",
+        traits: { body: 3, acidity: 4, tannin: 2, sweetness: 0, alcohol: 3, freshness: 4, savoury: 2, concentration: 3 },
+        aromas: ["Fruits fictifs"], source_ids: ["replace_source_id"] },
       preview_common_library_profile_identities: { status: "ready", producer_name: "Domaine Exemple (fictif)",
         cuvee_items: Object.keys((args.p_cuvees || {}) as Record<string, unknown>).map(() =>
           ({ profile_name: "Cuvée Exemple (fictive)", shared_name: "Cuvée Exemple (fictive)" })),

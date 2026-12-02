@@ -28,7 +28,7 @@ export interface FactComparisonDetail {
 const narrativeLabels: Record<string, string> = { history_text: "History", terroir_text: "Terroir", vinification_text: "Winemaking",
   ageing_text: "Ageing", service_text: "Serving", pairing_text: "Pairing advice", style_text: "Wine style" }
 const structureLabels: Record<string, string> = { body: "Body", acidity: "Acidity", tannin: "Tannin", sweetness: "Sweetness",
-  alcohol: "Alcohol", freshness: "Freshness", savory: "Savory" }
+  alcohol: "Alcohol", freshness: "Freshness", savory: "Savory", concentration: "Concentration" }
 export function parseFactComparisonDetail(value: unknown): FactComparisonDetail | null {
   if (value === null) return null
   const row = object(value), values: FactComparisonDetail["values"] = []
@@ -47,6 +47,12 @@ export function parseFactComparisonDetail(value: unknown): FactComparisonDetail 
     for (const [key, label] of Object.entries(structureLabels)) if (data[key] !== null && data[key] !== undefined) {
       if (typeof data[key] !== "number" || !Number.isFinite(data[key])) throw new Error("Invalid common fact comparison")
       values.push({ label, value: `${data[key]} / 5` })
+    }
+    if (data.interpretation === "modelled_hypothesis") {
+      if (!Array.isArray(data.aromas) || !data.aromas.every((item) => typeof item === "string")) throw new Error("Invalid common fact comparison")
+      if (data.aromas.length) values.push({ label: "Aromas", value: data.aromas.join(", ") })
+      if (typeof data.model_confidence === "string") values.push({ label: "Confidence", value: data.model_confidence })
+      values.push({ label: "Nature", value: "Modelled hypothesis, not a measurement" })
     }
     if (!values.length) throw new Error("Invalid common fact comparison")
   } else throw new Error("Invalid common fact comparison")

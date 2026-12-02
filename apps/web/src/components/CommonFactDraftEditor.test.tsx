@@ -2,10 +2,10 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createGrapeDraft, createNarrativeDraft, createStructureDraft } from "../data/commonLibraryFacts"
+import { correctModelledStructure, createGrapeDraft, createNarrativeDraft, createStructureDraft } from "../data/commonLibraryFacts"
 import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
 
-vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn(), createGrapeDraft: vi.fn(), createStructureDraft: vi.fn() }))
+vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn(), createGrapeDraft: vi.fn(), createStructureDraft: vi.fn(), correctModelledStructure: vi.fn() }))
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })
 
@@ -45,6 +45,23 @@ describe("common fact editor", () => {
     expect(container.querySelector<HTMLInputElement>('input:not([type="number"])')!.disabled).toBe(true)
     await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
     expect(createGrapeDraft).toHaveBeenCalledWith(expect.objectContaining({ grape: "Synthetic grape", percentage: 40, predecessorId: "old" }))
+    expect(createStructureDraft).not.toHaveBeenCalled()
+    await act(async () => root.unmount()); container.remove()
+  })
+  it("preserves modelled structure details in a correction", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+    vi.mocked(correctModelledStructure).mockResolvedValue("new")
+    const container = document.createElement("div"), root = createRoot(container)
+    document.body.append(container)
+    await act(async () => root.render(<CommonFactDraftEditor
+      subject={{ id: "p", kind: "product", name: "Product", detail: null, parentId: null }}
+      predecessor={{ id: "old", family: "structure", origin: "editorial_estimate", status: "reviewed", published: true,
+        predecessorId: null, firstVintage: null, lastVintage: null, color: "red",
+        values: [{ label: "Body", value: "3 / 5" }], modelledStructure: { concentration: 4, aromas: ["fruits", "épices"], confidence: "low" }, sources: [] }}
+      onSaved={() => {}} onCancel={() => {}} />))
+    expect(container.textContent).toContain("modelled hypothesis")
+    await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
+    expect(correctModelledStructure).toHaveBeenCalledWith(expect.objectContaining({ predecessorId: "old", concentration: 4, aromas: ["fruits", "épices"], dimensions: { body: 3 } }))
     expect(createStructureDraft).not.toHaveBeenCalled()
     await act(async () => root.unmount()); container.remove()
   })

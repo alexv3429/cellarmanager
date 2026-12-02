@@ -17,6 +17,14 @@ describe("common typed facts reader", () => {
     const rpc = vi.fn().mockResolvedValue({ data: { items: [{ ...narrative, narrative: { ...narrative.narrative, pairing: "Other" } }], has_more: false }, error: null })
     await expect(getCommonSubjectFacts("producer", "p", 0, { rpc })).rejects.toThrow("Invalid common fact response")
   })
+  it("retains the sensory dimensions and marks a model as a hypothesis", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { items: [{ ...narrative, family: "structure", origin: "editorial_estimate",
+      structure: { body: 3, acidity: 4, tannin: null, sweetness: null, alcohol: null, freshness: null, savory: null,
+        concentration: 4.5, aromas: ["fruit", "épices"], model_confidence: "low", interpretation: "modelled_hypothesis" } }], has_more: false }, error: null })
+    const fact = (await getCommonSubjectFacts("product", "p", 0, { rpc })).items[0]
+    expect(fact.modelledStructure).toEqual({ concentration: 4.5, aromas: ["fruit", "épices"], confidence: "low" })
+    expect(fact.values).toContainEqual({ label: "Nature", value: "Modelled hypothesis, not a measurement" })
+  })
 })
 
 describe("common fact curation client", () => {

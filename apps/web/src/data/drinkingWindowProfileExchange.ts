@@ -420,6 +420,27 @@ export async function stageImportedCuveeFact(id: string, cuveeId: string, field:
   await call("stage_common_library_cuvee_fact", { p_exchange: id, p_cuvee: cuveeId, p_field: field, p_preview_sha256: previewSha256 }, options)
 }
 
+export interface ImportedCuveeStructure {
+  status: string; previewSha256: string; confidence: string | null; sourceIds: string[]
+  traits: Record<string, number>; aromas: string[]
+}
+export async function previewImportedCuveeStructure(id: string, index: number, options: RpcOptions = {}): Promise<ImportedCuveeStructure> {
+  const result = object(await call("preview_common_library_cuvee_structure", { p_exchange: id, p_index: index }, options), "Imported structure")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  const traits: Record<string, number> = {}
+  if (result.traits && typeof result.traits === "object" && !Array.isArray(result.traits)) {
+    for (const [key, value] of Object.entries(result.traits)) if (typeof value === "number" && Number.isFinite(value)) traits[key] = value
+  }
+  return { status: string(result.status, "Status"), previewSha256: hash,
+    confidence: typeof result.confidence === "string" ? result.confidence : null, traits,
+    sourceIds: Array.isArray(result.source_ids) ? result.source_ids.filter((item): item is string => typeof item === "string") : [],
+    aromas: Array.isArray(result.aromas) ? result.aromas.filter((item): item is string => typeof item === "string") : [] }
+}
+export async function stageImportedCuveeStructure(id: string, index: number, previewSha256: string, options: RpcOptions = {}): Promise<void> {
+  await call("stage_common_library_cuvee_structure", { p_exchange: id, p_index: index, p_preview_sha256: previewSha256 }, options)
+}
+
 export async function importFullProfileExchange(input: unknown, options: RpcOptions = {}): Promise<FullProfileImport> {
   const preview = previewFullProfileExchange(input)
   const response = object(await call("import_drinking_window_profile_exchange", {
