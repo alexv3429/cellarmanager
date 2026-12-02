@@ -2715,7 +2715,8 @@
   gap: 8px;
 }
 
-.common-fact-source-picker .common-fact-source-assessment__confirmation input[type="checkbox"] {
+.common-fact-source-picker .common-fact-source-assessment__confirmation input[type="checkbox"],
+.common-fact-editor .common-fact-editor__confirmation input[type="checkbox"] {
   flex: 0 0 auto;
   width: 18px;
   height: 18px;

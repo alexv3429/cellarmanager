@@ -2,10 +2,10 @@
 import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { correctModelledStructure, createGrapeDraft, createNarrativeDraft, createStructureDraft } from "../data/commonLibraryFacts"
+import { correctModelledStructure, createGrapeDraft, createModelledStructure, createNarrativeDraft, createStructureDraft } from "../data/commonLibraryFacts"
 import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
 
-vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn(), createGrapeDraft: vi.fn(), createStructureDraft: vi.fn(), correctModelledStructure: vi.fn() }))
+vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn(), createGrapeDraft: vi.fn(), createStructureDraft: vi.fn(), correctModelledStructure: vi.fn(), createModelledStructure: vi.fn() }))
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })
 
@@ -62,6 +62,23 @@ describe("common fact editor", () => {
     expect(container.textContent).toContain("modelled hypothesis")
     await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
     expect(correctModelledStructure).toHaveBeenCalledWith(expect.objectContaining({ predecessorId: "old", concentration: 4, aromas: ["fruits", "épices"], dimensions: { body: 3 } }))
+    expect(createStructureDraft).not.toHaveBeenCalled()
+    await act(async () => root.unmount()); container.remove()
+  })
+  it("creates a modelled structure as an unpublished editorial estimate", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+    vi.mocked(createModelledStructure).mockResolvedValue("new")
+    const container = document.createElement("div"), root = createRoot(container)
+    document.body.append(container)
+    await act(async () => root.render(<CommonFactDraftEditor
+      subject={{ id: "p", kind: "product", name: "Product", detail: null, parentId: null }} onSaved={() => {}} onCancel={() => {}} />))
+    const category = container.querySelector("select")!
+    await act(async () => { category.value = "structure"; category.dispatchEvent(new Event("change", { bubbles: true })) })
+    await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click())
+    const body = container.querySelector<HTMLInputElement>('input[type="number"]')!
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(body, "3"); body.dispatchEvent(new Event("input", { bubbles: true })) })
+    await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
+    expect(createModelledStructure).toHaveBeenCalledWith(expect.objectContaining({ origin: "editorial_estimate", dimensions: { body: 3 }, aromas: [] }))
     expect(createStructureDraft).not.toHaveBeenCalled()
     await act(async () => root.unmount()); container.remove()
   })

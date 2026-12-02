@@ -1,7 +1,7 @@
 import { useState } from "react"
 import type { FormEvent } from "react"
 import type { CommonSubject } from "../data/commonLibrary"
-import { correctModelledStructure, createGrapeDraft, createNarrativeDraft, createStructureDraft, type CommonFact, type FactOrigin,
+import { correctModelledStructure, createGrapeDraft, createModelledStructure, createNarrativeDraft, createStructureDraft, type CommonFact, type FactOrigin,
   type NarrativeCategory, type StructureDimension } from "../data/commonLibraryFacts"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
@@ -29,6 +29,8 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
     dimensions.map(([key, label]) => [key, predecessor?.family === "structure" ? predecessor.values.find((value) => value.label === label)?.value.replace(/\s*\/\s*5$/, "") ?? "" : ""])))
   const [concentration, setConcentration] = useState(predecessor?.modelledStructure?.concentration?.toString() ?? "")
   const [aromas, setAromas] = useState(predecessor?.modelledStructure?.aromas.join("\n") ?? "")
+  const [modelled, setModelled] = useState(Boolean(predecessor?.modelledStructure))
+  const [modelConfidence, setModelConfidence] = useState(predecessor?.modelledStructure?.confidence ?? "")
   const [language, setLanguage] = useState(predecessor?.language ?? "fr")
   const [firstVintage, setFirstVintage] = useState(predecessor?.firstVintage?.toString() ?? "")
   const [lastVintage, setLastVintage] = useState(predecessor?.lastVintage?.toString() ?? "")
@@ -48,6 +50,8 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
         const dimensions = Object.fromEntries(Object.entries(ratings).filter(([, value]) => value !== "").map(([key, value]) => [key, Number(value)]))
         if (predecessor?.modelledStructure) await correctModelledStructure({ requestId, predecessorId: predecessor.id, dimensions,
           concentration: concentration === "" ? null : Number(concentration), aromas: aromas.split("\n").map((value) => value.trim()).filter(Boolean) })
+        else if (modelled) await createModelledStructure({ ...base, dimensions, concentration: concentration === "" ? null : Number(concentration),
+          aromas: aromas.split("\n").map((value) => value.trim()).filter(Boolean), modelConfidence: modelConfidence || null, language })
         else await createStructureDraft({ ...base, dimensions })
       }
       else await createNarrativeDraft({ ...base, category, content, language })
@@ -59,12 +63,12 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
     <h6>{t(predecessor ? "Prepare a correction" : "Add an information")}</h6>
     <p>{t("This prepares a change for review; it does not publish it.")}</p>
     <label>{t("Type of information")}
-      <select value={category} disabled={busy || !!predecessor} onChange={(event) => { setCategory(event.target.value as Category); changed() }}>
+      <select value={category} disabled={busy || !!predecessor} onChange={(event) => { setCategory(event.target.value as Category); setModelled(false); changed() }}>
         {categories.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
       </select>
     </label>
     <label>{t("Nature of the information")}
-      <select value={origin} disabled={busy || !!predecessor?.modelledStructure} onChange={(event) => { setOrigin(event.target.value as FactOrigin); changed() }}>
+      <select value={origin} disabled={busy || modelled} onChange={(event) => { setOrigin(event.target.value as FactOrigin); changed() }}>
         {origins.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
       </select>
     </label>
@@ -82,16 +86,28 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
         onChange={(event) => { setPercentage(event.target.value); changed() }} /></label>
     </> : category === "structure" ? <>
       <p>{t("Enter only the characteristics you know, from 0 to 5.")}</p>
+      {!predecessor ? <label className="common-fact-editor__confirmation"><input type="checkbox" checked={modelled} disabled={busy} onChange={(event) => {
+        setModelled(event.target.checked); if (event.target.checked) setOrigin("editorial_estimate"); changed()
+      }} />{t("This profile is a modelled hypothesis")}</label> : null}
       <div className="common-fact-editor__ratings">
         {dimensions.map(([key, label]) => <label key={key}>{t(label)}<input type="number" min="0" max="5" step="0.01"
           value={ratings[key] ?? ""} disabled={busy} onChange={(event) => { setRatings({ ...ratings, [key]: event.target.value }); changed() }} /></label>)}
       </div>
-      {predecessor?.modelledStructure ? <>
-        <p>{t("This is a modelled hypothesis, not a measured tasting. Its original scope and confidence are retained.")}</p>
+      {modelled ? <>
+        <p>{t(predecessor ? "This is a modelled hypothesis, not a measured tasting. Its original scope and confidence are retained."
+          : "This is a modelled hypothesis, not a measured tasting.")}</p>
         <label>{t("Concentration")}<input type="number" min="0" max="5" step="0.01" value={concentration} disabled={busy}
           onChange={(event) => { setConcentration(event.target.value); changed() }} /></label>
         <label>{t("Aromas, one per line")}<textarea value={aromas} disabled={busy}
           onChange={(event) => { setAromas(event.target.value); changed() }} /></label>
+        {!predecessor ? <label>{t("Confidence")}<select value={modelConfidence} disabled={busy} onChange={(event) => { setModelConfidence(event.target.value); changed() }}>
+          <option value="">{t("Not specified")}</option><option value="low">{t("low")}</option>
+          <option value="medium">{t("medium")}</option><option value="high">{t("high")}</option>
+        </select></label> : null}
+        {!predecessor ? <label>{t("Language of the information")}<select value={language} disabled={busy} onChange={(event) => { setLanguage(event.target.value); changed() }}>
+          <option value="fr">{t("French")}</option><option value="en">{t("English")}</option>
+          <option value="it">{t("Italian")}</option><option value="de">{t("German")}</option>
+        </select></label> : null}
       </> : null}
     </> : <label>{t("Information")}
       <textarea required minLength={2} maxLength={2000} value={content} disabled={busy}

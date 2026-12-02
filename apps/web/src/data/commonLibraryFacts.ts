@@ -140,6 +140,16 @@ export async function correctModelledStructure(draft: { requestId: string; prede
     p_savory: draft.dimensions.savory ?? null, p_concentration: draft.concentration, p_aromas: draft.aromas }, options)
   return text(result.revision_id)
 }
+export async function createModelledStructure(draft: StructuredDraft & { dimensions: Partial<Record<StructureDimension, number>>;
+  concentration: number | null; aromas: string[]; modelConfidence: string | null; language: string }, options: Options = {}): Promise<string> {
+  const result = await callFact("create_common_library_modelled_structure", { p_request_id: draft.requestId,
+    p_subject_kind: draft.kind, p_subject_id: draft.subjectId, p_first: draft.firstVintage ?? null, p_last: draft.lastVintage ?? null,
+    p_color: draft.color ?? null, p_body: draft.dimensions.body ?? null, p_acidity: draft.dimensions.acidity ?? null,
+    p_tannin: draft.dimensions.tannin ?? null, p_sweetness: draft.dimensions.sweetness ?? null,
+    p_alcohol: draft.dimensions.alcohol ?? null, p_freshness: draft.dimensions.freshness ?? null, p_savory: draft.dimensions.savory ?? null,
+    p_concentration: draft.concentration, p_aromas: draft.aromas, p_model_confidence: draft.modelConfidence, p_language: draft.language }, options)
+  return text(result.revision_id)
+}
 export interface FactSource { id: string; name: string; url: string | null }
 export async function getFactSources(revisionId: string, options: Options & { query?: string; offset?: number } = {}): Promise<CommonPage<FactSource>> {
   const result = await callFact("list_common_library_fact_sources", { p_revision_id: revisionId,

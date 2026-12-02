@@ -2,7 +2,8 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions,pg_catalog;
 select no_plan();
-insert into auth.users(id,email) values ('fa750000-0000-4000-8000-000000000001','curator@example.test');
+insert into auth.users(id,email) values ('fa750000-0000-4000-8000-000000000001','curator@example.test'),
+ ('fa750000-0000-4000-8000-000000000099','member@example.test');
 insert into public.enrichment_curator_eligibilities(user_id,display_name,profile_scopes,rationale,granted_by)
  values ('fa750000-0000-4000-8000-000000000001','Synthetic curator',array['drinking-window'],'Synthetic test','test');
 insert into public.wine_reference_entities(id,entity_type) values ('fa750000-0000-4000-8000-000000000002','producer');
@@ -19,11 +20,31 @@ insert into public.enrichment_evidence(id,source_id,source_policy_id,source_reco
  'https://example.invalid/producer','pointer-only','producer-style','producer','fa750000-0000-4000-8000-000000000002',
  'reviewed','fa750000-0000-4000-8000-000000000001',now());
 set local role authenticated;
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000099';
+select throws_ok($test$select public.create_common_library_modelled_structure(
+ 'fa750000-0000-4000-8000-000000000008','producer','fa750000-0000-4000-8000-000000000002',
+ 2,3,null,null,null,null,null,4,array['fleur'], 'medium','fr',null,null,'red')$test$,
+ '42501','An active curator grant for this profile type is required','An ordinary member cannot create a common model');
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
+select set_config('app.manual',(public.create_common_library_modelled_structure(
+ 'fa750000-0000-4000-8000-000000000007','producer','fa750000-0000-4000-8000-000000000002',
+ 2,3,null,null,null,null,null,4,array['fleur'], 'medium','fr',null,null,'red')->>'revision_id'),true);
+select is((public.create_common_library_modelled_structure(
+ 'fa750000-0000-4000-8000-000000000007','producer','fa750000-0000-4000-8000-000000000002',
+ 2,3,null,null,null,null,null,4,array['fleur'], 'medium','fr',null,null,'red')->>'reused')::boolean,true,
+ 'Identical manual model creation is idempotent');
+select throws_ok($test$select public.create_common_library_modelled_structure(
+ 'fa750000-0000-4000-8000-000000000007','producer','fa750000-0000-4000-8000-000000000002',
+ 2,3,null,null,null,null,null,5,array['fleur'], 'medium','fr',null,null,'red')$test$,
+ '23514','This request already describes another fact','A reused request cannot overwrite a manual model');
 select set_config('app.structure',(public.create_common_library_structure_draft(
  'fa750000-0000-4000-8000-000000000003','producer','fa750000-0000-4000-8000-000000000002',
  'editorial_estimate',3,4)->>'revision_id'),true);
 reset role;
+select is((select concentration from public.common_library_structure_details where revision_id=current_setting('app.manual')::uuid),
+ 4::numeric,'A manual model is stored in the same typed relation');
+select is((select count(*) from public.common_library_fact_evidence where revision_id=current_setting('app.manual')::uuid),
+ 0::bigint,'A manually created model has no silently approved source');
 select is(private.common_library_fact_review_fingerprint(current_setting('app.structure')::uuid),
  (select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(pg_catalog.jsonb_build_object(
   'fact',pg_catalog.to_jsonb(r)-'review_status'-'reviewed_by'-'reviewed_at'-'review_reason',
@@ -48,6 +69,8 @@ select ok(not has_table_privilege('authenticated','public.common_library_structu
  'Direct structure-detail access is denied');
 select ok(not has_function_privilege('authenticated','private.guard_common_library_structure_extension()','execute'),
  'The internal extension guard is not directly executable');
+select ok(not has_function_privilege('anon','public.create_common_library_modelled_structure(uuid,text,uuid,numeric,numeric,numeric,numeric,numeric,numeric,numeric,numeric,text[],text,text,integer,integer,text)','execute'),
+ 'Anonymous users cannot create a modelled structure');
 set local role authenticated;
 select is((select item->'structure'->>'interpretation' from jsonb_array_elements(
  public.get_common_library_subject_facts('producer','fa750000-0000-4000-8000-000000000002')->'items') item
