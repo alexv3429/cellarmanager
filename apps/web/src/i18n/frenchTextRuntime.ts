@@ -658,6 +658,8 @@ export const frenchTextRuntime: Readonly<Record<string, string>> = {
   "Need a CellarManager account?": "Besoin d’un compte CellarManager ?",
   "New to CellarManager?": "Vous découvrez CellarManager ?",
   "Sign in": "Se connecter",
+  "The authentication service returned an unexpected response. Reload the page and try again.": "La connexion a reçu une réponse inattendue. Rechargez la page, puis réessayez.",
+  "Unable to complete authentication": "Impossible de se connecter.",
   "Sign in instead": "Se connecter à la place",
   "Sign in to continue": "Connectez-vous pour continuer",
   "Loading cellar…": "Chargement de la cave…",
