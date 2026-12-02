@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   createProfileIdentityBatch,
   getReviewedProfileMappings,
+  getReviewedPlaceIdentity,
   exportFullProfileExchange, importFullProfileExchange, listFullProfileExchanges, previewFullProfileExchange,
   previewProfileIdentityBatch, previewProfileStaging, stageProfileExchange, stageSelectedProfileWindows,
   suggestProfileIdentities, suggestProfilePlaces,
@@ -17,6 +18,7 @@ import { FullProfileExchangePanel } from "./FullProfileExchangePanel"
 vi.mock("../data/drinkingWindowProfileExchange", () => ({
   exportFullProfileExchange: vi.fn(), importFullProfileExchange: vi.fn(),
   getReviewedProfileMappings: vi.fn(),
+  getReviewedPlaceIdentity: vi.fn(), previewPlaceIdentity: vi.fn(), confirmPlaceIdentity: vi.fn(),
   listFullProfileExchanges: vi.fn(), previewFullProfileExchange: vi.fn(),
   previewProfileIdentityBatch: vi.fn(), createProfileIdentityBatch: vi.fn(),
   previewProfileStaging: vi.fn(), stageProfileExchange: vi.fn(), stageSelectedProfileWindows: vi.fn(),
@@ -62,6 +64,7 @@ beforeEach(() => {
   vi.mocked(suggestProfileIdentities).mockResolvedValue({ map: {}, producerMatches: 0,
     ambiguousCuvees: [] })
   vi.mocked(getReviewedProfileMappings).mockResolvedValue({})
+  vi.mocked(getReviewedPlaceIdentity).mockResolvedValue({ status: "none", regionName: null, placeName: null })
   container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)

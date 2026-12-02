@@ -4,6 +4,9 @@ import {
   createProfileIdentityBatch,
   exportFullProfileExchange,
   getReviewedProfileMappings,
+  getReviewedPlaceIdentity,
+  previewPlaceIdentity,
+  confirmPlaceIdentity,
   importFullProfileExchange,
   listFullProfileExchanges,
   previewProfileIdentityBatch,
@@ -19,6 +22,7 @@ import {
   type ProfilePlaceSuggestions,
   type ProfileIdentityBatchPreview,
   type ProfileStagePreview,
+  type ReviewedPlaceIdentity,
 } from "../data/drinkingWindowProfileExchange"
 import { searchCurationTargets, type CurationTarget } from "../data/drinkingWindowFallbackAuthoring"
 import { createWorkingDraft, getReleaseWorkspace, type ReferenceVersionSummary } from "../data/drinkingWindowReleaseWorkflow"
@@ -99,6 +103,73 @@ function CanonicalMappingSearch({ kind, suggestedName, selectedId, selectedExter
       }}>{item.label} · {item.detail}</button>
     </li>)}</ul> : null}
   </div>
+}
+
+export function ConfirmPlaceProfileIdentity({ profileId, kind, place, disabled }: {
+  profileId: string; kind: "region" | "appellation"; place: Record<string, unknown>; disabled: boolean
+}) {
+  const { t } = useLanguage()
+  const [existing, setExisting] = useState<ReviewedPlaceIdentity | null>(null)
+  const [regionId, setRegionId] = useState("")
+  const [placeId, setPlaceId] = useState("")
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewPlaceIdentity>> | null>(null)
+  const [reason, setReason] = useState("")
+  const [confirmed, setConfirmed] = useState(false)
+  const [changing, setChanging] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => {
+    let cancelled = false
+    void getReviewedPlaceIdentity(profileId).then((value) => { if (!cancelled) setExisting(value) })
+      .catch((caught: unknown) => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to read this identity") })
+    return () => { cancelled = true }
+  }, [profileId])
+  async function inspect() {
+    setBusy(true); setError(""); setPreview(null); setConfirmed(false)
+    try { setPreview(await previewPlaceIdentity(profileId, regionId, kind === "region" ? regionId : placeId)) }
+    catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to preview identities") }
+    finally { setBusy(false) }
+  }
+  async function save() {
+    if (!preview || !confirmed) return
+    setBusy(true); setError("")
+    try {
+      await confirmPlaceIdentity(profileId, regionId, kind === "region" ? regionId : placeId, preview.fingerprint, reason.trim())
+      setExisting(await getReviewedPlaceIdentity(profileId)); setPreview(null); setChanging(false)
+    } catch (caught: unknown) { setPreview(null); setError(caught instanceof Error ? caught.message : "Unable to confirm identities") }
+    finally { setBusy(false) }
+  }
+  const name = typeof place.name === "string" ? place.name : ""
+  const region = kind === "region" ? name : typeof place.region === "string" ? place.region : ""
+  return <section>
+    <h5>{t("Shared place identity")}</h5>
+    <p>{t("A verified correspondence is reused for later versions with the same place and country. It does not change any cellar.")}</p>
+    {error ? <Notice role="alert" tone="warning">{t(error)}</Notice> : null}
+    {(existing?.status === "confirmed" || existing?.status === "inherited") && !changing ? <div><p role="status">
+      {t(existing.status === "inherited" ? "Correspondence reused from an earlier profile" : "Correspondence confirmed")}: {name} → {existing.placeName}
+      {kind === "appellation" && existing.regionName ? ` · ${existing.regionName}` : ""}
+    </p><button type="button" disabled={disabled || busy} onClick={() => setChanging(true)}>{t("Change this correspondence")}</button></div>
+      : existing ? <>
+        {existing.status === "conflict" ? <Notice role="alert" tone="warning">{t("Earlier place correspondences conflict; review the shared identities first.")}</Notice> : null}
+        <p>{t("If the place is not found automatically, choose its existing shared identity here.")}</p>
+        <CanonicalMappingSearch kind="region" suggestedName={region} selectedId={regionId} disabled={disabled || busy}
+          onSelect={(id) => { setRegionId(id); setPlaceId(""); setPreview(null); setConfirmed(false) }} />
+        {kind === "appellation" ? <CanonicalMappingSearch kind="appellation" suggestedName={name} selectedId={placeId} disabled={disabled || busy}
+          onSelect={(id) => { setPlaceId(id); setPreview(null); setConfirmed(false) }} /> : null}
+        <button type="button" disabled={disabled || busy || !regionId || (kind === "appellation" && !placeId)} onClick={() => void inspect()}>{t("Check shared identities")}</button>
+        {preview?.status === "ready" || preview?.status === "replacement" ? <div>
+          {preview.status === "replacement" ? <Notice tone="warning">{t("This replaces an earlier correspondence for this contribution; previous decisions remain in its history.")}
+            {preview.previousPlace ? ` ${t("Previous correspondence")}: ${preview.previousPlace}${preview.previousRegion && kind === "appellation" ? ` · ${preview.previousRegion}` : ""}` : ""}</Notice> : null}
+          <p>{preview.profileName} → {preview.placeName}{kind === "appellation" ? ` · ${preview.regionName}` : ""}</p>
+          <label>{t("Why are these identities the same?")}<textarea value={reason} maxLength={1000} disabled={busy}
+            onChange={(event) => setReason(event.target.value)} /></label>
+          <label className="drinking-window-profile-identity-confirm"><input type="checkbox" checked={confirmed} disabled={busy}
+            onChange={(event) => setConfirmed(event.target.checked)} />{t("I checked these shared identities.")}</label>
+          <button type="button" disabled={disabled || busy || !confirmed || reason.trim().length < 20} onClick={() => void save()}>{t("Confirm these shared identities")}</button>
+        </div> : preview ? <Notice role="alert" tone="warning">{t("These places conflict with an existing identity, country or parent region.")}</Notice> : null}
+        {changing ? <button type="button" disabled={busy} onClick={() => { setChanging(false); setPreview(null) }}>{t("Cancel")}</button> : null}
+      </> : <p role="status">{t("Loading common library…")}</p>}
+  </section>
 }
 
 export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initialProfileId, mode = "both" }: Props) {
@@ -457,6 +528,9 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
       {mode === "review" ? <p role="status">{t(reviewStep === "mapping" ? "Step 2 of 4 · Check identities"
         : reviewStep === "review" ? "Step 3 of 4 · Review proposed changes" : "Step 4 of 4 · Approve preparation")}</p> : null}
       <div hidden={mode === "review" && reviewStep !== "mapping"}>
+      {selectedDocument && selectedDocument.kind !== "producer" && selectedProfileId ? <ConfirmPlaceProfileIdentity
+        key={selectedProfileId} profileId={selectedProfileId} kind={selectedDocument.kind}
+        place={(selectedDocument.document.place ?? {}) as Record<string, unknown>} disabled={!isOnline || busy} /> : null}
       {selectedDocument?.kind === "appellation" ? <CurationClimatCreation isOnline={isOnline} /> : null}
       {selectedDocument?.kind === "producer" ? <details>
         <summary>{t("Map profile names to shared wine identities")}</summary>

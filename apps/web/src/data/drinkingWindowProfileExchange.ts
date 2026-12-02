@@ -424,6 +424,30 @@ export interface ImportedCuveeStructure {
   status: string; previewSha256: string; confidence: string | null; sourceIds: string[]
   traits: Record<string, number>; aromas: string[]
 }
+export interface ReviewedPlaceIdentity { status: "none" | "conflict" | "confirmed" | "inherited"; regionName: string | null; placeName: string | null }
+export async function getReviewedPlaceIdentity(id: string, options: RpcOptions = {}): Promise<ReviewedPlaceIdentity> {
+  const result = object(await call("get_reviewed_common_library_place_mapping", { p_exchange: id }, options), "Place identity")
+  if (result.status !== "none" && result.status !== "conflict" && result.status !== "confirmed" && result.status !== "inherited")
+    throw new Error("Invalid place identity")
+  return { status: result.status, regionName: typeof result.region_name === "string" ? result.region_name : null,
+    placeName: typeof result.place_name === "string" ? result.place_name : null }
+}
+export async function previewPlaceIdentity(id: string, regionId: string, placeId: string, options: RpcOptions = {}): Promise<{
+  status: string; profileName: string; regionName: string; placeName: string; previousRegion: string | null; previousPlace: string | null; fingerprint: string
+}> {
+  const result = object(await call("preview_common_library_place_identity", { p_exchange: id, p_region: regionId, p_place: placeId }, options), "Place identity preview")
+  const fingerprint = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error("Invalid preview hash")
+  return { status: string(result.status, "Status"), profileName: string(result.profile_name, "Profile name"),
+    regionName: typeof result.shared_region === "string" ? result.shared_region : "",
+    placeName: typeof result.shared_place === "string" ? result.shared_place : "",
+    previousRegion: typeof result.previous_region === "string" ? result.previous_region : null,
+    previousPlace: typeof result.previous_place === "string" ? result.previous_place : null, fingerprint }
+}
+export async function confirmPlaceIdentity(id: string, regionId: string, placeId: string, fingerprint: string, reason: string, options: RpcOptions = {}): Promise<void> {
+  await call("confirm_common_library_place_identity", { p_exchange: id, p_region: regionId, p_place: placeId,
+    p_preview_sha256: fingerprint, p_reason: reason, p_confirmed: true }, options)
+}
 export async function previewImportedCuveeStructure(id: string, index: number, options: RpcOptions = {}): Promise<ImportedCuveeStructure> {
   const result = object(await call("preview_common_library_cuvee_structure", { p_exchange: id, p_index: index }, options), "Imported structure")
   const hash = string(result.preview_sha256, "Preview hash")
