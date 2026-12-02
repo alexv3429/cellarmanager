@@ -65,6 +65,28 @@ export interface ProfileIdentityMap {
   release_appellations?: Record<string, string>
 }
 
+export interface ProfileIdentityDecisionPreview {
+  status: "ready" | "conflict"; producerName: string
+  cuvees: { profileName: string; sharedName: string }[]; previewSha256: string
+}
+export async function previewProfileIdentityDecision(profileId: string, mapping: ProfileIdentityMap,
+  options: RpcOptions = {}): Promise<ProfileIdentityDecisionPreview> {
+  const result = object(await call("preview_common_library_profile_identities", {
+    p_exchange: profileId, p_producer: mapping.producer_id ?? null, p_cuvees: mapping.cuvees ?? {},
+  }, options), "Profile identity review")
+  if (result.status !== "ready" && result.status !== "conflict") throw new Error("Invalid identity review")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  return { status: result.status, producerName: string(result.producer_name, "Producer"), previewSha256: hash,
+    cuvees: array(result.cuvee_items, "Cuvées").map((value) => { const item = object(value, "Cuvée")
+      return { profileName: string(item.profile_name, "Profile name"), sharedName: string(item.shared_name, "Shared name") } }) }
+}
+export async function confirmProfileIdentityDecision(profileId: string, mapping: ProfileIdentityMap,
+  previewSha256: string, reason: string, confirmed: boolean, options: RpcOptions = {}): Promise<void> {
+  await call("confirm_common_library_profile_identities", { p_exchange: profileId, p_producer: mapping.producer_id ?? null,
+    p_cuvees: mapping.cuvees ?? {}, p_preview_sha256: previewSha256, p_reason: reason, p_confirmed: confirmed }, options)
+}
+
 export interface ProfileIdentitySuggestions {
   map: ProfileIdentityMap
   producerMatches: number

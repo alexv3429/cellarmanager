@@ -29,6 +29,7 @@ import { ProfileLwinSearch } from "./ProfileLwinSearch"
 import { ImportedProducerStyle } from "./ImportedProducerStyle"
 import { ImportedPlaceFacts } from "./ImportedPlaceFacts"
 import { ImportedCuveeFacts } from "./ImportedCuveeFacts"
+import { ConfirmProfileIdentities } from "./ConfirmProfileIdentities"
 
 interface Props {
   isOnline: boolean
@@ -521,6 +522,9 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
               updateIdentityMap((current) => ({ ...current, cuvees: { ...current.cuvees, [String(cuvee.id)]: id } }))
             }} />
         </div>)}
+        <ConfirmProfileIdentities key={`${selectedProfileId}:${JSON.stringify({ producer: identityMap.producer_id, cuvees: identityMap.cuvees })}`}
+          profileId={selectedProfileId} profileName={String((selectedDocument.document.producer as Record<string, unknown>).name)}
+          mapping={identityMap} disabled={busy || !isOnline} />
       </details> : null}
       {selectedDocument?.kind === "producer" ? <details>
         <summary>{t("Prepare missing shared wine identities")}</summary>
