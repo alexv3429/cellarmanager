@@ -148,10 +148,10 @@ viewport showed no horizontal overflow on the work list. The automated file
 chooser stalled, so an agent-driven upload from the first step remains
 unverified; the owner had previously successfully reimported a test profile.
 An actual iPhone and the owner's ergonomic acceptance remain pending. The
-identity scan reports unconfirmed producer/place identities and detected
-ambiguous cuvées and links to the profile's review. It does not claim to find
-every missing match within a document; those can surface in the full import
-preview. Do not mark Gate 5 complete, publish a real profile or
+identity scan reports unconfirmed producer/place identities and missing or
+ambiguous cuvée/place matches, and links to the profile's review. It does not
+claim to validate vintage-specific exceptions; these still require the full
+import preview. Do not mark Gate 5 complete, publish a real profile or
 merge on the strength of these local results.
 
 - [x] Rehearse the pending migration and guarded function rollback on a separately restored local copy; synthetic publication and emergency-disablement tests pass on that copy.

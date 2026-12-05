@@ -1091,5 +1091,8 @@ export const frenchTextRuntime: Readonly<Record<string, string>> = {
   "{count} ambiguous cuvées": "{count} cuvées ambiguës",
   "No imported identity checks found.": "Aucune correspondance d’importation à vérifier n’a été détectée.",
   "Some imported profiles could not be checked; the list may be incomplete.": "Certains profils importés n’ont pas pu être vérifiés ; la liste peut être incomplète.",
+  "These profiles have unconfirmed identities, missing matches or possible ambiguities. Vintage-specific exceptions still require review in the profile.": "Ces profils présentent des identités non confirmées, des correspondances manquantes ou des ambiguïtés possibles. Les exceptions propres à un millésime restent à vérifier dans le profil.",
+  "{count} cuvées without a match": "{count} cuvées sans correspondance",
+  "{count} places to check": "{count} appellations ou régions à vérifier",
   "The profile remains in imported contributions. Detected pending tasks appear under To review.": "Le profil reste disponible dans les contributions importées. Les tâches détectées apparaissent dans À traiter.",
 }
