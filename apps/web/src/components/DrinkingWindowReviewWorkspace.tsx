@@ -28,7 +28,7 @@ import { CurationPlaceCreation } from "./CurationPlaceCreation"
 import { ProducerProfileImportPanel } from "./ProducerProfileImportPanel"
 import { ReferenceDraftReview } from "./ReferenceDraftReview"
 import { ProfileGovernanceInbox } from "./ProfileGovernanceInbox"
-import { SharedProfileLibrary } from "./SharedProfileLibrary"
+import { ImportedProfileContributions, SharedProfileLibrary } from "./SharedProfileLibrary"
 import { SelectiveRevisionPanel } from "./SelectiveRevisionPanel"
 import { SelectiveRestorePanel } from "./SelectiveRestorePanel"
 
@@ -106,7 +106,7 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
   const [selectiveVersionId, setSelectiveVersionId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<"dashboard" | "profiles" | "import" | "proposals" | "publication" | "history">("dashboard")
+  const [activeTab, setActiveTab] = useState<"dashboard" | "profiles" | "import" | "contributions" | "proposals" | "publication" | "history" | "legacy-publication">("dashboard")
   const [profileToReview, setProfileToReview] = useState<string | null>(null)
   const [candidateQuery, setCandidateQuery] = useState("")
   const [candidateLimit, setCandidateLimit] = useState(10)
@@ -275,10 +275,10 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
     {message ? <Notice role="status" tone="success">{message}</Notice> : null}
 
     <nav aria-label={t("Shared database tasks")} className="shared-reference-admin__tabs">
-      {(["dashboard", "profiles", "import", "proposals", "publication", "history"] as const).map((tab) =>
+      {(["dashboard", "profiles", "import", "contributions", "proposals", "publication", "history"] as const).map((tab) =>
         <button key={tab} type="button" aria-current={activeTab === tab ? "page" : undefined}
           onClick={() => { setProfileToReview(null); setActiveTab(tab) }}>{t({ dashboard: "Dashboard", profiles: "Profile library",
-            import: "Import a profile", proposals: "To review", publication: "Publication", history: "History and restore" }[tab])}</button>
+            import: "Import a profile", contributions: "Imported contributions", proposals: "To review", publication: "Publication", history: "History and restore" }[tab])}</button>
       )}
     </nav>
 
@@ -322,21 +322,34 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
       </details>
     </> : null}
 
+    {activeTab === "contributions" ? <ImportedProfileContributions isOnline={isOnline} onImport={() => setActiveTab("import")}
+      onReview={(id) => { setProfileToReview(id); setActiveTab("profiles") }} /> : null}
+
     {activeTab === "publication" ? <>
       <SelectiveRevisionPanel isOnline={isOnline} preferredVersionId={selectiveVersionId ?? undefined}
         onPublished={async () => { setSelectiveVersionId(null); await refresh(); setDraftRefreshKey((value) => value + 1) }} />
-      <details><summary>{t("Whole-version publication (older workflow)")}</summary>
-        <DrinkingWindowReleasePanel key={`release-${draftRefreshKey}`} householdId={householdId} isOnline={isOnline} view="publication"
-          preferredVersionId={stagedVersionId ?? undefined}
-          onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} />
-      </details>
       <details><summary>{t("Review dates and sources")}</summary>
         <ReferenceDraftReview key={`review-${draftRefreshKey}`} isOnline={isOnline} />
       </details>
     </> : null}
 
-    {activeTab === "history" ? <SelectiveRestorePanel isOnline={isOnline}
-      onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} /> : null}
+    {activeTab === "history" ? <>
+      <SelectiveRestorePanel isOnline={isOnline}
+        onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} />
+      <details><summary>{t("Advanced historical tools")}</summary>
+        <p>{t("The older publication workflow can publish a whole draft. It is separate from selective publication.")}</p>
+        <button type="button" onClick={() => setActiveTab("legacy-publication")}>{t("Open the older whole-version workflow")}</button>
+      </details>
+    </> : null}
+
+    {activeTab === "legacy-publication" ? <section>
+      <button type="button" onClick={() => setActiveTab("history")}>{t("Back to history")}</button>
+      <h3>{t("Whole-version publication (older workflow)")}</h3>
+      <Notice tone="warning">{t("This historical workflow publishes a whole draft, not a selected profile. Use selective publication for ordinary changes.")}</Notice>
+      <DrinkingWindowReleasePanel key={`release-${draftRefreshKey}`} householdId={householdId} isOnline={isOnline} view="publication"
+        preferredVersionId={stagedVersionId ?? undefined}
+        onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} />
+    </section> : null}
 
     {activeTab === "proposals" ? <>
 

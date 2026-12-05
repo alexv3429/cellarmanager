@@ -115,7 +115,7 @@ export interface ProfilePlaceSuggestion {
   targetId: string
   targetName: string
   reason: "parent_region_prefix" | "premier_cru_spelling" | "existing_place_alias"
-    | "classification_parent_appellation"
+    | "classification_parent_appellation" | "exact_canonical"
 }
 
 export interface ProfilePlaceSuggestions {
@@ -536,6 +536,7 @@ export async function suggestProfilePlaces(profile: FullProfileImport,
       if (item.kind !== kind || (item.reason !== "parent_region_prefix"
         && item.reason !== "premier_cru_spelling"
         && item.reason !== "existing_place_alias"
+        && item.reason !== "exact_canonical"
         && item.reason !== "classification_parent_appellation")) throw new Error("Invalid place suggestion")
       return {
         kind, sourceName: string(item.source_name, "Source place"),

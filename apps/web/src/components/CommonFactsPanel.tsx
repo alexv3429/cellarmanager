@@ -9,9 +9,13 @@ import { CommonFactReview } from "./CommonFactReview"
 import { CommonFactSourceHistory } from "./CommonFactSourceHistory"
 import { PrepareFactRevision } from "./PrepareFactRevision"
 import { PrepareFactRemoval } from "./PrepareFactRemoval"
+import { EvidenceReference } from "./EvidenceReference"
 
 const originLabels: Record<string, string> = { documented_fact: "Documented fact", producer_statement: "Producer statement",
   editorial_estimate: "Editorial estimate", recommendation: "Recommendation" }
+function category(item: CommonFact): string {
+  return item.family === "grape" ? "Grape" : item.family === "structure" ? "Sensory profile" : item.values[0]?.label ?? "Other common knowledge"
+}
 
 export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
   subject: CommonSubject; isOnline: boolean; onRevisionPrepared?: (versionId: string) => void
@@ -50,17 +54,21 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
     {error ? <Notice tone="warning" role="alert">{t(error)}</Notice> : null}
     {loading ? <p role="status">{t("Loading common knowledge…")}</p> : null}
     {!loading && !error && !items.length ? <p>{t("No common knowledge is recorded for this subject yet.")}</p> : null}
-    {([true, false] as const).map((published) => {
-      const selected = items.filter((item) => item.published === published)
-      return selected.length ? <div key={String(published)}><h6>{t(published ? "Published reference" : "Changes in preparation")}</h6>
+    {[...new Set(items.map(category))].map((group) => <div key={group}>
+      <h6>{t(group)}</h6>
+      {([true, false] as const).map((published) => {
+      const selected = items.filter((item) => item.published === published && category(item) === group)
+      return selected.length ? <div key={String(published)}><p><strong>{t(published ? "Published reference" : "Changes in preparation")}</strong></p>
         <ul className="drinking-window-review-list">{selected.map((item) => <li key={item.id}>
           <strong>{t(originLabels[item.origin] ?? item.origin)} · {t(item.status)}</strong>
+          {!published && item.predecessorId && items.some((other) => other.id === item.predecessorId && other.published)
+            ? <span>{t("Revision of published information")}</span> : null}
           {item.firstVintage ? <span>{item.lastVintage === null ? `${t("From this vintage onwards")} ${item.firstVintage}`
             : `${t("Vintage")}: ${item.firstVintage}${item.lastVintage === item.firstVintage ? "" : `–${item.lastVintage}`}`}</span> : null}
           {item.color ? <span>{t(item.color)}</span> : null}
           {item.values.map((value) => <span key={value.label}>{t(value.label)}: {value.label === "Nature" || value.label === "Confidence" ? t(value.value) : value.value}</span>)}
           {item.sources.length ? <details><summary>{t("Sources and rights")}</summary><ul>{item.sources.map((source, index) => <li key={`${source.name}:${source.role}:${index}`}>
-            {source.url?.startsWith("https://") ? <a href={source.url}>{source.name}</a> : source.name}
+            <EvidenceReference name={source.name} url={source.url} />
             {` · ${t(source.role)} · ${t(source.status)} · ${t(source.rights)}`}
           </li>)}</ul>{isOnline ? <CommonFactSourceHistory revisionId={item.id} /> : null}</details> : <span>{t("No source is recorded for this fact.")}</span>}
           {item.status === "reviewed" && !editor ?
@@ -74,7 +82,7 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
             <PrepareFactRevision factId={item.id} isOnline={isOnline} onPrepared={onRevisionPrepared} /> : null}
           {item.published && onRevisionPrepared ? <PrepareFactRemoval factId={item.id} isOnline={isOnline} onPrepared={onRevisionPrepared} /> : null}
         </li>)}</ul></div> : null
-    })}
+    })}</div>)}
     {hasMore ? <button type="button" disabled={!isOnline || loading} onClick={() => void more()}>{t("Show more common knowledge")}</button> : null}
   </section>
 }

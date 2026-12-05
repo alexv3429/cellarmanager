@@ -30,6 +30,7 @@ describe("common knowledge panel", () => {
     expect(container.textContent).toContain("Published synthetic history")
     expect(container.textContent).toContain("Changes in preparation")
     expect(container.textContent).toContain("Draft synthetic history")
+    expect(container.textContent).toContain("Revision of published information")
   })
   it("shows a loading error rather than saying no knowledge exists", async () => {
     vi.mocked(getCommonSubjectFacts).mockRejectedValue(new Error("Synthetic unavailable"))

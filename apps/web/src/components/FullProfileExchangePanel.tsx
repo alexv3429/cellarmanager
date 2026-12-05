@@ -50,7 +50,21 @@ function mergeReviewedMappings(suggested: ProfileIdentityMap, reviewed: ProfileI
   const result = { ...suggested, ...reviewed }
   delete result.cuvees
   if (suggestedCuvees || reviewed.cuvees) result.cuvees = { ...suggestedCuvees, ...reviewed.cuvees }
+  for (const kind of ["regions", "appellations", "release_appellations"] as const) {
+    if (suggested[kind] || reviewed[kind]) result[kind] = { ...suggested[kind], ...reviewed[kind] }
+  }
   return result
+}
+
+function withExactPlaces(suggested: ProfileIdentityMap, places: ProfilePlaceSuggestions): ProfileIdentityMap {
+  const regions = Object.fromEntries(places.regions.filter((item) => item.reason === "exact_canonical")
+    .map((item) => [item.sourceName, item.targetId]))
+  const appellations = Object.fromEntries(places.appellations.filter((item) => item.reason === "exact_canonical")
+    .map((item) => [item.sourceName, item.targetId]))
+  return { ...suggested,
+    ...(Object.keys(regions).length ? { regions: { ...regions, ...suggested.regions } } : {}),
+    ...(Object.keys(appellations).length ? { appellations: { ...appellations, ...suggested.appellations } } : {}),
+  }
 }
 
 function profileReleaseChoices(document: FullProfilePreview | null) {
@@ -93,7 +107,7 @@ function CanonicalMappingSearch({ kind, suggestedName, selectedId, selectedExter
     </label>
     <button type="button" disabled={disabled || query.trim().length < 2}
       onClick={() => void search()}>{t("Search canonical identities")}</button>
-    {selectedId ? <p>{t("Selected")}: {selectedExternalLabel || selectedLabel || selectedId}</p> : null}
+    {selectedId ? <p>{t("Selected")}: {selectedExternalLabel || selectedLabel || t("Existing shared reference")}</p> : null}
     {error ? <Notice role="alert" tone="warning">{error}</Notice> : null}
     {results.length ? <ul>{results.map((item) => <li key={item.id}>
       <button type="button" disabled={disabled} onClick={() => {
@@ -274,11 +288,13 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
         setStagingPreview(null)
         if (saved[0].profile.kind === "producer") {
           try {
-            const [suggestions, reviewed] = await Promise.all([
+            const [suggestions, reviewed, places] = await Promise.all([
               suggestProfileIdentities(saved[0].profile), getReviewedProfileMappings(saved[0].profile),
+              suggestProfilePlaces(saved[0].profile),
             ])
-            setIdentityMap(mergeReviewedMappings(suggestions.map, reviewed))
+            setIdentityMap(mergeReviewedMappings(withExactPlaces(suggestions.map, places), reviewed))
             setIdentitySuggestions(suggestions)
+            setPlaceSuggestions(places)
           } catch (caught) {
             suggestionError = caught instanceof Error ? caught.message : String(caught)
           }
@@ -321,11 +337,12 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
       setSelectedDocument(previewFullProfileExchange(await exportFullProfileExchange(id)))
       const profile = availableProfiles.find((item) => item.id === id)
       if (profile?.kind === "producer") {
-        const [suggestions, reviewed] = await Promise.all([
-          suggestProfileIdentities(profile), getReviewedProfileMappings(profile),
+        const [suggestions, reviewed, places] = await Promise.all([
+          suggestProfileIdentities(profile), getReviewedProfileMappings(profile), suggestProfilePlaces(profile),
         ])
-        setIdentityMap(mergeReviewedMappings(suggestions.map, reviewed))
+        setIdentityMap(mergeReviewedMappings(withExactPlaces(suggestions.map, places), reviewed))
         setIdentitySuggestions(suggestions)
+        setPlaceSuggestions(places)
       }
     }
     catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to read profile") }
@@ -528,6 +545,10 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
       {mode === "review" ? <p role="status">{t(reviewStep === "mapping" ? "Step 2 of 4 · Check identities"
         : reviewStep === "review" ? "Step 3 of 4 · Review proposed changes" : "Step 4 of 4 · Approve preparation")}</p> : null}
       <div hidden={mode === "review" && reviewStep !== "mapping"}>
+      {selectedDocument?.kind === "producer" && placeSuggestions ? <p role="status">
+        {t("Exact place names are matched automatically; other suggestions need review. No dates are approved.")}
+        {` ${placeSuggestions.regions.filter((item) => item.reason === "exact_canonical").length} ${t("regions")} · ${placeSuggestions.appellations.filter((item) => item.reason === "exact_canonical").length} ${t("appellations")}`}
+      </p> : null}
       {selectedDocument && selectedDocument.kind !== "producer" && selectedProfileId ? <ConfirmPlaceProfileIdentity
         key={selectedProfileId} profileId={selectedProfileId} kind={selectedDocument.kind}
         place={(selectedDocument.document.place ?? {}) as Record<string, unknown>} disabled={!isOnline || busy} /> : null}
@@ -549,7 +570,7 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
         </button>
         {placeSuggestions ? <div>
           <p>{t("Check these proposed correspondences before using them. Other place names still need individual review.")}</p>
-          <ul>{[...placeSuggestions.regions, ...placeSuggestions.appellations].map((item) => <li key={`${item.kind}:${item.sourceName}`}>
+          <ul>{[...placeSuggestions.regions, ...placeSuggestions.appellations].filter((item) => item.reason !== "exact_canonical").map((item) => <li key={`${item.kind}:${item.sourceName}`}>
             <label><input type="checkbox" checked={selectedPlaceSuggestions.includes(`${item.kind}:${item.sourceName}`)}
               onChange={(event) => setSelectedPlaceSuggestions((current) => event.target.checked
                 ? [...current, `${item.kind}:${item.sourceName}`]
@@ -558,10 +579,10 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
             {item.reason === "classification_parent_appellation" ?
               ` · ${t("The profile names a classification; this suggestion uses its parent appellation. Check the classification and vintage before accepting.")}` : null}
           </li>)}</ul>
-          {placeSuggestions.regions.length + placeSuggestions.appellations.length ?
+          {[...placeSuggestions.regions, ...placeSuggestions.appellations].some((item) => item.reason !== "exact_canonical") ?
             <button type="button" disabled={busy || !isOnline || !selectedPlaceSuggestions.length} onClick={acceptPlaceSuggestions}>
               {t("Use selected correspondences for this import")}
-            </button> : <p>{t("No unambiguous place-name suggestions were found.")}</p>}
+            </button> : <p>{t("No other place-name suggestions need review.")}</p>}
         </div> : null}
         {profileRegions.map((name) => <div key={`region:${name}`}>
           <strong>{name}</strong>
@@ -734,7 +755,6 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
               }} /> {t("Select this window for review")}
           </label> : null}
           <strong>{item.name}</strong> · {t(item.status)}
-          {item.canonicalId ? <> · {t("Canonical ID")}: <code>{item.canonicalId}</code></> : null}
           {item.reason ? <> · {t(item.reason)}</> : null}
           {item.firstTrialYear ? <> · {item.firstTrialYear} / {item.bestStartYear}–{item.bestEndYear}</> : null}
           {item.rationale ? <p>{item.rationale}</p> : null}
@@ -750,7 +770,6 @@ export function FullProfileExchangePanel({ isOnline, onStaged, onImported, initi
             </label> : null}
             {child.name}{child.firstTrialYear ? `: ${child.firstTrialYear} / ${child.bestStartYear}–${child.bestEndYear}` : ""}
             {child.firstTrialYear !== null ? <> · {t(child.status)}</> : null}
-            {child.canonicalId ? <> · {t("Canonical ID")}: <code>{child.canonicalId}</code></> : null}
             {child.reason ? <> · {t(child.reason)}</> : null}
             {child.rationale ? <p>{child.rationale}</p> : null}
             {child.sourceUrls.length ? <details><summary>{t("Context links to review")}</summary>

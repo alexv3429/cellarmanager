@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
-import { checkRestore, getPublicationHistory, getRestorePreview, prepareRestore, publishRestore,
-  type PendingRestore, type PublicationHistoryItem, type RestorePreview, type SelectiveDates } from "../data/selectiveReference"
+import { checkRestore, comparePublishedVersions, getPublicationHistory, getRestorePreview, prepareRestore, publishRestore,
+  type HistoricalComparison, type PendingRestore, type PublicationHistoryItem, type RestorePreview, type SelectiveDates } from "../data/selectiveReference"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
 import { FactComparisonView } from "./FactComparisonView"
@@ -16,6 +16,8 @@ export function SelectiveRestorePanel({ isOnline, onChanged }: { isOnline: boole
   const [target, setTarget] = useState("")
   const [reason, setReason] = useState("")
   const [preview, setPreview] = useState<RestorePreview | null>(null)
+  const [comparison, setComparison] = useState<HistoricalComparison | null>(null)
+  const [showPrepare, setShowPrepare] = useState(false)
   const [checkId, setCheckId] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -32,6 +34,12 @@ export function SelectiveRestorePanel({ isOnline, onChanged }: { isOnline: boole
   async function open(id: string) {
     setBusy(true); setError(""); setMessage(""); setCheckId("")
     try { setPreview(await getRestorePreview(id)) }
+    catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to compare this version") }
+    finally { setBusy(false) }
+  }
+  async function compare(id: string) {
+    setBusy(true); setError(""); setMessage(""); setReason(""); setCheckId(""); setComparison(null); setShowPrepare(false)
+    try { setComparison(await comparePublishedVersions(id)); setTarget(id); request.current = crypto.randomUUID() }
     catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to compare this version") }
     finally { setBusy(false) }
   }
@@ -59,7 +67,7 @@ export function SelectiveRestorePanel({ isOnline, onChanged }: { isOnline: boole
     setBusy(true); setError(""); setMessage("")
     try {
       await publishRestore(preview.versionId, preview.sha256, checkId)
-      setPreview(null); setCheckId(""); setReason(""); setTarget(""); request.current = crypto.randomUUID()
+      setPreview(null); setComparison(null); setShowPrepare(false); setCheckId(""); setReason(""); setTarget(""); request.current = crypto.randomUUID()
       await refresh(); await onChanged(); setMessage(t("The previous reference was restored as a new published version."))
     } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to restore this reference") }
     finally { setBusy(false) }
@@ -71,20 +79,34 @@ export function SelectiveRestorePanel({ isOnline, onChanged }: { isOnline: boole
     {error ? <Notice tone="warning" role="alert">{t(error)}</Notice> : null}
     {message ? <Notice role="status">{message}</Notice> : null}
     {!preview ? <>
-      {history.length ? <ul className="drinking-window-review-list">{history.map((item) => <li key={item.id}>
+      {!comparison && history.length ? <ul className="drinking-window-review-list">{history.map((item) => <li key={item.id}>
         <strong>{t("Version")} {item.number} · {t(item.status === "active" ? "Published reference" : "Previous reference")}</strong>
         <span>{item.windowCount} {t("windows")}{item.factCount ? ` · ${item.factCount} ${t(item.factCount === 1 ? "other information item" : "other information items")}` : ""}
           {item.publishedAt ? ` · ${new Date(item.publishedAt).toLocaleDateString()}` : ""}</span>
-        {item.status === "superseded" ? <button type="button" disabled={!isOnline || busy} onClick={() => {
-          setTarget(item.id); setReason(""); request.current = crypto.randomUUID()
-        }}>{t("Compare for restoration")}</button> : null}
-      </li>)}</ul> : <p>{t("No published or previous version is available yet.")}</p>}
-      {target ? <div><label>{t("Why restore this version?")}
+        {item.status === "superseded" ? <button type="button" disabled={!isOnline || busy} onClick={() => void compare(item.id)}>{t("Compare versions")}</button> : null}
+      </li>)}</ul> : !comparison ? <p>{t("No published or previous version is available yet.")}</p> : null}
+      {comparison ? <div>
+        <button type="button" disabled={busy} onClick={() => { setComparison(null); setTarget(""); setShowPrepare(false) }}>{t("Back to history")}</button>
+        <h4>{t("Differences from the currently published reference")}</h4>
+        <p>{t("This comparison does not prepare or perform a restoration.")}</p>
+        <p>{comparison.summary.additions} {t(comparison.summary.additions === 1 ? "addition" : "additions")}, {comparison.summary.corrections} {t(comparison.summary.corrections === 1 ? "correction" : "corrections")}, {comparison.summary.removals} {t(comparison.summary.removals === 1 ? "removal" : "removals")}.</p>
+        <ul className="drinking-window-review-list">{comparison.changes.map((change, index) => <li key={`${change.identity}:${index}`}>
+          <strong>{t(change.action === "add" ? "Addition" : change.action === "modify" ? "Correction" : "Removal")}</strong>
+          <span>{change.identity || t("Reference window")}</span>
+          {change.previous ? <span>{t("Currently published")}: {dates(change.previous)}</span> : null}
+          {change.target ? <span>{t("After restoration")}: {dates(change.target)}</span> : null}
+        </li>)}</ul>
+        <h5>{t("Other common knowledge")}</h5>
+        <p>{comparison.factSummary.additions} {t(comparison.factSummary.additions === 1 ? "addition" : "additions")}, {comparison.factSummary.corrections} {t(comparison.factSummary.corrections === 1 ? "correction" : "corrections")}, {comparison.factSummary.removals} {t(comparison.factSummary.removals === 1 ? "removal" : "removals")}.</p>
+        {comparison.factChanges.length ? <FactComparisonView changes={comparison.factChanges} targetLabel="After restoration" /> : <p>{t("No other common information will change.")}</p>}
+        {!showPrepare ? <button type="button" disabled={!isOnline || busy} onClick={() => setShowPrepare(true)}>{t("Prepare restoration")}</button> : null}
+      </div> : null}
+      {comparison && target && showPrepare ? <div><label>{t("Why restore this version?")}
         <textarea value={reason} maxLength={1000} onChange={(event) => { setReason(event.target.value); request.current = crypto.randomUUID() }} />
       </label><p>{t("Explain the reason in at least 10 characters. Preparing a comparison does not publish anything.")}</p>
         <button type="button" disabled={!isOnline || busy || reason.trim().length < 10} onClick={() => void prepare()}>{t("Prepare restoration comparison")}</button>
       </div> : null}
-      {pending.length ? <><h4>{t("Restorations in preparation")}</h4><ul className="drinking-window-review-list">{pending.map((item) => <li key={item.id}>
+      {!comparison && pending.length ? <><h4>{t("Restorations in preparation")}</h4><ul className="drinking-window-review-list">{pending.map((item) => <li key={item.id}>
         <span>{t("Version")} {item.targetNumber} · {item.reason}</span>
         <button type="button" disabled={!isOnline || busy} onClick={() => void open(item.id)}>{t("Review comparison")}</button>
       </li>)}</ul></> : null}

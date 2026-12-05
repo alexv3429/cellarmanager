@@ -8,6 +8,7 @@ import { FallbackSubjectCorrectionEditor } from "./FallbackSubjectCorrectionEdit
 import { PrepareSelectiveWindow } from "./PrepareSelectiveWindow"
 import { PrepareWindowRemoval } from "./PrepareWindowRemoval"
 import { CommonFactsPanel } from "./CommonFactsPanel"
+import { EvidenceReference } from "./EvidenceReference"
 
 interface Props { isOnline: boolean; onRevisionPrepared?: (versionId: string) => void }
 
@@ -32,7 +33,7 @@ function WindowList({ rows, isOnline, onChanged, onRevisionPrepared }: { rows: C
     <details><summary>{t("Why these dates and their sources")}</summary>
       <p>{row.rationale}</p>
       {row.sources.length ? <ul>{row.sources.map((source, index) => <li key={`${source.name}:${source.part}:${index}`}>
-        {source.url?.startsWith("https://") ? <a href={source.url}>{source.name}</a> : source.name}
+        <EvidenceReference name={source.name} url={source.url} />
         {` · ${t(source.part)} · ${t(source.role)} · ${t(source.reviewStatus)} · ${t(source.reuseRight)}`}
       </li>)}</ul> : <p>{t("No linked source is recorded for this window.")}</p>}
     </details>
@@ -54,7 +55,7 @@ function WindowList({ rows, isOnline, onChanged, onRevisionPrepared }: { rows: C
 
 export function CanonicalReferenceBrowser({ isOnline, onRevisionPrepared }: Props) {
   const { t } = useLanguage()
-  const [kind, setKind] = useState<CommonSearchKind>("all")
+  const [kind, setKind] = useState<CommonSearchKind>("producer")
   const [input, setInput] = useState("")
   const [query, setQuery] = useState("")
   const [items, setItems] = useState<CommonSubject[]>([])
@@ -169,7 +170,7 @@ export function CanonicalReferenceBrowser({ isOnline, onRevisionPrepared }: Prop
         <button type="button" disabled={loading} onClick={() => void open(item)}>{item.name}</button>
         <small>{t(kindLabels[item.kind])}{item.detail ? ` · ${item.detail}` : ""}</small>
         {(nameCounts.get(nameKey(item)) ?? 0) > 1
-          ? <small>{t("Same name: check the associated wines before choosing")} · {t("Reference")}: {item.id.slice(-8)}</small> : null}
+          ? <small>{t("Same name: check the associated wines before choosing")}</small> : null}
       </li>)}</ul>
       {loading ? <p role="status">{t("Loading common library…")}</p> : null}
       {!items.length && !error && !loading ? <p>{t("No common identity matches this search.")}</p> : null}

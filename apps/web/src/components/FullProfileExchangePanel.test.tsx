@@ -64,6 +64,7 @@ beforeEach(() => {
   vi.mocked(suggestProfileIdentities).mockResolvedValue({ map: {}, producerMatches: 0,
     ambiguousCuvees: [] })
   vi.mocked(getReviewedProfileMappings).mockResolvedValue({})
+  vi.mocked(suggestProfilePlaces).mockResolvedValue({ regions: [], appellations: [] })
   vi.mocked(getReviewedPlaceIdentity).mockResolvedValue({ status: "none", regionName: null, placeName: null })
   container = document.createElement("div")
   document.body.append(container)
@@ -78,6 +79,21 @@ afterEach(async () => {
 })
 
 describe("complete profile exchange", () => {
+  it("uses unique exact place matches automatically without overriding reviewed mappings", async () => {
+    vi.mocked(suggestProfilePlaces).mockResolvedValue({ regions: [
+      { kind: "region", sourceName: "Beaujolais", targetId: "region", targetName: "Beaujolais", reason: "exact_canonical" },
+      { kind: "region", sourceName: "Other", targetId: "other", targetName: "Other", reason: "exact_canonical" },
+    ], appellations: [{ kind: "appellation", sourceName: "Morgon", targetId: "morgon", targetName: "Morgon", reason: "exact_canonical" }] })
+    vi.mocked(getReviewedProfileMappings).mockResolvedValue({ regions: { Other: "reviewed-other" } })
+    await act(async () => root.render(<FullProfileExchangePanel isOnline mode="review" initialProfileId="profile" />))
+    expect(container.textContent).toContain("Exact place names are matched automatically")
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Continue to proposed changes")?.click())
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Preview mapping and changes")?.click())
+    expect(previewProfileStaging).toHaveBeenLastCalledWith(expect.anything(), "draft", {
+      regions: { Beaujolais: "region", Other: "reviewed-other" }, appellations: { Morgon: "morgon" },
+    })
+    expect(container.textContent).not.toContain("Selected: reviewed-other")
+  })
   it("guides an existing profile through identities, review and explicit approval", async () => {
     vi.mocked(previewProfileStaging).mockResolvedValue({
       profileId: "profile", versionId: "draft", previewSha256: "hash", ready: 1, unchanged: 0, quarantined: 0,

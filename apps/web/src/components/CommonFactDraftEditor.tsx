@@ -1,10 +1,11 @@
 import { useState } from "react"
 import type { FormEvent } from "react"
 import type { CommonSubject } from "../data/commonLibrary"
-import { correctModelledStructure, createGrapeDraft, createModelledStructure, createNarrativeDraft, createStructureDraft, type CommonFact, type FactOrigin,
+import { correctModelledStructure, createGrapeDraft, createModelledStructure, createNarrativeDraft, createStructureDraft, getFactReviewFingerprint, type CommonFact, type FactOrigin,
   type NarrativeCategory, type StructureDimension } from "../data/commonLibraryFacts"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
+import { CommonFactSourcePicker } from "./CommonFactSourcePicker"
 
 type Category = NarrativeCategory | "grape" | "structure"
 const categories: [Category, string][] = [["history", "History"], ["terroir", "Terroir"],
@@ -38,6 +39,8 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [createdId, setCreatedId] = useState<string | null>(null)
+  const [fingerprint, setFingerprint] = useState<string | null>(null)
   function changed() { setRequestId(crypto.randomUUID()); setError("") }
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("")
@@ -45,20 +48,32 @@ export function CommonFactDraftEditor({ subject, predecessor, onSaved, onCancel 
       const base = { requestId, kind: subject.kind, subjectId: subject.id, origin, predecessorId: predecessor?.id,
         firstVintage: firstVintage ? Number(firstVintage) : null, lastVintage: lastVintage ? Number(lastVintage) : null,
         color: color || null, confidence: predecessor?.confidence }
-      if (category === "grape") await createGrapeDraft({ ...base, grape: content, percentage: percentage ? Number(percentage) : null })
+      let id: string
+      if (category === "grape") id = await createGrapeDraft({ ...base, grape: content, percentage: percentage ? Number(percentage) : null })
       else if (category === "structure") {
         const dimensions = Object.fromEntries(Object.entries(ratings).filter(([, value]) => value !== "").map(([key, value]) => [key, Number(value)]))
-        if (predecessor?.modelledStructure) await correctModelledStructure({ requestId, predecessorId: predecessor.id, dimensions,
+        if (predecessor?.modelledStructure) id = await correctModelledStructure({ requestId, predecessorId: predecessor.id, dimensions,
           concentration: concentration === "" ? null : Number(concentration), aromas: aromas.split("\n").map((value) => value.trim()).filter(Boolean) })
-        else if (modelled) await createModelledStructure({ ...base, dimensions, concentration: concentration === "" ? null : Number(concentration),
+        else if (modelled) id = await createModelledStructure({ ...base, dimensions, concentration: concentration === "" ? null : Number(concentration),
           aromas: aromas.split("\n").map((value) => value.trim()).filter(Boolean), modelConfidence: modelConfidence || null, language })
-        else await createStructureDraft({ ...base, dimensions })
+        else id = await createStructureDraft({ ...base, dimensions })
       }
-      else await createNarrativeDraft({ ...base, category, content, language })
-      onSaved()
+      else id = await createNarrativeDraft({ ...base, category, content, language })
+      setCreatedId(id)
+      try { setFingerprint(await getFactReviewFingerprint(id)) }
+      catch { setError(t("The information was saved, but its source review is unavailable. You can finish and try again from the profile.")) }
     } catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to save this draft") }
     finally { setBusy(false) }
   }
+  if (createdId) return <section className="common-fact-editor">
+    <h6>{t("Add sources to this information")}</h6>
+    <p>{t("The information is saved as a draft. Add a checked source now, or return to it later; it is not published.")}</p>
+    {error ? <Notice role="alert" tone="warning">{error}</Notice> : null}
+    <CommonFactSourcePicker revisionId={createdId} fingerprint={fingerprint} onSaved={() => {
+      void getFactReviewFingerprint(createdId).then(setFingerprint).catch(() => setFingerprint(null))
+    }} />
+    <button type="button" onClick={onSaved}>{t("Finish and return to the profile")}</button>
+  </section>
   return <form className="common-fact-editor" onSubmit={(event) => void submit(event)}>
     <h6>{t(predecessor ? "Prepare a correction" : "Add an information")}</h6>
     <p>{t("This prepares a change for review; it does not publish it.")}</p>

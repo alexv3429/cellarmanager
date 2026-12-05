@@ -2,10 +2,10 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { checkRestore, getPublicationHistory, getRestorePreview, publishRestore } from "../data/selectiveReference"
+import { checkRestore, comparePublishedVersions, getPublicationHistory, getRestorePreview, prepareRestore, publishRestore } from "../data/selectiveReference"
 import { SelectiveRestorePanel } from "./SelectiveRestorePanel"
 
-vi.mock("../data/selectiveReference", () => ({ getPublicationHistory: vi.fn(), getRestorePreview: vi.fn(), prepareRestore: vi.fn(), checkRestore: vi.fn(), publishRestore: vi.fn() }))
+vi.mock("../data/selectiveReference", () => ({ getPublicationHistory: vi.fn(), comparePublishedVersions: vi.fn(), getRestorePreview: vi.fn(), prepareRestore: vi.fn(), checkRestore: vi.fn(), publishRestore: vi.fn() }))
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
 
 let container: HTMLDivElement
@@ -37,6 +37,22 @@ describe("reference restoration", () => {
     expect(confirm).toHaveBeenCalledOnce()
     expect(publishRestore).toHaveBeenCalledWith("restore", "a".repeat(64), "check")
     expect(onChanged).toHaveBeenCalledOnce()
+  })
+  it("compares a historical version without a reason or a restore draft", async () => {
+    vi.mocked(getPublicationHistory).mockResolvedValue({ items: [
+      { id: "current", number: 2, status: "active", publishedAt: null, windowCount: 9 },
+      { id: "old", number: 1, status: "superseded", publishedAt: null, windowCount: 8 },
+    ], restores: [] })
+    vi.mocked(comparePublishedVersions).mockResolvedValue({ summary: preview.summary, changes: preview.changes,
+      factSummary: { additions: 0, corrections: 0, removals: 0, unchanged: 0 }, factChanges: [] })
+    await act(async () => root.render(<SelectiveRestorePanel isOnline onChanged={vi.fn()} />))
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Compare versions")?.click())
+    expect(container.textContent).toContain("Synthetic domaine · 2022")
+    expect(container.querySelector("textarea")).toBeNull()
+    expect(prepareRestore).not.toHaveBeenCalled()
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Prepare restoration")?.click())
+    expect(container.querySelector("textarea")).not.toBeNull()
+    expect(prepareRestore).not.toHaveBeenCalled()
   })
   it("cannot restore when a check fails", async () => {
     vi.mocked(checkRestore).mockResolvedValue({ id: "check", issues: 1 })

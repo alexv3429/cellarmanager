@@ -22,7 +22,7 @@ function records(value: unknown): Record<string, unknown>[] {
     Boolean(item) && typeof item === "object" && !Array.isArray(item)) : []
 }
 
-function ImportedProfileContributions({ isOnline, onImport, onReview }: Props) {
+export function ImportedProfileContributions({ isOnline, onImport, onReview }: Props) {
   const { t } = useLanguage()
   const [profiles, setProfiles] = useState<FullProfileImport[]>([])
   const [query, setQuery] = useState("")
@@ -116,8 +116,5 @@ export function SharedProfileLibrary(props: Props) {
   return <section className="shared-profile-library">
     <h3>{t("Profile library")}</h3>
     <CanonicalReferenceBrowser isOnline={props.isOnline} onRevisionPrepared={props.onRevisionPrepared} />
-    <details><summary>{t("Imported profile contributions")}</summary>
-      <ImportedProfileContributions {...props} />
-    </details>
   </section>
 }

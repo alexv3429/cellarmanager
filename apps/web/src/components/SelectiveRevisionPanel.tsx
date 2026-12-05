@@ -4,6 +4,7 @@ import { checkSelectiveRevision, getSelectiveImpact, getSelectivePreview, listSe
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
 import { FactRevisionPanel } from "./FactRevisionPanel"
+import { EvidenceReference } from "./EvidenceReference"
 
 interface Props { isOnline: boolean; preferredVersionId?: string; onPublished: () => Promise<void> }
 
@@ -115,7 +116,7 @@ export function SelectiveRevisionPanel({ isOnline, preferredVersionId, onPublish
         {change.candidate ? <span>{t("Proposed dates")}: {displayDates(change.candidate)}</span> : null}
         {change.reason ? <span>{t("Reason")}: {change.reason}</span> : null}
         {change.sources.length ? <details><summary>{t("Sources and rights")}</summary><ul>{change.sources.map((source, index) => <li key={`${source.name}:${source.part}:${index}`}>
-          {source.url?.startsWith("https://") ? <a href={source.url}>{source.name}</a> : source.name}
+          <EvidenceReference name={source.name} url={source.url} />
           {` · ${t(source.part)} · ${t(source.reviewStatus)} · ${t(source.reuseRight)}`}
         </li>)}</ul></details> : null}
       </li>)}</ul>

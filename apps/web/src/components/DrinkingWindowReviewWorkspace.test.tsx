@@ -28,7 +28,8 @@ vi.mock("./FullProfileExchangePanel", () => ({ FullProfileExchangePanel: ({ onSt
 }) => <button type="button" onClick={() => onStaged("staged-version")}>Complete profiles</button> }))
 vi.mock("./ProducerProfileImportPanel", () => ({ ProducerProfileImportPanel: () => <div>Producer profiles</div> }))
 vi.mock("./SharedProfileLibrary", () => ({ SharedProfileLibrary: ({ onReview }: { onReview: (id: string) => void }) =>
-  <button type="button" onClick={() => onReview("profile")}>Open a profile</button> }))
+  <button type="button" onClick={() => onReview("profile")}>Open a profile</button>,
+  ImportedProfileContributions: () => <div>Imported contributions</div> }))
 
 const workspace = {
   eligible: true,
@@ -75,15 +76,22 @@ describe("curator drinking-window review workspace", () => {
     expect(container.textContent).not.toContain("working versions")
     expect(container.textContent).not.toContain("Publication controls")
     const tabs = [...container.querySelectorAll("nav button")]
-    expect(tabs.map((button) => button.textContent)).toEqual(["Dashboard", "Profile library", "Import a profile", "To review", "Publication", "History and restore"])
+    expect(tabs.map((button) => button.textContent)).toEqual(["Dashboard", "Profile library", "Import a profile", "Imported contributions", "To review", "Publication", "History and restore"])
     await act(async () => tabs[1].click())
     expect(container.textContent).toContain("Open a profile")
     expect(container.textContent).not.toContain("Reference candidates")
-    await act(async () => tabs[4].click())
-    expect(container.textContent).toContain("Publication controls")
+    await act(async () => tabs[5].click())
+    expect(container.textContent).toContain("Selective publication")
+    expect(container.textContent).not.toContain("Publication controls")
     expect(container.textContent).toContain("Reference drafts")
     expect(container.textContent).not.toContain("Profile governance")
-    await act(async () => tabs[3].click())
+    await act(async () => tabs[6].click())
+    expect(container.textContent).toContain("Selective history")
+    expect(container.textContent).not.toContain("Publication controls")
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Open the older whole-version workflow")?.click())
+    expect(container.textContent).toContain("Publication controls")
+    expect(container.textContent).not.toContain("Selective publication")
+    await act(async () => tabs[4].click())
     expect(container.textContent).toContain("Profile governance")
     expect(container.textContent).toContain("Reference candidates")
   })

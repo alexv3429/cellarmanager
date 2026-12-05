@@ -114,6 +114,26 @@ coverage of one person's cellar.
 
 ### Gate 5 — final PR (6/6)
 
+**Local acceptance follow-up, 5 December — in progress:** The owner exercised
+the isolated Mac bench, including selective publication (synthetic version 6),
+restoration (version 7), reimport and reuse of identities and knowledge. This
+is positive functional evidence, not ergonomic acceptance. The follow-up
+separates the old whole-draft workflow from selective publication, suggests
+only unique exact canonical place matches automatically, presents imported
+source leads as unverified, keeps internal editorial notes on the current
+environment, and allows read-only comparison before preparing restoration.
+The two accompanying read-only SQL functions have been applied only to the
+isolated test database. Its counts of versions, windows, facts, sources and
+restore plans were unchanged; production was not touched. The intermittent
+future-issued JWT could not be reproduced: local database, auth and host
+clocks agreed during the check, which does not establish a root cause.
+
+Further work remains before asking for ergonomic acceptance: complete and
+test the four-step import and its consolidated summary, an actionable shared
+work queue and dashboard counters, and the remaining copy/advanced controls;
+verify all changes in the refreshed Mac bench. Do not mark Gate 5 complete,
+publish a profile or merge the PR on the strength of the partial changes.
+
 - [x] Rehearse the pending migration and guarded function rollback on a separately restored local copy; synthetic publication and emergency-disablement tests pass on that copy.
 - [ ] Deploy validated schema and code; record versions and migration evidence.
 - [ ] Verify official app/mobile and controlled end-to-end profile publication, cross-cellar visibility, private overrides and rollback. Use isolated or safely scoped test identities; never expose fictitious advice as genuine.

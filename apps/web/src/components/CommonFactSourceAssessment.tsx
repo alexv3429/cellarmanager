@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { assessFactSource, getFactSourceLeads, searchFactSourceCatalog,
   type FactSourceCatalogEntry, type FactSourceLead } from "../data/commonLibraryFacts"
@@ -26,6 +26,13 @@ export function CommonFactSourceAssessment({ revisionId, fingerprint, onSaved }:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const request = useRef<{ signature: string; id: string } | null>(null)
+  useEffect(() => {
+    let active = true
+    setLeads([])
+    void getFactSourceLeads(revisionId).then((items) => { if (active) setLeads(items) })
+      .catch((caught: unknown) => { if (active) setError(caught instanceof Error ? caught.message : "Unable to read sources") })
+    return () => { active = false }
+  }, [revisionId])
   function resetChecks() { setClaimChecked(false); setRightsChecked(false) }
   async function show() {
     setOpen(true); setBusy(true); setError("")
@@ -49,7 +56,14 @@ export function CommonFactSourceAssessment({ revisionId, fingerprint, onSaved }:
     catch (caught) { setError(caught instanceof Error ? caught.message : t("Unable to assess this source")) }
     finally { setBusy(false) }
   }
-  if (!open) return <button type="button" onClick={() => void show()}>{t("Review another source")}</button>
+  if (!open) return <div>
+    {leads.length ? <><p>{t("Sources proposed by the import — not yet verified:")}</p>
+      <ul>{leads.map((lead) => <li key={`${lead.name}:${lead.url}`}>
+        {lead.url.startsWith("https://") ? <a href={lead.url} target="_blank" rel="noreferrer">{lead.name}</a> : lead.name}
+      </li>)}</ul></> : null}
+    <button type="button" onClick={() => void show()}>{t("Review another source")}</button>
+    {error ? <Notice role="alert" tone="warning">{t(error)}</Notice> : null}
+  </div>
   return <section className="common-fact-source-assessment">
     <h6>{t("Review a source")}</h6>
     <p>{t("Check what the source supports and whether CellarManager may retain and share the reference. This does not publish the information.")}</p>

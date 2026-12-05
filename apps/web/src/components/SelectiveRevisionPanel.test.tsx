@@ -9,6 +9,8 @@ vi.mock("../data/selectiveReference", () => ({ checkSelectiveRevision: vi.fn(), 
   getSelectivePreview: vi.fn(), listSelectiveVersions: vi.fn(), publishSelectiveRevision: vi.fn() }))
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
 vi.mock("./FactRevisionPanel", () => ({ FactRevisionPanel: () => <div>Fact comparison</div> }))
+vi.mock("./EditorialEstimateNote", () => ({ EditorialEstimateNote: ({ evidenceId }: { evidenceId: string }) => <div>Local estimate {evidenceId}</div> }))
+vi.mock("./EditorialContextNote", () => ({ EditorialContextNote: ({ evidenceId }: { evidenceId: string }) => <div>Local assessment {evidenceId}</div> }))
 
 let container: HTMLDivElement
 let root: Root
@@ -65,5 +67,16 @@ describe("selective publication", () => {
     await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === version.name)?.click())
     expect(container.textContent).toContain("Fact comparison")
     expect(getSelectivePreview).not.toHaveBeenCalled()
+  })
+  it("opens editorial evidence in the current environment, never at the official app URL", async () => {
+    const id = "f50a0000-0000-4000-8000-000000000001"
+    vi.mocked(getSelectivePreview).mockResolvedValue({ ...preview, changes: [{ ...preview.changes[0], sources: [{
+      name: "Editorial estimate", url: `https://cellarmanager.cellarcloud.workers.dev/catalog?editorial-evidence=${id}`,
+      part: "window", reviewStatus: "reviewed", reuseRight: "reuse-allowed",
+    }] }] })
+    await act(async () => root.render(<SelectiveRevisionPanel isOnline onPublished={vi.fn()} />))
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === version.name)?.click())
+    expect(container.textContent).toContain(`Local estimate ${id}`)
+    expect(container.querySelector('a[href*="cellarmanager.cellarcloud.workers.dev"]')).toBeNull()
   })
 })

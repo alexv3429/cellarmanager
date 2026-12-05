@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { exportFullProfileExchange, listFullProfileExchanges, previewFullProfileExchange } from "../data/drinkingWindowProfileExchange"
-import { SharedProfileLibrary } from "./SharedProfileLibrary"
+import { ImportedProfileContributions } from "./SharedProfileLibrary"
 
 vi.mock("../data/drinkingWindowProfileExchange", () => ({
   listFullProfileExchanges: vi.fn(), exportFullProfileExchange: vi.fn(), previewFullProfileExchange: vi.fn(),
@@ -34,7 +34,7 @@ afterEach(async () => { await act(async () => root.unmount()); container.remove(
 describe("shared profile library", () => {
   it("filters by type and accent-insensitive name and opens only the selected document", async () => {
     const review = vi.fn()
-    await act(async () => root.render(<SharedProfileLibrary isOnline onImport={vi.fn()} onReview={review} />))
+    await act(async () => root.render(<ImportedProfileContributions isOnline onImport={vi.fn()} onReview={review} />))
     const search = container.querySelector("input")!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "etoile")

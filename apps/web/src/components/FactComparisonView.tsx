@@ -1,5 +1,6 @@
 import type { FactComparisonChange, FactComparisonDetail } from "../data/commonLibraryFactRevisions"
 import { useLanguage } from "../i18n/useLanguage"
+import { EvidenceReference } from "./EvidenceReference"
 
 const origins: Record<string, string> = { documented_fact: "Documented fact", producer_statement: "Producer statement",
   editorial_estimate: "Editorial estimate", recommendation: "Recommendation" }
@@ -11,7 +12,7 @@ function FactDetail({ fact, heading }: { fact: FactComparisonDetail; heading: st
     {fact.color ? <p>{t("Color")}: {t(fact.color)}</p> : null}
     {fact.values.map((value) => <p key={value.label}>{t(value.label)}: {value.label === "Nature" || value.label === "Confidence" ? t(value.value) : value.value}</p>)}
     {fact.sources.length ? <details><summary>{t("Sources and rights")}</summary><ul>{fact.sources.map((source, index) => <li key={`${source.name}:${source.role}:${index}`}>
-      {source.url?.startsWith("https://") ? <a href={source.url}>{source.name}</a> : source.name}
+      <EvidenceReference name={source.name} url={source.url} />
       {` · ${t(source.role)} · ${t(source.status)} · ${t(source.rights)}`}
     </li>)}</ul></details> : <p>{t("No source is recorded for this fact.")}</p>}
   </div>

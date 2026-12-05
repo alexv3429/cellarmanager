@@ -61,12 +61,40 @@ export interface RestorePreview {
   changes: { action: "add" | "modify" | "remove"; identity: string; previous: SelectiveDates | null; target: SelectiveDates | null }[]
   factAware?: boolean; factSummary?: SelectiveImpact; factChanges?: FactComparisonChange[]
 }
+export interface HistoricalComparison {
+  summary: SelectiveImpact
+  changes: RestorePreview["changes"]
+  factSummary: SelectiveImpact
+  factChanges: FactComparisonChange[]
+}
 
 function dates(value: unknown): SelectiveDates | null {
   if (value === null) return null
   const row = object(value)
   return { first: number(row.first_trial_year), bestStart: number(row.best_start_year), bestEnd: number(row.best_end_year),
     vintage: number(row.vintage_year), formatMl: row.format_ml === null ? null : number(row.format_ml) }
+}
+function parseImpact(value: unknown): SelectiveImpact {
+  const row = object(value)
+  return { additions: number(row.additions), corrections: number(row.corrections), removals: number(row.removals), unchanged: number(row.unchanged) }
+}
+function parseRestoreChanges(value: unknown): RestorePreview["changes"] {
+  if (!Array.isArray(value)) throw new Error("Invalid selective reference response")
+  return value.map((value) => {
+    const row = object(value)
+    if (row.action !== "add" && row.action !== "modify" && row.action !== "remove") throw new Error("Invalid selective reference response")
+    const previous = dates(row.previous), target = dates(row.target)
+    const identity = [row.producer_name, row.product_name, row.appellation_name, row.region_name, target?.vintage ?? previous?.vintage]
+      .filter((part) => part !== null && part !== undefined && part !== "").join(" · ")
+    return { action: row.action, identity, previous, target }
+  })
+}
+
+export async function comparePublishedVersions(targetId: string, options: RpcOptions = {}): Promise<HistoricalComparison> {
+  const response = object(await call("compare_common_library_versions", { p_target_version_id: targetId }, options))
+  if (!Array.isArray(response.fact_changes)) throw new Error("Invalid selective reference response")
+  return { summary: parseImpact(response.summary), changes: parseRestoreChanges(response.changes),
+    factSummary: parseImpact(response.fact_summary), factChanges: response.fact_changes.map((value) => parseFactComparisonChange(value, "target")) }
 }
 
 export async function getSelectiveCandidate(id: string, options: RpcOptions = {}): Promise<SelectiveCandidate> {
@@ -182,14 +210,7 @@ export async function getRestorePreview(versionId: string, options: RpcOptions =
     factAware: response.fact_aware === true, factSummary, factChanges,
     summary: { additions: number(summary.additions), corrections: number(summary.corrections), removals: number(summary.removals), unchanged: number(summary.unchanged) },
     issues: response.issues.map((value) => text(object(value).issue_code)),
-    changes: response.changes.map((value) => {
-      const row = object(value)
-      if (row.action !== "add" && row.action !== "modify" && row.action !== "remove") throw new Error("Invalid selective reference response")
-      const before = dates(row.previous); const after = dates(row.target)
-      const identity = [row.producer_name, row.product_name, row.appellation_name, row.region_name, after?.vintage ?? before?.vintage]
-        .filter((part) => part !== null && part !== undefined && part !== "").join(" · ")
-      return { action: row.action, identity, previous: before, target: after }
-    }) }
+    changes: parseRestoreChanges(response.changes) }
 }
 export async function checkRestore(versionId: string, sha256: string, options: RpcOptions = {}): Promise<{ id: string; issues: number }> {
   const response = object(await call("check_common_library_restore", { p_version_id: versionId, p_expected_sha256: sha256 }, options))

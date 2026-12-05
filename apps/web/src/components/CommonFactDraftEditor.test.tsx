@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { correctModelledStructure, createGrapeDraft, createModelledStructure, createNarrativeDraft, createStructureDraft } from "../data/commonLibraryFacts"
 import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
 
-vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn(), createGrapeDraft: vi.fn(), createStructureDraft: vi.fn(), correctModelledStructure: vi.fn(), createModelledStructure: vi.fn() }))
+vi.mock("../data/commonLibraryFacts", () => ({ createNarrativeDraft: vi.fn(), createGrapeDraft: vi.fn(), createStructureDraft: vi.fn(), correctModelledStructure: vi.fn(), createModelledStructure: vi.fn(), getFactReviewFingerprint: vi.fn().mockResolvedValue("fingerprint") }))
+vi.mock("./CommonFactSourcePicker", () => ({ CommonFactSourcePicker: ({ revisionId }: { revisionId: string }) => <div>Choose a source for {revisionId}</div> }))
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })
 
@@ -28,6 +29,9 @@ describe("common fact editor", () => {
     await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
     expect(createNarrativeDraft).toHaveBeenCalledWith(expect.objectContaining({ subjectId: "p", predecessorId: "old",
       firstVintage: 2020, lastVintage: 2022, color: "red", confidence: 0.8, language: "en", content: "Corrected history" }))
+    expect(container.textContent).toContain("Choose a source for new")
+    expect(saved).not.toHaveBeenCalled()
+    await act(async () => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Finish and return to the profile")!.click())
     expect(saved).toHaveBeenCalledOnce()
     await act(async () => root.unmount()); container.remove()
   })

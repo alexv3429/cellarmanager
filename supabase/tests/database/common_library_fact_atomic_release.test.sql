@@ -230,6 +230,19 @@ select ok(exists(select 1 from private.common_library_fact_version_members where
  'A correction replaces only its predecessor and preserves the other fact');
 select ok(exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.second_version')::uuid and revision_id=current_setting('app.first_fact')::uuid),
  'The earlier published version still references its original fact');
+select set_config('app.restore_plan_count',(select count(*)::text from private.drinking_window_restore_plans),true);
+set local role authenticated;
+select is((public.compare_common_library_versions(current_setting('app.second_version')::uuid)->'fact_summary'->>'corrections')::integer,1,
+ 'Published versions can be compared before preparing a restore');
+select is((public.compare_common_library_versions(current_setting('app.second_version')::uuid)->'fact_summary'->>'unchanged')::integer,1,
+ 'Read-only comparison preserves and reports unrelated facts');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
+select throws_ok($test$select public.compare_common_library_versions(current_setting('app.second_version')::uuid)$test$,
+ '42501','An active curator grant for this profile type is required','A non-curator cannot compare publication history');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
+reset role;
+select is((select count(*) from private.drinking_window_restore_plans),current_setting('app.restore_plan_count')::bigint,
+ 'Read-only comparison does not create a restore plan');
 set local role authenticated;
 select ok(not ((public.get_common_library_subject_facts('producer','fa750000-0000-4000-8000-000000000003',50,0)->'items') @>
  jsonb_build_array(jsonb_build_object('id',current_setting('app.first_fact')::uuid)))
