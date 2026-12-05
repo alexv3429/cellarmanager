@@ -1,5 +1,34 @@
 # Gate 5 — delivery assessment and operational checklist
 
+**5 December follow-up — not yet accepted.** The owner completed a functional
+walkthrough on the isolated Mac bench: a fictional fact/source was created and
+reviewed, selective version 6 published, version 5 restored as version 7,
+and a fictional producer contribution reimported without an apparent duplicate.
+Those operations affected the local test database only. The owner did **not**
+accept the administration's ergonomics. This PR continues to address that
+feedback; the official version, desktop/iPhone acceptance, real publication
+and engine activation are still outstanding. The intermittent future-issued
+JWT was not reproduced during a local clock/auth check; no authentication
+relaxation or speculative fix has been introduced.
+
+The 2 December remote inventory below is historical. Three additional local
+PR migrations now follow it, in this order:
+
+```text
+20261205120000_profile_exact_place_suggestions.sql
+20261205130000_compare_published_library_versions.sql
+20261205140000_common_library_work_queue.sql
+```
+
+All three add or replace curator-gated read-only RPCs; none publishes a
+version or modifies knowledge, drafts, or households. If the remote ledger
+is unchanged since 2 December, the candidate set is 49 migrations, not 46.
+That is an inference, **not a fresh remote observation**: before seeking
+authorization, repeat the project identity, ledger and dry-run checks and
+rehearse the exact observed set on a freshly verified isolated backup. A
+rollback requires a separately reviewed compensating migration or restored
+function definitions; deleting a ledger entry alone is not rollback.
+
 Status: **not yet delivered or accepted**. This assessment distinguishes
 implemented local functionality from the remaining production and device
 checks. It is not authorization to migrate, publish, activate or merge.
@@ -100,14 +129,19 @@ manual-entry, spreadsheet, OCR and pairing integrations.
   harness refuses to run except on `127.0.0.1` with its exact isolated local
   Supabase endpoint; it still checks the real curator permission and invokes
   real RPCs, and is not included as an application production entry point.
-- **Open acceptance:** a functional, securely accessible isolated environment
-  is still needed for the owner's own computer and physical iPhone review,
-  including imports, decisions and restoration. The existing hosted UX demo
-  is fictional and read-only; it cannot satisfy that requirement. The local
-  writable harness is bound to the Mac's loopback interface and is not an
-  iPhone test link. An actual iPhone/desktop owner review and the final
-  official-app checks remain mandatory; a simulated viewport is not a
-  substitute.
+- **Open acceptance:** the owner completed a functional walkthrough on the
+  writable Mac bench, but did not accept the ergonomics. On 5 December the
+  agent additionally exercised a synthetic correction, reused a reviewed
+  source, published that correction selectively as local version 9 and
+  restored the former test reference as local version 10. The displayed
+  before/after comparison and unrelated facts were checked. A 390 px check
+  of the work list had a 390 px document width; it is not a physical iPhone
+  test. The browser file-chooser automation stalled, so an agent-driven
+  first-step file upload has not been verified; the owner had previously
+  reimported a fictional profile successfully. The owner has accepted
+  deferring a physical iPhone check to controlled official deployment if a
+  simple isolated phone connection proves disproportionate. Ergonomic owner
+  acceptance and official desktop/iPhone checks remain mandatory.
 
 ## Exact remote migration inventory — observed 2 December
 

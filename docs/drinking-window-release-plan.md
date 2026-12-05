@@ -122,17 +122,37 @@ separates the old whole-draft workflow from selective publication, suggests
 only unique exact canonical place matches automatically, presents imported
 source leads as unverified, keeps internal editorial notes on the current
 environment, and allows read-only comparison before preparing restoration.
-The two accompanying read-only SQL functions have been applied only to the
+The three accompanying read-only SQL functions have been applied only to the
 isolated test database. Its counts of versions, windows, facts, sources and
 restore plans were unchanged; production was not touched. The intermittent
 future-issued JWT could not be reproduced: local database, auth and host
 clocks agreed during the check, which does not establish a root cause.
 
-Further work remains before asking for ergonomic acceptance: complete and
-test the four-step import and its consolidated summary, an actionable shared
-work queue and dashboard counters, and the remaining copy/advanced controls;
-verify all changes in the refreshed Mac bench. Do not mark Gate 5 complete,
-publish a profile or merge the PR on the strength of the partial changes.
+The follow-up now retains the user in the four-stage import flow, offers
+per-item-guarded bulk preparation of compatible supported knowledge and shows
+an outcome summary without treating drafts as approvals. The work area lists
+unreviewed SQL knowledge with direct links, detected unconfirmed or ambiguous
+import identities, existing identity requests and proposals; dashboard counts
+distinguish those facts from selective revisions.
+Thematic fact grouping, source feedback, reviewed-reason reuse and history
+comparison are available. Unsupported import content stays in the source
+contribution. Tests include a mixed compatible/conflict batch and curator-only
+queue access; a populated local test database also exposed and led to fixes
+for nine baseline-dependent SQL assertions.
+
+On the isolated Mac bench, the agent reviewed and selectively published a
+fictional correction as version 9, then restored the earlier fictional state
+as version 10. The import contribution was examined, its compatible facts
+reused without approval, and an existing-window summary checked. A 390 px
+viewport showed no horizontal overflow on the work list. The automated file
+chooser stalled, so an agent-driven upload from the first step remains
+unverified; the owner had previously successfully reimported a test profile.
+An actual iPhone and the owner's ergonomic acceptance remain pending. The
+identity scan reports unconfirmed producer/place identities and detected
+ambiguous cuvées and links to the profile's review. It does not claim to find
+every missing match within a document; those can surface in the full import
+preview. Do not mark Gate 5 complete, publish a real profile or
+merge on the strength of these local results.
 
 - [x] Rehearse the pending migration and guarded function rollback on a separately restored local copy; synthetic publication and emergency-disablement tests pass on that copy.
 - [ ] Deploy validated schema and code; record versions and migration evidence.

@@ -13,8 +13,9 @@ export function CommonFactSourcePicker({ revisionId, fingerprint, onSaved }: { r
   const [query, setQuery] = useState("")
   const [activeQuery, setActiveQuery] = useState("")
   const [error, setError] = useState("")
+  const [message, setMessage] = useState("")
   async function load(search = "", append = false) {
-    setBusy(true); setError("")
+    setBusy(true); setError(""); setMessage("")
     try { const page = await getFactSources(revisionId, { query: search, offset: append ? sources?.length ?? 0 : 0 })
       setSources((current) => append ? [...(current ?? []), ...page.items] : page.items)
       setActiveQuery(search); setHasMore(page.hasMore); if (!append) setSelected("") }
@@ -22,8 +23,8 @@ export function CommonFactSourcePicker({ revisionId, fingerprint, onSaved }: { r
     finally { setBusy(false) }
   }
   async function attach() {
-    setBusy(true); setError("")
-    try { await attachFactSource(revisionId, selected); onSaved() }
+    setBusy(true); setError(""); setMessage("")
+    try { await attachFactSource(revisionId, selected); setSources(null); setMessage(t("Source attached. The information still needs review and is not published.")); onSaved() }
     catch (caught: unknown) { setError(caught instanceof Error ? caught.message : "Unable to attach this source") }
     finally { setBusy(false) }
   }
@@ -43,6 +44,7 @@ export function CommonFactSourcePicker({ revisionId, fingerprint, onSaved }: { r
       <button type="button" disabled={busy} onClick={() => setSources(null)}>{t("Close")}</button>
     </>}
     {fingerprint ? <CommonFactSourceAssessment revisionId={revisionId} fingerprint={fingerprint} onSaved={onSaved} /> : null}
+    {message ? <Notice role="status" tone="success">{message}</Notice> : null}
     {error ? <Notice tone="warning" role="alert">{t(error)}</Notice> : null}
   </div>
 }

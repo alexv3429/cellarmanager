@@ -79,6 +79,18 @@ afterEach(async () => {
 })
 
 describe("complete profile exchange", () => {
+  it("offers a final report when all windows already exist, without creating or approving any", async () => {
+    vi.mocked(previewProfileStaging).mockResolvedValue({ profileId: "profile", versionId: "draft", previewSha256: "hash",
+      ready: 0, unchanged: 1, quarantined: 0, items: [{ key: "existing", name: "Synthetic wine", status: "unchanged", reason: null,
+        rationale: null, canonicalId: null, firstTrialYear: 2026, bestStartYear: 2029, bestEndYear: 2036, sourceUrls: [], children: [] }] })
+    await act(async () => root.render(<FullProfileExchangePanel isOnline mode="review" initialProfileId="profile" />))
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Continue to proposed changes")?.click())
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Preview mapping and changes")?.click())
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Finish without preparing additional windows")?.click())
+    expect(container.textContent).toContain("Import preparation summary")
+    expect(container.textContent).toContain("Already present: 1")
+    expect(stageSelectedProfileWindows).not.toHaveBeenCalled()
+  })
   it("uses unique exact place matches automatically without overriding reviewed mappings", async () => {
     vi.mocked(suggestProfilePlaces).mockResolvedValue({ regions: [
       { kind: "region", sourceName: "Beaujolais", targetId: "region", targetName: "Beaujolais", reason: "exact_canonical" },

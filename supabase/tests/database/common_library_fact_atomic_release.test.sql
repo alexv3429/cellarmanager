@@ -49,6 +49,8 @@ insert into public.enrichment_researched_fact_claim_evidence(claim_id,evidence_i
  values('fa750000-0000-4000-8000-000000000025','fa750000-0000-4000-8000-000000000026');
 update private.drinking_window_runtime_switch set enabled=false,version_id=null where singleton;
 select set_config('app.initial_active',coalesce((select id::text from public.drinking_window_reference_versions where status='active'),''),true);
+select set_config('app.initial_fact_count',(select count(*)::text from private.common_library_fact_version_members m
+ join public.drinking_window_reference_versions v on v.id=m.version_id and v.status='active'),true);
 set local role authenticated;
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
 select throws_ok($test$select public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')$test$,
@@ -63,9 +65,20 @@ select is(jsonb_array_length(public.get_published_common_library_facts('product'
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
 select set_config('app.first_fact',(public.create_common_library_narrative_draft('fa750000-0000-4000-8000-000000000010',
  'producer','fa750000-0000-4000-8000-000000000003','producer_statement','history','Synthetic first history','fr')->>'revision_id'),true);
+select ok((public.get_common_library_work_queue(0,50)->'items') @> jsonb_build_array(jsonb_build_object(
+ 'id',current_setting('app.first_fact')::uuid,'kind','producer','subject_id','fa750000-0000-4000-8000-000000000003'::uuid,'has_support',false)),
+ 'An unpublished fact without a source appears in the curator work list');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
+select throws_ok($test$select public.get_common_library_work_queue(0,50)$test$,'42501',
+ 'An active curator grant for this profile type is required','The common work list is not accessible to a regular user');
+set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';
 select public.attach_common_library_fact_evidence(current_setting('app.first_fact')::uuid,'fa750000-0000-4000-8000-000000000006','supports');
+select ok((public.get_common_library_work_queue(0,50)->'items') @> jsonb_build_array(jsonb_build_object(
+ 'id',current_setting('app.first_fact')::uuid,'has_support',true)), 'An attached source is reported without approving the fact');
 select set_config('app.first_fact_hash',public.get_common_library_fact_review(current_setting('app.first_fact')::uuid)->>'content_sha256',true);
 select public.review_common_library_fact(current_setting('app.first_fact')::uuid,current_setting('app.first_fact_hash'),'Synthetic source checked carefully.');
+select ok(not ((public.get_common_library_work_queue(0,50)->'items') @> jsonb_build_array(jsonb_build_object(
+ 'id',current_setting('app.first_fact')::uuid))), 'Reviewed information leaves the work list');
 select set_config('app.first_version',(public.prepare_common_library_fact_revision('fa750000-0000-4000-8000-000000000011',
  current_setting('app.first_fact')::uuid,current_setting('app.first_fact_hash'),'Add synthetic history to common reference.')->>'version_id'),true);
 select ok((public.get_common_library_selective_revisions()->'items') @> jsonb_build_array(
@@ -154,7 +167,7 @@ select throws_ok($test$select public.publish_common_library_fact_revision(curren
 reset role;
 select is((select enabled from private.drinking_window_runtime_switch where singleton),false,
  'Publishing knowledge does not activate a disabled drinking-window engine');
-select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.first_version')::uuid),1::bigint,
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.first_version')::uuid),current_setting('app.initial_fact_count')::bigint+1,
  'The first common version contains exactly its selected fact');
 set local role authenticated;
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
@@ -177,12 +190,12 @@ select set_config('app.second_preview',public.preview_common_library_fact_revisi
 select is((public.preview_common_library_fact_revision(current_setting('app.second_version')::uuid)->'fact_summary'->>'additions')::integer,
  1,'The fact release comparison reports the selected addition');
 select is((public.preview_common_library_fact_revision(current_setting('app.second_version')::uuid)->'fact_summary'->>'unchanged')::integer,
- 1,'The fact release comparison counts the preserved information');
+ current_setting('app.initial_fact_count')::integer+1,'The fact release comparison counts the preserved information');
 select set_config('app.second_check',(public.check_common_library_fact_revision(current_setting('app.second_version')::uuid,
  current_setting('app.second_preview'))->>'check_id'),true);
 select public.publish_common_library_fact_revision(current_setting('app.second_version')::uuid,current_setting('app.second_preview'),current_setting('app.second_check')::uuid);
 reset role;
-select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.second_version')::uuid),2::bigint,
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.second_version')::uuid),current_setting('app.initial_fact_count')::bigint+2,
  'A second release preserves the existing fact and adds only the selected one');
 select ok((select enabled and version_id=current_setting('app.second_version')::uuid from private.drinking_window_runtime_switch where singleton),
  'An already enabled engine follows the complete new reference');
@@ -234,7 +247,7 @@ select set_config('app.restore_plan_count',(select count(*)::text from private.d
 set local role authenticated;
 select is((public.compare_common_library_versions(current_setting('app.second_version')::uuid)->'fact_summary'->>'corrections')::integer,1,
  'Published versions can be compared before preparing a restore');
-select is((public.compare_common_library_versions(current_setting('app.second_version')::uuid)->'fact_summary'->>'unchanged')::integer,1,
+select is((public.compare_common_library_versions(current_setting('app.second_version')::uuid)->'fact_summary'->>'unchanged')::integer,current_setting('app.initial_fact_count')::integer+1,
  'Read-only comparison preserves and reports unrelated facts');
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
 select throws_ok($test$select public.compare_common_library_versions(current_setting('app.second_version')::uuid)$test$,
@@ -252,13 +265,13 @@ select ok(not ((public.get_common_library_subject_facts('producer','fa750000-000
 select set_config('app.restore_version',(public.prepare_common_library_restore('fa750000-0000-4000-8000-000000000016',
  current_setting('app.second_version')::uuid,'Restore synthetic earlier combined reference.')->>'version_id'),true);
 select ok((public.get_common_library_publication_history()->'items') @> jsonb_build_array(
- jsonb_build_object('version_id',current_setting('app.third_version')::uuid,'fact_count',2)),
+ jsonb_build_object('version_id',current_setting('app.third_version')::uuid,'fact_count',current_setting('app.initial_fact_count')::integer+2)),
  'Publication history includes the number of common facts');
 select is((public.preview_common_library_restore(current_setting('app.restore_version')::uuid)->>'fact_aware')::boolean,true,
  'The normal restore screen receives a combined comparison');
 select is((public.preview_common_library_fact_restore(current_setting('app.restore_version')::uuid)->'fact_summary'->>'corrections')::integer,1,
  'The restore comparison shows the exact changed fact');
-select is((public.preview_common_library_fact_restore(current_setting('app.restore_version')::uuid)->'fact_summary'->>'unchanged')::integer,1,
+select is((public.preview_common_library_fact_restore(current_setting('app.restore_version')::uuid)->'fact_summary'->>'unchanged')::integer,current_setting('app.initial_fact_count')::integer+1,
  'The restore comparison shows the unrelated fact as unchanged');
 select set_config('app.restore_preview',public.preview_common_library_restore(current_setting('app.restore_version')::uuid)->>'content_sha256',true);
 select set_config('app.restore_check',(public.check_common_library_restore(current_setting('app.restore_version')::uuid,
@@ -349,7 +362,7 @@ select set_config('app.appellation_preview',public.preview_common_library_fact_r
 select set_config('app.appellation_check',(public.check_common_library_fact_revision(current_setting('app.appellation_version')::uuid,current_setting('app.appellation_preview'))->>'check_id'),true);
 select public.publish_common_library_fact_revision(current_setting('app.appellation_version')::uuid,current_setting('app.appellation_preview'),current_setting('app.appellation_check')::uuid);
 reset role;
-select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.appellation_version')::uuid),4::bigint,
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.appellation_version')::uuid),current_setting('app.initial_fact_count')::bigint+4,
  'Regional and appellation releases preserve producer knowledge');
 set local role authenticated;
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000002';
@@ -412,7 +425,7 @@ reset role;
 select ok(not exists(select 1 from private.common_library_fact_version_members where version_id=current_setting('app.fact_removal')::uuid
  and revision_id=current_setting('app.region_fact')::uuid) and exists(select 1 from public.common_library_fact_revisions
  where id=current_setting('app.region_fact')::uuid),'The fact is excluded from the new reference but preserved in history');
-select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.fact_removal')::uuid),3::bigint,
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.fact_removal')::uuid),current_setting('app.initial_fact_count')::bigint+3,
  'The three unrelated facts remain published');
 set local role authenticated;
 select set_config('app.fact_undo',(public.prepare_common_library_restore('fa750000-0000-4000-8000-000000000041',
@@ -447,7 +460,7 @@ $$;
 reset role;
 select is((select count(*) from private.common_library_fact_version_members m join public.drinking_window_reference_versions v
  on v.id=m.version_id and v.status='active'),0::bigint,'The last fact can be removed without creating a null manifest member');
-select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.fact_undo')::uuid),4::bigint,
+select is((select count(*) from private.common_library_fact_version_members where version_id=current_setting('app.fact_undo')::uuid),current_setting('app.initial_fact_count')::bigint+4,
  'Emptying the current manifest does not erase the earlier four-fact history');
 select * from finish();
 rollback;

@@ -408,7 +408,7 @@ export const frenchText: Readonly<Record<string, string>> = {
   "Back to identities": "Retour aux correspondances",
   "Back to proposed changes": "Retour aux modifications proposées",
   "Continue to approval": "Continuer vers l’approbation",
-  "Importing does not publish dates. Existing reviewed mappings are reused when available.": "L’import ne publie aucune date. Les correspondances déjà vérifiées pour le même fichier sont réutilisées lorsqu’elles sont disponibles.",
+  "Importing does not publish dates. Existing reviewed mappings are reused when available.": "L’import ne publie aucune date. Les correspondances déjà vérifiées et toujours compatibles sont réutilisées lorsqu’elles sont disponibles.",
   "Other import tools": "Autres outils d’import",
   "Review dates and sources": "Examiner les dates et leurs sources",
   "Previous versions remain unchanged. Copy one into a draft and review it before any publication.": "Les versions précédentes restent inchangées. Copiez-en une dans un brouillon et examinez-la avant toute publication.",

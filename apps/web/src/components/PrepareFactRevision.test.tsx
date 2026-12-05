@@ -11,6 +11,17 @@ vi.mock("../data/commonLibraryFactRevisions", () => ({ prepareFactRevision: vi.f
 vi.mock("../i18n/useLanguage", () => ({ useLanguage: () => ({ t: (value: string) => value }) }))
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })
 describe("preparing a fact for publication", () => {
+  it("suggests the previously recorded review reason without preparing automatically", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+    const container = document.createElement("div"), root = createRoot(container)
+    document.body.append(container)
+    await act(async () => root.render(<PrepareFactRevision factId="fact" isOnline reviewReason="Checked source and scope carefully" onPrepared={() => {}} />))
+    await act(async () => container.querySelector("button")!.click())
+    expect(container.querySelector("textarea")!.value).toBe("Checked source and scope carefully")
+    expect(container.textContent).toContain("The reason from the information review is suggested")
+    expect(prepareFactRevision).not.toHaveBeenCalled()
+    await act(async () => root.unmount()); container.remove()
+  })
   it("requires a reason and stages only the selected reviewed fact", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
     vi.mocked(getFactReviewFingerprint).mockResolvedValue("observed-hash"); vi.mocked(prepareFactRevision).mockResolvedValue("revision")

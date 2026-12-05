@@ -17,8 +17,8 @@ function category(item: CommonFact): string {
   return item.family === "grape" ? "Grape" : item.family === "structure" ? "Sensory profile" : item.values[0]?.label ?? "Other common knowledge"
 }
 
-export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
-  subject: CommonSubject; isOnline: boolean; onRevisionPrepared?: (versionId: string) => void
+export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared, focusFactId }: {
+  subject: CommonSubject; isOnline: boolean; onRevisionPrepared?: (versionId: string) => void; focusFactId?: string
 }) {
   const { t } = useLanguage()
   const [items, setItems] = useState<CommonFact[]>([])
@@ -31,12 +31,23 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
     if (!isOnline) return
     let cancelled = false
     setLoading(true); setError(""); setItems([])
-    void getCommonSubjectFacts(subject.kind, subject.id).then((page) => {
+    void (async () => {
+      let page = await getCommonSubjectFacts(subject.kind, subject.id), all = page.items
+      while (focusFactId && !all.some((item) => item.id === focusFactId) && page.hasMore && all.length < 10000) {
+        page = await getCommonSubjectFacts(subject.kind, subject.id, all.length)
+        all = [...all, ...page.items]
+      }
+      return { items: all, hasMore: page.hasMore }
+    })().then((page) => {
       if (!cancelled) { setItems(page.items); setHasMore(page.hasMore) }
     }).catch((caught: unknown) => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to read common knowledge") })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [subject.id, subject.kind, isOnline, revision])
+  }, [subject.id, subject.kind, isOnline, revision, focusFactId])
+  useEffect(() => {
+    if (focusFactId && items.some((item) => item.id === focusFactId))
+      document.getElementById(`common-fact-${focusFactId}`)?.scrollIntoView?.({ block: "center" })
+  }, [focusFactId, items])
   async function more() {
     setLoading(true); setError("")
     try { const page = await getCommonSubjectFacts(subject.kind, subject.id, items.length)
@@ -59,7 +70,8 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
       {([true, false] as const).map((published) => {
       const selected = items.filter((item) => item.published === published && category(item) === group)
       return selected.length ? <div key={String(published)}><p><strong>{t(published ? "Published reference" : "Changes in preparation")}</strong></p>
-        <ul className="drinking-window-review-list">{selected.map((item) => <li key={item.id}>
+        <ul className="drinking-window-review-list">{selected.map((item) => <li key={item.id} id={`common-fact-${item.id}`}>
+          {item.id === focusFactId ? <strong>{t("Information selected from the work list")}</strong> : null}
           <strong>{t(originLabels[item.origin] ?? item.origin)} · {t(item.status)}</strong>
           {!published && item.predecessorId && items.some((other) => other.id === item.predecessorId && other.published)
             ? <span>{t("Revision of published information")}</span> : null}
@@ -79,7 +91,7 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared }: {
             <CommonFactReview revisionId={item.id} fingerprint={item.reviewFingerprint}
               onSaved={() => setRevision((value) => value + 1)} /> : null}
           {item.status === "reviewed" && !item.published && onRevisionPrepared ?
-            <PrepareFactRevision factId={item.id} isOnline={isOnline} onPrepared={onRevisionPrepared} /> : null}
+            <PrepareFactRevision factId={item.id} isOnline={isOnline} onPrepared={onRevisionPrepared} reviewReason={item.reviewReason} /> : null}
           {item.published && onRevisionPrepared ? <PrepareFactRemoval factId={item.id} isOnline={isOnline} onPrepared={onRevisionPrepared} /> : null}
         </li>)}</ul></div> : null
     })}</div>)}

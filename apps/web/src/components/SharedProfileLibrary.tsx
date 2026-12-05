@@ -5,12 +5,15 @@ import { exportFullProfileExchange, listFullProfileExchanges, previewFullProfile
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
 import { CanonicalReferenceBrowser } from "./CanonicalReferenceBrowser"
+import type { CommonWorkItem } from "../data/commonLibraryWork"
 
 interface Props {
   isOnline: boolean
   onImport: () => void
   onReview: (id: string) => void
   onRevisionPrepared?: (versionId: string) => void
+  initialTask?: CommonWorkItem | null
+  initialQuery?: string
 }
 
 function normalized(value: string) {
@@ -115,6 +118,6 @@ export function SharedProfileLibrary(props: Props) {
   const { t } = useLanguage()
   return <section className="shared-profile-library">
     <h3>{t("Profile library")}</h3>
-    <CanonicalReferenceBrowser isOnline={props.isOnline} onRevisionPrepared={props.onRevisionPrepared} />
+    <CanonicalReferenceBrowser isOnline={props.isOnline} onRevisionPrepared={props.onRevisionPrepared} initialTask={props.initialTask} initialQuery={props.initialQuery} />
   </section>
 }

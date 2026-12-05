@@ -7,6 +7,8 @@ import { getDrinkingWindowReviewWorkspace, saveDrinkingWindowCandidateReview,
   stageDrinkingWindowCandidateAsDraft } from "../data/drinkingWindowReview"
 import { getReferenceDrafts } from "../data/drinkingWindowReferenceDrafts"
 import { getReleaseWorkspace } from "../data/drinkingWindowReleaseWorkflow"
+import { getCommonLibraryWork } from "../data/commonLibraryWork"
+import { listSelectiveVersions } from "../data/selectiveReference"
 import { DrinkingWindowReviewWorkspace } from "./DrinkingWindowReviewWorkspace"
 
 vi.mock("../data/drinkingWindowReview", () => ({
@@ -16,6 +18,8 @@ vi.mock("../data/drinkingWindowReview", () => ({
 }))
 vi.mock("../data/drinkingWindowReferenceDrafts", () => ({ getReferenceDrafts: vi.fn() }))
 vi.mock("../data/drinkingWindowReleaseWorkflow", () => ({ getReleaseWorkspace: vi.fn() }))
+vi.mock("../data/commonLibraryWork", () => ({ getCommonLibraryWork: vi.fn() }))
+vi.mock("../data/selectiveReference", () => ({ listSelectiveVersions: vi.fn() }))
 vi.mock("./ReferenceDraftReview", () => ({ ReferenceDraftReview: () => <div>Reference drafts</div> }))
 vi.mock("./DrinkingWindowReleasePanel", () => ({ DrinkingWindowReleasePanel: ({ preferredVersionId }: {
   preferredVersionId?: string
@@ -27,8 +31,8 @@ vi.mock("./FullProfileExchangePanel", () => ({ FullProfileExchangePanel: ({ onSt
   onStaged: (versionId: string) => void
 }) => <button type="button" onClick={() => onStaged("staged-version")}>Complete profiles</button> }))
 vi.mock("./ProducerProfileImportPanel", () => ({ ProducerProfileImportPanel: () => <div>Producer profiles</div> }))
-vi.mock("./SharedProfileLibrary", () => ({ SharedProfileLibrary: ({ onReview }: { onReview: (id: string) => void }) =>
-  <button type="button" onClick={() => onReview("profile")}>Open a profile</button>,
+vi.mock("./SharedProfileLibrary", () => ({ SharedProfileLibrary: ({ onReview, initialTask }: { onReview: (id: string) => void; initialTask?: { subjectName: string } }) =>
+  <><button type="button" onClick={() => onReview("profile")}>Open a profile</button>{initialTask ? <div>Task: {initialTask.subjectName}</div> : null}</>,
   ImportedProfileContributions: () => <div>Imported contributions</div> }))
 
 const workspace = {
@@ -57,6 +61,9 @@ beforeEach(() => {
     versionId: "base-version", versionNumber: 2, subjects: [],
   }] })
   vi.mocked(getReleaseWorkspace).mockReset().mockResolvedValue({ canPublish: true, versions: [] })
+  vi.mocked(getCommonLibraryWork).mockReset().mockResolvedValue({ total: 1, withoutSupport: 1, hasMore: false,
+    items: [{ id: "f", kind: "producer", subjectId: "p", subjectName: "Synthetic producer", family: "narrative", hasSupport: false }] })
+  vi.mocked(listSelectiveVersions).mockReset().mockResolvedValue([])
   container = document.createElement("div")
   document.body.append(container)
   root = createRoot(container)
@@ -69,6 +76,13 @@ afterEach(async () => {
 })
 
 describe("curator drinking-window review workspace", () => {
+  it("shows reliable pending knowledge counts and opens the selected task", async () => {
+    await act(async () => root.render(<DrinkingWindowReviewWorkspace householdId="home" isOnline />))
+    expect(container.textContent).toContain("1 information entries to review")
+    await act(async () => [...container.querySelectorAll("nav button")].find((button) => button.textContent === "To review")?.click())
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Synthetic producer")?.click())
+    expect(container.textContent).toContain("Task: Synthetic producer")
+  })
   it("starts with a dashboard and separates daily tasks and history", async () => {
     await act(async () => root.render(<DrinkingWindowReviewWorkspace householdId="home" isOnline />))
     expect(container.textContent).toContain("At a glance")

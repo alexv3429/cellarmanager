@@ -4,10 +4,10 @@ import { prepareFactRevision } from "../data/commonLibraryFactRevisions"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
 
-export function PrepareFactRevision({ factId, isOnline, onPrepared }: { factId: string; isOnline: boolean; onPrepared: (versionId: string) => void }) {
+export function PrepareFactRevision({ factId, isOnline, onPrepared, reviewReason }: { factId: string; isOnline: boolean; onPrepared: (versionId: string) => void; reviewReason?: string | null }) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
-  const [reason, setReason] = useState("")
+  const [reason, setReason] = useState(reviewReason ?? "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const request = useRef(crypto.randomUUID())
@@ -21,6 +21,7 @@ export function PrepareFactRevision({ factId, isOnline, onPrepared }: { factId: 
   }
   return open ? <form className="common-fact-editor" onSubmit={(event) => void submit(event)}>
     <p>{t("Prepare only this verified information. You will review the exact change before publishing.")}</p>
+    {reviewReason ? <p>{t("The reason from the information review is suggested below; adjust it if needed.")}</p> : null}
     <label>{t("Why publish this change?")}
       <textarea required minLength={10} maxLength={2000} value={reason} disabled={busy}
         onChange={(event) => { setReason(event.target.value); request.current = crypto.randomUUID(); setError("") }} />

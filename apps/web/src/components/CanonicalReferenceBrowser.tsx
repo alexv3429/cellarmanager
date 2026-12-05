@@ -9,8 +9,9 @@ import { PrepareSelectiveWindow } from "./PrepareSelectiveWindow"
 import { PrepareWindowRemoval } from "./PrepareWindowRemoval"
 import { CommonFactsPanel } from "./CommonFactsPanel"
 import { EvidenceReference } from "./EvidenceReference"
+import type { CommonWorkItem } from "../data/commonLibraryWork"
 
-interface Props { isOnline: boolean; onRevisionPrepared?: (versionId: string) => void }
+interface Props { isOnline: boolean; onRevisionPrepared?: (versionId: string) => void; initialTask?: CommonWorkItem | null; initialQuery?: string }
 
 const kindLabels: Record<CommonSubjectKind, string> = {
   producer: "Producer", product: "Cuvée", release: "Vintage / release", package: "Bottle format",
@@ -53,17 +54,28 @@ function WindowList({ rows, isOnline, onChanged, onRevisionPrepared }: { rows: C
   </li>)}</ul>
 }
 
-export function CanonicalReferenceBrowser({ isOnline, onRevisionPrepared }: Props) {
+export function CanonicalReferenceBrowser({ isOnline, onRevisionPrepared, initialTask, initialQuery = "" }: Props) {
   const { t } = useLanguage()
   const [kind, setKind] = useState<CommonSearchKind>("producer")
-  const [input, setInput] = useState("")
-  const [query, setQuery] = useState("")
+  const [input, setInput] = useState(initialQuery)
+  const [query, setQuery] = useState(initialQuery)
   const [items, setItems] = useState<CommonSubject[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [selected, setSelected] = useState<CommonSubjectDetails | null>(null)
   const [stack, setStack] = useState<CommonSubject[]>([])
   const [loading, setLoading] = useState(isOnline)
   const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (!isOnline || !initialTask) return
+    let cancelled = false
+    setLoading(true)
+    void getCommonLibrarySubject(initialTask.kind, initialTask.subjectId).then((next) => {
+      if (!cancelled) { setSelected(next); setStack([]); setError("") }
+    }).catch((caught: unknown) => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to read this subject") })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [isOnline, initialTask])
 
   useEffect(() => {
     if (!isOnline) return
@@ -147,7 +159,7 @@ export function CanonicalReferenceBrowser({ isOnline, onRevisionPrepared }: Prop
         {selected.children.hasMore ? <button type="button" disabled={loading} onClick={() => void moreChildren()}>{t("Show more related identities")}</button> : null}
       </> : null}
       <CommonFactsPanel key={`${selected.subject.kind}:${selected.subject.id}`} subject={selected.subject} isOnline={isOnline}
-        onRevisionPrepared={onRevisionPrepared} />
+        onRevisionPrepared={onRevisionPrepared} focusFactId={initialTask?.subjectId === selected.subject.id ? initialTask.id : undefined} />
       <h5>{t("Drinking windows for this subject")}</h5>
       <p>{t("Published reference")}: {selected.windows.publishedCount} · {t("Changes in preparation")}: {selected.windows.draftCount}</p>
       {(["active", "draft"] as const).map((status) => {

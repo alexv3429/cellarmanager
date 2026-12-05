@@ -3,7 +3,8 @@
 **Update 2 December:** the one-migration procedure below is a historical
 record of the already authorized 30 November operation, not the next
 deployment procedure. The [current closure assessment](drinking-window-gate5-closure-assessment.md)
-records the 46 subsequently pending migrations, their exact inventory, current
+records the 46 migrations observed pending then, the three later local UX
+read-function migrations, current
 limitations, pilot scope and new authorization/backup/rollback checklist.
 No additional production operation is authorized by either document.
 
