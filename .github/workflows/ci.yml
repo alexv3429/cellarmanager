@@ -96,6 +96,9 @@ jobs:
       - name: Run concurrent invitation and membership acceptance
         run: npm run membership:acceptance
 
+      - name: Run concurrent common-reference publication acceptance
+        run: npm run reference:acceptance
+
   dependency-audit:
     name: Dependency audit
     runs-on: ubuntu-latest

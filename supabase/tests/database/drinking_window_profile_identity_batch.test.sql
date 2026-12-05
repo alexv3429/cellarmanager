@@ -33,7 +33,7 @@ select set_config('app.identity_batch_profile',
       "schema_version":"1.1.0","dataset_version":"1.0.0",
       "scope":"producer_independent_of_any_household",
       "status":"draft_for_curator_review",
-      "producer":{"name":"Jean-Marc Burgaud"},
+      "producer":{"id":"synthetic_producer","name":"Jean-Marc Burgaud","country":"France","region":"Beaujolais"},
       "cuvees":[{"id":"synthetic_reserve","name":"Morgon Synthetic Reserve",
         "aliases":["Morgon Reserve"],
         "region":"Beaujolais","appellation":"Morgon","color":"red"},
@@ -588,6 +588,71 @@ select is(public.get_reviewed_profile_identity_mappings(
 select is(public.get_reviewed_profile_identity_mappings(
     current_setting('app.identity_batch_profile')::uuid)#>>'{release_appellations,synthetic_reserve|2022}',
     null::text,'A mapping for an unselected vintage is not treated as a confirmed decision');
+select set_config('app.reimport_profile',(public.import_drinking_window_profile_exchange(
+    (select jsonb_set(document,'{dataset_version}','"1.0.1"'::jsonb)
+     from private.drinking_window_profile_exchanges where id=current_setting('app.identity_batch_profile')::uuid))->>'id'),true);
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.reimport_profile')::uuid)->>'producer_id',
+    current_setting('app.identity_batch_producer'),'A later matching profile reuses the confirmed canonical producer');
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.reimport_profile')::uuid)#>>'{cuvees,synthetic_reserve}',
+    (current_setting('app.reviewed_profile_map')::jsonb)#>>'{cuvees,synthetic_reserve}',
+    'An unchanged cuvée reuses its previously confirmed canonical identity');
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.reimport_profile')::uuid)#>>'{regions,Beaujolais}',
+    (current_setting('app.reviewed_profile_map')::jsonb)#>>'{regions,Beaujolais}',
+    'An unchanged region reuses its previously confirmed mapping');
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.reimport_profile')::uuid)#>>'{release_appellations,synthetic_reserve|2022}',
+    null::text,'A prior vintage-specific decision is never silently applied to a new exchange');
+insert into public.wine_reference_entities(id,entity_type) values ('fd000000-0000-4000-8000-000000000098','product');
+insert into public.wine_reference_products(id,producer_id,canonical_name)
+values ('fd000000-0000-4000-8000-000000000098',current_setting('app.identity_batch_producer')::uuid,'Synthetic conflicting cuvée');
+select set_config('app.conflicting_cuvee_profile',(public.import_drinking_window_profile_exchange(
+    (select jsonb_set(document,'{dataset_version}','"1.0.6"'::jsonb)
+     from private.drinking_window_profile_exchanges where id=current_setting('app.identity_batch_profile')::uuid))->>'id'),true);
+select set_config('app.conflicting_cuvee_map',jsonb_build_object('producer_id',current_setting('app.identity_batch_producer'),
+    'cuvees',jsonb_build_object('synthetic_reserve','fd000000-0000-4000-8000-000000000098'))::text,true);
+select public.create_drinking_window_profile_identity_batch(
+    current_setting('app.conflicting_cuvee_profile')::uuid,current_setting('app.conflicting_cuvee_map')::jsonb,
+    array['synthetic_reserve|2023'],public.preview_drinking_window_profile_identity_batch(
+      current_setting('app.conflicting_cuvee_profile')::uuid,current_setting('app.conflicting_cuvee_map')::jsonb,
+      array['synthetic_reserve|2023'])->>'plan_sha256',
+    'Synthetic test of conflicting prior cuvée identity decisions.',true);
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.reimport_profile')::uuid)#>>'{cuvees,synthetic_reserve}',
+    null::text,'Conflicting previous cuvée decisions are never silently reused');
+select set_config('app.renamed_profile',(public.import_drinking_window_profile_exchange(
+    (select jsonb_set(jsonb_set(document,'{dataset_version}','"1.0.2"'::jsonb),'{cuvees,0,name}','"Different Synthetic Cuvée"'::jsonb)
+     from private.drinking_window_profile_exchanges where id=current_setting('app.identity_batch_profile')::uuid))->>'id'),true);
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.renamed_profile')::uuid)#>>'{cuvees,synthetic_reserve}',
+    null::text,'A changed cuvée name requires a fresh decision');
+select set_config('app.different_producer',(public.import_drinking_window_profile_exchange(
+    (select jsonb_set(jsonb_set(document,'{dataset_version}','"1.0.3"'::jsonb),'{producer,id}','"different_producer"'::jsonb)
+     from private.drinking_window_profile_exchanges where id=current_setting('app.identity_batch_profile')::uuid))->>'id'),true);
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.different_producer')::uuid)->>'producer_id',
+    null::text,'A different producer identifier never inherits the old mapping');
+select public.create_drinking_window_profile_identity_batch(
+    current_setting('app.reimport_profile')::uuid,current_setting('app.identity_batch_map')::jsonb,
+    array['synthetic_reserve|2023'],public.preview_drinking_window_profile_identity_batch(
+      current_setting('app.reimport_profile')::uuid,current_setting('app.identity_batch_map')::jsonb,
+      array['synthetic_reserve|2023'])->>'plan_sha256',
+    'Synthetic test that a newer explicit mapping decision can clear an inherited choice.',true);
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.reimport_profile')::uuid)#>>'{cuvees,synthetic_reserve}',
+    null::text,'A cleared choice in the current exchange is not silently restored from an older document');
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.reimport_profile')::uuid)#>>'{regions,Beaujolais}',
+    null::text,'A cleared current region choice is not silently restored from an older document');
+insert into public.wine_reference_entities(id,entity_type) values ('fd000000-0000-4000-8000-000000000099','producer');
+insert into public.wine_reference_producers(id,canonical_name) values ('fd000000-0000-4000-8000-000000000099','Synthetic conflicting producer');
+select set_config('app.conflicting_profile',(public.import_drinking_window_profile_exchange(
+    (select jsonb_set(document,'{dataset_version}','"1.0.4"'::jsonb)
+     from private.drinking_window_profile_exchanges where id=current_setting('app.identity_batch_profile')::uuid))->>'id'),true);
+select public.create_drinking_window_profile_identity_batch(
+    current_setting('app.conflicting_profile')::uuid,'{"producer_id":"fd000000-0000-4000-8000-000000000099"}'::jsonb,
+    array['synthetic_reserve|2023'],public.preview_drinking_window_profile_identity_batch(
+      current_setting('app.conflicting_profile')::uuid,'{"producer_id":"fd000000-0000-4000-8000-000000000099"}'::jsonb,
+      array['synthetic_reserve|2023'])->>'plan_sha256',
+    'Synthetic test of a conflicting prior producer identity decision.',true);
+select set_config('app.ambiguous_profile',(public.import_drinking_window_profile_exchange(
+    (select jsonb_set(document,'{dataset_version}','"1.0.5"'::jsonb)
+     from private.drinking_window_profile_exchanges where id=current_setting('app.identity_batch_profile')::uuid))->>'id'),true);
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.ambiguous_profile')::uuid)->>'producer_id',
+    null::text,'Conflicting previous producer decisions are never silently reused');
 select set_config('request.jwt.claim.sub','fd000000-0000-4000-8000-000000000002',true);
 select throws_ok($test$
     select public.get_reviewed_profile_identity_mappings(

@@ -169,7 +169,8 @@
       ],
       "properties": {
         "canonical_source_of_truth": {
-          "const": "this_JSON_only"
+          "description": "Legacy v1 exchange marker only. It identifies this file as the source for this contribution, not as the operational reference library; validated common knowledge is maintained in PostgreSQL.",
+          "enum": ["this_JSON_only", "cellarmanager_postgresql"]
         },
         "review_required": {
           "const": true

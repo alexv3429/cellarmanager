@@ -1,0 +1,6 @@
+{
+  // Static, synthetic UX preview only: no worker code, database bindings,
+  // production secrets, schedules or routes. Assets are passed explicitly.
+  "name": "codex-gate5-ux-demo-20261130-cellarmanager",
+  "compatibility_date": "2026-08-27"
+}

@@ -51,7 +51,7 @@
     }
   ],
   "import_policy": {
-    "canonical_source_of_truth": "this_JSON_only",
+    "canonical_source_of_truth": "cellarmanager_postgresql",
     "review_required": true,
     "no_direct_household_inventory_write": true,
     "no_direct_production_publication": true,

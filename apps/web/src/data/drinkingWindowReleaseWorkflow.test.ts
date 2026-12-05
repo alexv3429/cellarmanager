@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from "vitest"
 import { getReleaseWorkspace, previewPublicationImpact } from "./drinkingWindowReleaseWorkflow"
 
+it("accepts the pre-migration workspace response from the currently deployed schema", async () => {
+  const rpc = vi.fn().mockResolvedValue({ data: { can_publish: true, versions: [
+    { version_id: "draft", version_number: 2, status: "draft", row_count: 4, latest_preflight: null },
+    { version_id: "active", version_number: 1, status: "active", row_count: 3, latest_preflight: null },
+  ] }, error: null })
+  const workspace = await getReleaseWorkspace({ rpc })
+  expect(workspace.versions.map(({ status }) => status)).toEqual(["draft", "active"])
+  expect(rpc).toHaveBeenCalledWith("get_drinking_window_release_workspace", {})
+})
+
 it("accepts previous versions while rejecting unknown lifecycle states", async () => {
   const version = { version_id: "older", version_number: 1, status: "superseded", row_count: 3, latest_preflight: null }
   const rpc = vi.fn().mockResolvedValue({ data: { can_publish: true, versions: [version] }, error: null })

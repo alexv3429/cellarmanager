@@ -7,6 +7,7 @@ import {
   type DraftRowCorrection,
 } from "../data/drinkingWindowDraftCorrections"
 import { useLanguage } from "../i18n/useLanguage"
+import { EvidenceReference } from "./EvidenceReference"
 import { DraftSourceIntakePanel } from "./DraftSourceIntakePanel"
 import { Notice } from "./Notice"
 
@@ -129,7 +130,7 @@ export function DraftRowCorrectionEditor({ versionId, rowId, subjectHash, isOnli
       <p>{t("One reviewed source supports the whole three-date window.")}</p>
       {row.linked.length ? <ul>{row.linked.filter((link, index, links) =>
         links.findIndex((other) => other.evidenceId === link.evidenceId) === index).map((link) => <li key={link.evidenceId}>
-        {link.sourceUrl ? <a href={link.sourceUrl} target="_self">{link.sourceName}</a> : link.sourceName}
+        <EvidenceReference name={link.sourceName} url={link.sourceUrl} />
         {" · "}{t(link.reviewStatus)} · {t(link.reuseRight)}
         {row.linked.some((other) => other.evidenceId === link.evidenceId
           && other.evidenceRole === "supports" && (other.claimPart === "first_trial" || other.claimPart === "optimal_period"))

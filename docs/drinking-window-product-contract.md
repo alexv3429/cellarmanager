@@ -1,6 +1,6 @@
 # Drinking windows — product contract and execution plan
 
-**Status: owner-confirmed contract, clarified 25 November 2026.** This is
+**Status: owner-confirmed contract, clarified 30 November 2026.** This is
 the single product definition for the drinking-window feature. It records the
 owner's requested end state, not a claim that the current application already
 does it. The [living release record](drinking-window-release-plan.md) tracks
@@ -9,9 +9,99 @@ conflict with this contract, this contract governs the target; the older text
 must be reconciled before general release. A passing PR is not a released
 feature.
 
+## Binding architecture — common reference library, 30 November 2026
+
+The CellarManager reference library is a durable, evolving **common knowledge
+base**, independent of any household. It is not a list of uploaded files and
+is not limited to drinking windows. Its operational source of truth is the
+normalized relational SQL reference in Supabase PostgreSQL, logically and
+securely separated from household data within the preferred single database.
+It must be directly queryable by subject and relationship through authorized
+SQL/API access. JSON is an import/export and provenance format, not the runtime
+reference; retaining the original JSON does not replace relationally integrated
+knowledge. See [ADR 009](adr/009-common-sql-reference-library.md).
+Producer, cuvée, vintage/release, bottle
+format, appellation and region identities, their curated aliases and
+relationships, known characteristics, oenological profiles, source pointers,
+rights and revision history form the shared reference. Household inventories,
+labels, mappings, private dates and personal preferences remain private and
+must never become global knowledge merely because a user entered them.
+
+Common knowledge must distinguish documented facts, producer statements,
+editorial estimates and recommendations. Its SQL model uses typed fields and
+relations rather than a generic key/value or JSONB knowledge store. Each
+assertion has an appropriate canonical scope, temporal context where relevant,
+source rights, revisions and review history; potentially conflicting sources
+may coexist without being silently merged. Grapes, terroir, vinification,
+ageing, service and food pairings are supported architectural directions.
+Their future consumers are separate work, but administration and selective,
+recoverable publication of the integrated reference are Gate 5 foundations.
+
+The existing canonical wine identities and geographic identities are the
+starting point, not a reason to create another producer/cuvée/place catalogue.
+An LWIN identifier is an attributed external identifier and a useful matching
+source, not a prerequisite for a CellarManager identity or a universal source
+of truth. A contribution, including an imported JSON profile, proposes facts
+or changes **about existing or explicitly created canonical identities**; the
+file is preserved as contribution evidence, not made the identity of a
+producer, cuvée or place. Resolve ambiguity and conflicting claims visibly;
+never merge identities merely because their names look alike.
+
+```mermaid
+flowchart LR
+    F["Profile import or curator contribution"] --> Q["Validate, match canonical identities and review"]
+    Q --> L["CellarManager common reference library"]
+    L --> W["Drinking-window reader: producer/cuvée → appellation → region"]
+    L -. "later integrations" .-> A["Manual wine entry"]
+    L -. "later integrations" .-> I["CSV / Excel matching"]
+    L -. "later integrations" .-> O["Label recognition and normalization"]
+    L -. "later integrations" .-> E["Other oenological enrichment"]
+    H["Household wines, inventory and private choices"] --> W
+    H -. "confirmed local link; no automatic shared edit" .-> L
+```
+
+The library must let authorized curators **browse and maintain the canonical
+subject itself**, not merely its import history: inspect published facts and
+their sources, create or edit a proposed revision, import another contribution,
+compare changes and publish a reviewed, explicitly selected scope. A subject
+can have a published state and a separate revision in progress at the same
+time. Preserve source attribution and review decisions, allow previous states
+to be inspected and safely restored, and protect unrelated published subjects
+and drafts. Exact repeat imports are idempotent; updated documents are matched
+to the established canonical subject using verified identities, not silently
+created as duplicate subjects. Reuse valid prior identity decisions when their
+scope and evidence still apply; expose changed or ambiguous cases for review.
+
+A reviewed publication makes only its stated changes available to all
+households; it must not accidentally publish unrelated pending contributions.
+For example, publishing an individually reviewed Burgaud profile must neither
+publish the other research in draft 2 nor discard already published profiles.
+The existing 281-window draft, evidence, reviews and mappings must remain
+intact. The implementation must verify content, provenance, permissions,
+concurrency, rollback and resulting scope; snapshot publication is acceptable
+only if these guarantees hold. No real or fictional advice is published by
+this contract. Changes to the data model require the owner's design approval
+before implementation, and remote changes or real publication require
+separate explicit authorization.
+
+The first Gate 5 consumer of the library is the drinking-window engine and its
+existing producer/cuvée → appellation → region precedence, private overrides and
+three-year provenance. An eventual manual-entry flow should, for example,
+offer known Burgaud cuvées and vintages and fill available facts while always
+allowing the user to create a wine not yet in the reference. Manual entry,
+CSV/Excel and label-recognition integrations are planned separately below;
+they must reuse the same identities, never impose a reference match, and do
+not expand the current Gate 5 implementation by implication.
+
+This clarification overrides conflicting older descriptions of the library as
+an import archive or a drinking-window-only store. It does not approve a new
+physical schema, authorize publication, change private data, reopen Gate 4 or
+impose a real-cellar coverage threshold. The current implementation and its
+remaining gaps are recorded in the [common-library audit](shared-reference-library-audit.md).
+
 ## Binding delivery clarification — owner decision, 25 November 2026
 
-This section supersedes any conflicting acceptance criteria in this contract, the release record, PR #231 and earlier audits. Gate 4 validates generic functionality; Gate 5 delivers it. Neither requires reconciliation of the owner's real cellar, ingestion or publication of the supplied real profile bundle, or any real-cellar coverage threshold (90%, 95% or otherwise). Preserve existing research for separate operational curation.
+Subject to the 30 November architecture above, this section supersedes conflicting acceptance criteria in the release record, PR #231 and earlier audits. Gate 4 validates generic functionality; Gate 5 delivers it. Neither requires reconciliation of the owner's real cellar, ingestion or publication of the supplied real profile bundle, or any real-cellar coverage threshold (90%, 95% or otherwise). Preserve existing research for separate operational curation.
 
 Gate 4 (PR #231, slot 5/6): use an isolated deterministic synthetic cellar and self-contained fixtures (roughly 30–50 representative wines, not a mandatory count). Prove complete producer, appellation and region import, schema validation, canonical matching, reusable audited household mappings without rewriting labels, curator review, publication, versioning, rollback and reader/display. Cover nominal and boundary cases: ambiguity, missing identities/vintages, colour, format, classification, scope, precedence, private overrides, offsets, idempotency, quarantine, authorization and cross-household isolation. Published eligible profiles must beat the labelled legacy estimate; unpublished or invalid rows must never become live advice. Reuse existing tests, remove accidental dependencies on preloaded real identities, and verify migrations on an isolated database. Preserve applied migration history; distinguish real-data corrections from generic schema work. Run SQL/security tests, git diff --check and npm run web:ci, plus required repository CI before merge. Record evidence and remaining defects; owner merges manually.
 
@@ -19,7 +109,7 @@ UX acceptance across Gates 4 and 5: everyday wine cards show a concise maturity 
 
 Gate 5 (slot 6/6): deploy validated code and schema, verify official app/mobile, controlled test-profile publication and cross-cellar visibility, private preference protection, authorization, rollback and emergency disablement. Use isolated or safely scoped test identities; never publish fictitious advice as genuine wine guidance. Record build, migration and postflight evidence. Legacy retirement remains a separate explicit owner decision after operational review; it is not required for generic delivery. No real profile is approved by this clarification.
 
-Operational follow-up: reconcile personal labels through persistent mappings, curate and publish real profiles, measure coverage by shared/private/legacy/unavailable source, and review eventual legacy cutover separately. No new feature scope or extra PR is implied. Historical audit evidence remains historical, not a merge gate.
+Operational follow-up: reconcile personal labels through persistent mappings, curate and publish real profiles, measure coverage by shared/private/legacy/unavailable source, and review eventual legacy cutover separately. Gate 5 includes the common-library foundations specified above, but no additional PR is implied. Historical audit evidence remains historical, not a merge gate.
 
 ## 1. What a cellar owner receives
 
@@ -88,8 +178,8 @@ Report profile, private-choice, legacy-only and unmatched results separately;
 do not count the old model as shared-profile coverage or claim a profile is
 published merely because its JSON parsed. Where a wine lacks a safe match,
 the app must explain that and support correction or enrichment through its
-normal user/curator workflows. The initial shared base still needs the
-supplied producer and place profiles processed with their exclusions stated.
+normal user/curator workflows. Supplied producer and place profiles can be
+reviewed and added separately; processing every file is not a release gate.
 
 An exact shared row must match the **canonical producer, cuvée, vintage,
 appellation, region and colour**. An explicitly
@@ -134,10 +224,10 @@ default. An explicit wine-card identity remains a higher-priority exception.
 Producer-only reference rows may use the confirmed producer even when the
 cuvée has no canonical product yet. Exact-release rows require the product
 and release and all applicable place, colour and format checks. These are
-identity decisions, **not** approval of the dates. The 23 supplied profiles
-must be processed through this same hierarchy; each missing shared identity
-or unresolved name stays visible in a coverage report rather than becoming
-an inferred match.
+identity decisions, **not** approval of the dates. When supplied profiles are
+processed, use this same hierarchy; each missing shared identity or unresolved
+name stays visible rather than becoming an inferred match. Processing the
+entire supplied batch is not a condition of Gate 5.
 
 The same distinction applies to geography. A cellar's region spelling can
 be linked once to a shared region or subregion; its appellation spelling can
@@ -285,9 +375,9 @@ grapes, acidity, sweetness, body, structure, serving advice and direct
 pairing guidance. The supplied producer files already contain some cuvée,
 structure and pairing fields. Their provenance and scope must be retained.
 These facts are not themselves drinking-window dates, and an inferred pairing
-must be labelled as such. Rich profile display can follow the date engine,
-but the schema and import must not throw those fields away. Pairing inference
-is not a gate for the first drinking-window release.
+must be labelled as such. Gate 5 must preserve them with provenance and make
+library maintenance possible; broader display and new pairing inference can
+follow the date engine and are not gates for its first release.
 
 ## 4. Execution plan — six gates, at most six PRs through deployment
 
@@ -314,10 +404,15 @@ decide what changes; do not silently open a seventh PR or declare success.
 | 2/6 | 1. Correct the core selection and preferences | Make the published selector follow the exact → applicable broader → model order; apply personal offsets to reviewed dates; add cellar-only producer rules; preserve private wine windows. | Automated precedence, no-mixing, identity, membership, format, colour, vintage, offset and override tests pass; the wine card shows base and effective dates with source. |
 | 3/6 | 2. Finish curator and user workflows | User proposes one window; curator directly authors or edits, self-approves and publishes. Replace pilot-only publisher/household approvals as routine requirements while keeping audit, preflight, diff and rollback. | In the app, one user proposes Burgaud 2023; one curator publishes it without another curator, developer PR or household opt-in; a second user sees it and private choices remain unchanged. |
 | 4/6 | 3. Import complete profiles | Support whole producer v1.1 files and agreed appellation/region JSON; preview identity mapping and changes; preserve window and optional profile facts with provenance; batch-approve valid rows, quarantine others. | Curator can import and publish a complete profile from the app; re-import/idempotency and malformed/conflicting-file tests pass; no silent partial import. |
-| 5/6 | 4. Prepare the initial common base | Process the latest supplied producer and place profiles independently of one household's naming; prepare eligible shared rows, record exclusions and verify app-level identity and profile workflows. | A manifest lists each current file and row with a disposition; representative product, appellation and region fixtures resolve correctly; curator import and bulk review work in-app without a developer PR. Cellar-specific cleanup is not a gate. |
-| 6/6 | 5. Release and verify | Rehearse migrations on a restored backup, deploy code and schema, publish the approved initial base, run a mobile pilot, then enable ordinary shared publication. | Official app shows correct source, dates and private adjustments; user/curator end-to-end test passes; another cellar receives a new approved vintage; emergency-off/rollback work; release record contains build, migration, published-row counts and postflight evidence. Cellar coverage is reported, not required to reach 95% before release. |
+| 5/6 · #231 | 4. Validate generic foundation | Exercise shared identity, profile import, selection and review independently of a household or a real-profile coverage target. | Merged; isolated synthetic acceptance and local migration evidence are recorded in the release plan. |
+| 6/6 · #234 | 5. Common library and release | Complete durable subject-centred library maintenance and revisions using existing canonical identities; enable safe selective publication and the window reader; test, deploy and verify with explicit production authorization. Manual entry, CSV/Excel and OCR integrations are separate follow-up. | The owner can review the library and curator flows on desktop/mobile; a specifically authorized genuine pilot demonstrates exact publication scope, provenance, selection, private isolation and restore on the official app. No unrelated drafts, including the 281-window draft, are published or modified. Full criteria are in the release plan; no real-cellar coverage threshold applies. |
 
-### Current gap ledger
+### Historical gap ledger at PR #227
+
+The following notes capture the starting point at that earlier PR; they are
+not the present status or acceptance criteria. Use the [current release
+record](drinking-window-release-plan.md) and [library audit](shared-reference-library-audit.md)
+for the present Gate 5 work.
 
 - **Gate 0:** The owner confirmed cellar-wide producer rules, personal
   offsets and this complete contract. Older documentation describes different
