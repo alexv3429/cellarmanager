@@ -40,7 +40,15 @@ the next release.
    fingerprints, permissions, app logs and runtime off / no active reference.
    Stop on anomalies. Merging and the frontend deployment are separate actions:
    agree their timing and obtain the owner's authorization; do not merge on
-   their behalf. Validate the official frontend against the migrated schema.
+   their behalf. The deployment reads the repository's Cloudflare cron, so a
+   merge can recreate a trigger temporarily removed for write control. Finish
+   database postflight, close the paused-writer boundary and restore the saved
+   job states before any separately authorized merge. Verify the Worker and
+   trigger list again after the automatic deployment and its propagation; see
+   the [automatic-writer runbook](drinking-window-gate5-automatic-writers.md).
+   If a continuous pause across deployment is necessary, stop and agree a
+   separately verified procedure; deleting a recreated trigger afterwards
+   leaves a race. Validate the official frontend against the migrated schema.
 4. Pilot publication and runtime activation are not implied by schema
    migrations or merging. **The window-publication operation activates the
    shared engine in the same transaction.** Present the precise pilot and its

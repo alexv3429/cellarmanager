@@ -19,6 +19,13 @@ future coordinated window, not a claim that one has begun.
   and the single real pilot. The **pilot publication and shared-engine
   activation are coupled** by the current window publisher and need one
   explicit authorization covering both effects. Never publish fiction.
+- The deployed repository configuration includes the Cloudflare cron; a merge
+  to `main` can automatically redeploy and recreate it. Complete the authorized
+  migration and database postflight, deliberately close the paused-writer
+  boundary and restore its scheduled jobs **before** a separately authorized
+  merge. Recheck the trigger and Worker after deployment; do not rely on an
+  empty trigger list surviving the build. Follow the runbook if it reappears
+  unexpectedly or if a continuous pause across merge is required.
 - Recheck and record the precise Git commit, remote migration ledger, ordered
   dry-run, file hashes, Worker version and all PR checks immediately before
   seeking approval. Stop on differences, unexpected remote-only migrations,
@@ -33,6 +40,12 @@ Last registration contact is **not** evidence that its offline queue is empty.
 The owner should identify the browsers and installed apps actually used to
 write, including the other member's devices and older/offline devices. Do not
 revoke registrations or edit cellar data as part of this inventory.
+
+On 6 December the owner confirmed that the usual iPhone and Mac were connected
+without pending operations or errors, that no other device is used, and that
+they are the sole active user. The owner agrees not to use the app during the
+intervention. Recheck both queues immediately before the intervention; do not
+introduce an application-wide maintenance feature or disable user access.
 
 For each real browser/app and account, open the official app, connect to the
 network, check the header and **Activité → Synchronisation**, and record whether
@@ -64,18 +77,13 @@ and agree the risk and safe handling before proceeding.
    again. This tests the metadata transition, **not** production permissions,
    completion of already-running jobs or a global write freeze. The isolated
    container was stopped afterwards and nothing was deleted.
-3. There is no verified application-wide write freeze or proven safe pause of
-   the Cloudflare trigger in the current plan. Cloudflare says cron trigger
-   configuration changes can take up to 15 minutes to propagate, and a
-   scheduled invocation can run up to 15 minutes. A temporary trigger change
-   may affect the deployed Worker and requires a separately reviewed,
-   reversible procedure and explicit approval. Do not assume changing a
-   schedule instantly stops an in-flight job. Verify the actual deployed
-   configuration and quiet period; if a reliable boundary cannot be shown,
-   stop rather than label the window write-free. Sources: [Cloudflare cron
-   triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/),
-   [Cloudflare limits](https://developers.cloudflare.com/workers/platform/limits/),
-   [pg_cron reference](https://github.com/citusdata/pg_cron).
+3. Use the proposed [automatic-writer runbook](drinking-window-gate5-automatic-writers.md)
+   for the precise Cloudflare trigger removal, propagation, drain and restore
+   checks. The production dashboard was inspected without changing it: one
+   trigger, `*/15 * * * *`; persisted Worker logs and traces are disabled.
+   The proposal has **not** been executed or rehearsed against Cloudflare.
+   Its observed quiet period is not proof of a global write freeze. Stop if
+   its preconditions or the required confidence in the boundary are missing.
 4. Drain in-flight requests and check operational status without logging
    sensitive payloads. Never weaken permissions, authentication, RLS or device
    registrations to simulate maintenance. Coordinate the real users as well as
@@ -110,9 +118,10 @@ status and required CI. Stop on any mismatch, device queue/error, unknown
 writer, unverified restore, stale preflight, migration failure or unexpected
 data/permission change. Do not repair production or resume writers blindly;
 record the last known state and obtain direction. After a successful migration,
-verify the ledger, data and privileges, old frontend, logs and switch before
-the owner separately decides on merge and the automatic frontend deployment.
-Only after explicit joint approval of the one-window pilot **and** runtime
-activation may that coupled publication action be performed. Finish with
-desktop/iPhone postflight, carefully restore previously paused jobs to their
-prior state, reconcile devices and announce all-clear.
+verify the ledger, data and privileges, old frontend, logs and switch. Restore
+the previously paused jobs to their prior state and close the writer-control
+boundary before the owner separately decides on merge and automatic frontend
+deployment. Recheck the Worker and trigger after deployment. Only after explicit
+joint approval of the one-window pilot **and** runtime activation may that
+coupled publication action be performed. Finish with desktop/iPhone postflight,
+reconcile devices and announce all-clear.
