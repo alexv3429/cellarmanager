@@ -1,5 +1,44 @@
 # Gate 5 — deployment record and operational runbook
 
+**Current preparation, 6 December:** The read-only remote ledger and dry run
+identified 49 pending migrations; all 49 were rehearsed on a restored local
+copy. The [closure assessment](drinking-window-gate5-closure-assessment.md)
+records data-integrity and compatibility evidence and the important limits of
+the SQL export. Supabase reports that the current plan has no scheduled
+project backups and point-in-time recovery is disabled. A complete recovery
+strategy is not yet demonstrated. Mac ergonomics are accepted; physical
+iPhone acceptance is outstanding. The former one-migration procedure below
+is retained solely as historical evidence and **must not** be followed for
+the next release.
+
+## Proposed next deployment — authorization required
+
+1. Establish and review a recovery strategy that covers the database, excluded
+   assets and writes made after any backup. Refresh the protected export,
+   verify its restore to an isolated copy, and repeat preflight and rehearsal
+   for the exact release immediately before deployment. An export made on a
+   prior day is not an immediate pre-deployment recovery point.
+2. Verify the project, official Worker, migration ledger and dry run. Stop if
+   the 49 candidates, their contents, runtime state or deployment differ from
+   what was reviewed. Obtain explicit authorization for the exact migrations.
+3. If authorized, apply only that set; verify ledger, protected-data
+   fingerprints, permissions, app logs and runtime off / no active reference.
+   Stop on anomalies. Merging and the frontend deployment are separate actions:
+   agree their timing and obtain the owner's authorization; do not merge on
+   their behalf. Validate the official frontend against the migrated schema.
+4. Pilot publication and runtime activation are **separate** decisions, not
+   implied by applying schema migrations or merging. Show the exact profile,
+   content, impact and review evidence before requesting either authorization.
+   Never publish synthetic material. Afterwards, organize owner validation on
+   desktop and physical iPhone, including user and curator flows.
+5. On failure, stop. A frontend rollback, a reviewed compensating schema
+   change, a version restoration or a database restore are different actions;
+   select one only after diagnosis and separate authorization. A database
+   restore can discard subsequent writes and requires a separately rehearsed
+   incident plan; deleting ledger entries is not a rollback. The historic
+   function-only rollback below covers only its specified old functions, not
+   these 49 migrations.
+
 **Update 2 December:** the one-migration procedure below is a historical
 record of the already authorized 30 November operation, not the next
 deployment procedure. The [current closure assessment](drinking-window-gate5-closure-assessment.md)
@@ -105,7 +144,7 @@ fingerprints cause it to refuse any unexpected version rather than overwrite
 later changes. The older official Worker version predates several app changes;
 do not blindly roll back the entire Worker to it.
 
-## Authorized production procedure
+## Historical single-migration procedure — not for the next release
 
 No production write is authorized by this document. Obtain explicit approval
 for the migration first, and separately for any other production action.

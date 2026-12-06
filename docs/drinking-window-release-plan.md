@@ -114,6 +114,18 @@ coverage of one person's cellar.
 
 ### Gate 5 — final PR (6/6)
 
+**6 December:** The owner accepted the second Mac ergonomic walkthrough;
+remaining minor UX follow-ups are in [the backlog](drinking-window-ux-followups.md).
+Bulk creation of new knowledge was not directly exercised by the owner, and
+physical iPhone validation remains pending on the official app. The fresh
+read-only remote inventory confirmed 49 candidates. A protected scoped export
+was restored locally, the 49 files replayed and 19 sets of aggregate data
+fingerprints preserved; 126 publication-flow and 23 hierarchy assertions
+passed. The old frontend's maturity response was identical for 12 sampled
+wines, as was the curator workspace response. See the [closure assessment](drinking-window-gate5-closure-assessment.md)
+for limitations and required fresh checks. This is rehearsal, not permission
+to migrate, publish, activate or merge; Gate 5 is not deployed or complete.
+
 **Local acceptance follow-up, 5 December — in progress:** The owner exercised
 the isolated Mac bench, including selective publication (synthetic version 6),
 restoration (version 7), reimport and reuse of identities and knowledge. This

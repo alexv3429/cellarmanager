@@ -1,6 +1,58 @@
 # Gate 5 — delivery assessment and operational checklist
 
-**5 December follow-up — not yet accepted.** The owner completed a functional
+**6 December — Mac ergonomics accepted; deployment not authorized.** The
+owner accepted the second Mac walkthrough, including file selection, exact
+matching, reuse of existing knowledge, import summary, work list, source
+prefill, separation of publication workflows and version comparison. The
+owner did not directly exercise bulk creation of *new* knowledge during this
+walkthrough. A physical iPhone check remains for the controlled official
+release. Remaining non-blocking UX observations and the unreproduced JWT
+anomaly are recorded in [the follow-up backlog](drinking-window-ux-followups.md).
+
+**6 December — operational rehearsal, no production changes.** The linked
+project was verified as `cellarmanager-v02-dev` (`sxdqcvnjtayfxinyospb`),
+active and healthy. Its migration ledger and a `--dry-run --skip-vault` both
+identified exactly 49 pending files, from `20261130130000` through
+`20261205140000`, with no seeds or roles. The remote shared-reference switch
+was off and no shared version was active. The official Worker remained at
+version `2a6b9ea7-030b-4ed4-82cb-e2f534fda204`.
+
+A fresh owner-only local export of schema and data was made on 6 December,
+copied outside the repository to durable user-local storage, and its SHA-256
+digests matched the files actually restored. The schema and data exports are
+separate, not a single atomic snapshot; the export covers `public`, `private`,
+`auth`, `storage`, `capture_guard` and `supabase_migrations`, but not object
+blobs, cluster roles, Vault contents, PowerSync or external configuration.
+It is a verified scoped database export, **not** a complete disaster-recovery
+backup. The files and directory are restricted to the local owner; encryption
+was not verified. They contain sensitive information and must not be
+committed or shared. Supabase's dashboard says the current Free plan does not
+include scheduled project backups; the physical-backup listing is empty and
+point-in-time recovery is disabled. The physical-backup listing alone does
+not establish whether other logical backups exist. A complete recovery option,
+including omitted assets and intervening writes, must be established and
+explicitly assessed before production; do not assume a managed restore exists.
+
+The export restored to two fresh, separate local databases. Before applying
+migrations, aggregate counts and row fingerprints for 19 data sets matched
+the remote observation; all 19 remained identical after applying the exact 49
+files and running rollback-only tests. The copy retained 281 windows in draft
+version 2 (282 reference rows in total), 696 window-evidence links and 413
+window reviews. The local runtime stayed off and no version was activated.
+The 126-assertion full-profile flow and 23-assertion selection hierarchy
+passed against the migrated copy. A second unmodified restored copy allowed
+comparison of 12 authenticated maturity API responses and the existing
+curator workspace response: their fingerprints were identical before and
+after migration. This supports, but does not prove complete, compatibility
+of the currently deployed frontend; official postflight is still required.
+The legacy-copy preflight's literal source-text check changes because the
+public function now delegates to a guarded legacy function; the 126-assertion
+flow also verifies restoration from a previous version. The isolated test
+environment required matching extension-schema usage grants and pgTAP; no
+production permission was altered. pg_cron suites were verified on the final
+PR CI, not repeated in these secondary local databases.
+
+**5 December follow-up — historical status at that time.** The owner completed a functional
 walkthrough on the isolated Mac bench: a fictional fact/source was created and
 reviewed, selective version 6 published, version 5 restored as version 7,
 and a fictional producer contribution reimported without an apparent duplicate.
@@ -21,15 +73,14 @@ PR migrations now follow it, in this order:
 ```
 
 All three add or replace curator-gated read-only RPCs; none publishes a
-version or modifies knowledge, drafts, or households. If the remote ledger
-is unchanged since 2 December, the candidate set is 49 migrations, not 46.
-That is an inference, **not a fresh remote observation**: before seeking
-authorization, repeat the project identity, ledger and dry-run checks and
-rehearse the exact observed set on a freshly verified isolated backup. A
+version or modifies knowledge, drafts, or households. The 6 December live
+ledger and dry run confirmed 49 candidates, not 46. Immediately before any
+authorized deployment, repeat project identity, ledger, backup and dry-run
+checks, and stop if they differ from the rehearsed set. A
 rollback requires a separately reviewed compensating migration or restored
 function definitions; deleting a ledger entry alone is not rollback.
 
-Status: **not yet delivered or accepted**. This assessment distinguishes
+Status: **not yet deployed or finally accepted**. This assessment distinguishes
 implemented local functionality from the remaining production and device
 checks. It is not authorization to migrate, publish, activate or merge.
 The contractual scope is the common-library foundation and its first
@@ -129,8 +180,8 @@ manual-entry, spreadsheet, OCR and pairing integrations.
   harness refuses to run except on `127.0.0.1` with its exact isolated local
   Supabase endpoint; it still checks the real curator permission and invokes
   real RPCs, and is not included as an application production entry point.
-- **Open acceptance:** the owner completed a functional walkthrough on the
-  writable Mac bench, but did not accept the ergonomics. On 5 December the
+- **Open acceptance:** the owner accepted the second Mac walkthrough on
+  6 December. On 5 December the
   agent additionally exercised a synthetic correction, reused a reviewed
   source, published that correction selectively as local version 9 and
   restored the former test reference as local version 10. The displayed
@@ -140,8 +191,8 @@ manual-entry, spreadsheet, OCR and pairing integrations.
   first-step file upload has not been verified; the owner had previously
   reimported a fictional profile successfully. The owner has accepted
   deferring a physical iPhone check to controlled official deployment if a
-  simple isolated phone connection proves disproportionate. Ergonomic owner
-  acceptance and official desktop/iPhone checks remain mandatory.
+  simple isolated phone connection proves disproportionate. Official
+  desktop/iPhone checks remain mandatory; Mac ergonomics are accepted.
 
 ## Exact remote migration inventory — observed 2 December
 
