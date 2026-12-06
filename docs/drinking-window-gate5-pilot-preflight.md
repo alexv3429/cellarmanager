@@ -59,9 +59,10 @@ Production may have changed since this copy, so all checks must be repeated.
    the application and verify that it still contains exactly the one change
    above. Stop on any discrepancy, stale check, unexpected impact or rights
    concern. Confirm what happens when there is no active reference.
-4. Obtain separate authorization to publish this exact real window and enable
-   the common engine if that is part of the operation. Publication and engine
-   activation affect all eligible users and are not authorized by this file.
+4. Obtain explicit authorization to publish this exact real window **and
+   enable the common engine**. They are coupled in the current window publisher:
+   the switch is set to enabled in the publication transaction. Both effects
+   can affect eligible users and neither is authorized by this file.
 5. Verify the official application and database postflight, including private
    dates and both desktop and iPhone. Prepare rollback against the actual
    prior deployed state; restoring a reference and turning the engine off are

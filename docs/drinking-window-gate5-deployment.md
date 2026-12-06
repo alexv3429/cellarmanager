@@ -1,5 +1,20 @@
 # Gate 5 — deployment record and operational runbook
 
+**Owner decision, 6 December:** The first encrypted PostgreSQL backup and
+documented recovery limitations are accepted. Full disaster-recovery testing
+and recurring encrypted backups are recorded as operational follow-ups, not
+additional indefinite Gate 5 requirements. This acceptance does not waive a
+fresh verified cutover backup, coordinated write boundary, stop criteria or
+explicit production authorization.
+
+**Later on 6 December:** An owner-authorized single-snapshot PostgreSQL export
+was encrypted and stored in private Drive, independently downloaded, checked
+and restored to a new local database. Data and normalized ownership/ACL/policy
+checks matched. This is not a full service recovery: the separate-cluster role,
+hosted PowerSync, Auth, Storage, cron and offline-write recovery limitations are
+listed in the [recovery plan](drinking-window-gate5-recovery-plan.md). A fresh
+cutover backup and explicit production authorizations are still required.
+
 **Current preparation, 6 December:** The read-only remote ledger and dry run
 identified 49 pending migrations; all 49 were rehearsed on a restored local
 copy. The [closure assessment](drinking-window-gate5-closure-assessment.md)
@@ -13,8 +28,8 @@ the next release.
 
 ## Proposed next deployment — authorization required
 
-1. Establish and review a recovery strategy that covers the database, excluded
-   assets and writes made after any backup. Refresh the protected export,
+1. Recheck the accepted recovery strategy and its exclusions, including
+   assets and writes not captured by a database backup. Refresh the protected export,
    verify its restore to an isolated copy, and repeat preflight and rehearsal
    for the exact release immediately before deployment. An export made on a
    prior day is not an immediate pre-deployment recovery point.
@@ -26,10 +41,11 @@ the next release.
    Stop on anomalies. Merging and the frontend deployment are separate actions:
    agree their timing and obtain the owner's authorization; do not merge on
    their behalf. Validate the official frontend against the migrated schema.
-4. Pilot publication and runtime activation are **separate** decisions, not
-   implied by applying schema migrations or merging. Show the exact profile,
-   content, impact and review evidence before requesting either authorization.
-   Never publish synthetic material. Afterwards, organize owner validation on
+4. Pilot publication and runtime activation are not implied by schema
+   migrations or merging. **The window-publication operation activates the
+   shared engine in the same transaction.** Present the precise pilot and its
+   cross-user impact, and obtain explicit authorization for both effects as
+   one operation. Never publish synthetic material. Afterwards, organize owner validation on
    desktop and physical iPhone, including user and curator flows.
 5. On failure, stop. A frontend rollback, a reviewed compensating schema
    change, a version restoration or a database restore are different actions;

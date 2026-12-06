@@ -21,5 +21,15 @@ le développement avant le retour d'utilisation réelle.
   reproduite, sa cause n'est pas établie, et aucun contournement diminuant la
   sécurité de l'authentification n'a été ajouté.
 
+## Suivi opérationnel après la Gate 5
+
+- Définir une fréquence de sauvegardes chiffrées hors site, leur conservation,
+  leur contrôle de restauration, les responsables et la gestion des clés.
+- Répéter une reprise complète dans une infrastructure de remplacement :
+  PostgreSQL, rôles, Auth, Storage, PowerSync, Cloudflare et réconciliation des
+  écritures hors ligne. Mesurer les délais et documenter les exclusions.
+  Ces travaux ne remplacent pas la sauvegarde fraîche et la répétition exigées
+  avant la prochaine intervention.
+
 La validation sur iPhone physique reste à réaliser après déploiement officiel
 contrôlé ; elle n'est pas remplacée par une simulation de largeur d'écran.

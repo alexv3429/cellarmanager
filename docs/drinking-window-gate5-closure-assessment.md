@@ -1,5 +1,19 @@
 # Gate 5 — delivery assessment and operational checklist
 
+**Owner decision, 6 December:** The first encrypted, off-site PostgreSQL
+backup and the documented recovery limitations are accepted. A complete
+replacement-infrastructure disaster-recovery rehearsal and periodic encrypted
+backups are operational follow-ups, not indefinite Gate 5 blockers. A fresh
+encrypted backup, restored-copy migration rehearsal, coordinated write boundary
+and explicit production approvals remain prerequisites for the actual release.
+
+**Later on 6 December:** The owner-authorized, AES-256-encrypted single-snapshot
+database backup was stored privately in Drive, downloaded independently and
+restored to a new local database. Data and normalized security fingerprints
+matched. It is not a complete service recovery: see the remaining role,
+PowerSync, Auth, Storage, cron and offline-write limitations in the
+[recovery plan](drinking-window-gate5-recovery-plan.md).
+
 **6 December — Mac ergonomics accepted; deployment not authorized.** The
 owner accepted the second Mac walkthrough, including file selection, exact
 matching, reuse of existing knowledge, import summary, work list, source
@@ -17,7 +31,7 @@ identified exactly 49 pending files, from `20261130130000` through
 was off and no shared version was active. The official Worker remained at
 version `2a6b9ea7-030b-4ed4-82cb-e2f534fda204`.
 
-A fresh owner-only local export of schema and data was made on 6 December,
+Earlier on 6 December, an owner-only local export of schema and data was made,
 copied outside the repository to durable user-local storage, and its SHA-256
 digests matched the files actually restored. The schema and data exports are
 separate, not a single atomic snapshot; the export covers `public`, `private`,
@@ -29,9 +43,9 @@ was not verified. They contain sensitive information and must not be
 committed or shared. Supabase's dashboard says the current Free plan does not
 include scheduled project backups; the physical-backup listing is empty and
 point-in-time recovery is disabled. The physical-backup listing alone does
-not establish whether other logical backups exist. A complete recovery option,
-including omitted assets and intervening writes, must be established and
-explicitly assessed before production; do not assume a managed restore exists.
+not establish whether other logical backups exist. The owner has accepted the
+documented limits of the later encrypted backup; do not assume a managed
+restore or protection for omitted assets and intervening offline writes exists.
 
 The export restored to two fresh, separate local databases. Before applying
 migrations, aggregate counts and row fingerprints for 19 data sets matched
@@ -270,20 +284,24 @@ activation is authorized by this document.
    chain against it; capture checksums of the 281-row draft, its evidence,
    reviews and household data. Stop on any difference. Database dumps taken
    separately may not be a single snapshot, and do not cover storage blobs,
-   roles, Vault, PowerSync or external configuration; use and verify the
-   appropriate managed recovery mechanism too.
+   roles, Vault, PowerSync or external configuration. The current Free plan
+   does not provide a scheduled managed backup: establish and test the
+   [recovery strategy](drinking-window-gate5-recovery-plan.md) instead of
+   assuming one exists.
 3. Obtain explicit authorization for the **identified migration set** and
    deployment window. Apply only if the fresh dry run still matches; check
    schema, privileges, fingerprints, runtime switch, Worker version and logs.
    Applying schema is not permission to activate the engine or publish.
-4. Only after separate authorization, prepare a fresh one-row pilot comparison,
-   verify impact and publish it; authorize engine activation separately if
-   needed. Verify official desktop/iPhone user and curator journeys,
-   cross-household visibility, private choices and source. The owner merges
-   the PR manually when ready; merge may trigger an official Worker deployment.
+4. The owner manually merges the PR when ready; merge may trigger an official
+   Worker deployment. Validate the frontend and schema before the pilot. Only
+   after a distinct authorization covering **both publication and engine
+   activation**, prepare a fresh one-row pilot comparison, verify impact and
+   publish it. The current window publisher activates the engine in the same
+   transaction. Verify official desktop/iPhone user and curator journeys,
+   cross-household visibility, private choices and source.
 5. On anomaly **stop**. Before any publication, consider returning to the
    previously recorded compatible Worker and use a reviewed forward fix for
-   additive schema; do not assume 46 migrations have a safe automatic down
+   additive schema; do not assume 49 migrations have a safe automatic down
    path. After publication, a reviewed reference restoration and disabling
    the shared reader are separate actions with separate consequences and
    authorization. A full production restore is a last-resort incident

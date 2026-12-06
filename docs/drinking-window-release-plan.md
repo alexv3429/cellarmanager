@@ -114,6 +114,19 @@ coverage of one person's cellar.
 
 ### Gate 5 — final PR (6/6)
 
+**Owner decision, 6 December:** The initial encrypted off-site PostgreSQL
+backup and its documented limits are accepted. A recurring encrypted backup
+process and a complete replacement-infrastructure recovery drill are
+post-Gate-5 operational backlog items, not indefinite release blockers. A
+fresh verified backup and exact migration rehearsal remain required immediately
+before the specifically authorized intervention; see the
+[recovery plan](drinking-window-gate5-recovery-plan.md).
+
+**Recovery clarification:** Publication of a drinking-window revision enables
+the shared engine in the same transaction. Pilot authorization must explicitly
+cover both effects; it is not safe to treat them as independently executable
+with the current window publisher. See the [recovery and maintenance plan](drinking-window-gate5-recovery-plan.md).
+
 **6 December:** The owner accepted the second Mac ergonomic walkthrough;
 remaining minor UX follow-ups are in [the backlog](drinking-window-ux-followups.md).
 Bulk creation of new knowledge was not directly exercised by the owner, and
