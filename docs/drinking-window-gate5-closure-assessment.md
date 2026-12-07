@@ -1,5 +1,14 @@
 # Gate 5 — delivery assessment and operational checklist
 
+**7 December — production database migrated; frontend not yet deployed.**
+The 49 owner-authorized migrations were applied and checked. Both PostgreSQL
+jobs and the official Worker schedule have resumed; the historical Worker
+schedule remains disabled. The common-reference engine remains off and no
+profile has been published. Some Worker invocations continue to encounter the
+previously observed 401 errors; see the [intervention and diagnostic record](drinking-window-gate5-intervention-20261207.md)
+for the precise evidence and remaining limits. Merge, production frontend
+deployment and the pilot remain subject to separate authorization.
+
 **Owner decision, 6 December:** The first encrypted, off-site PostgreSQL
 backup and the documented recovery limitations are accepted. A complete
 replacement-infrastructure disaster-recovery rehearsal and periodic encrypted
