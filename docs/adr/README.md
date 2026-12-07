@@ -14,6 +14,7 @@ it was introduced.
 | [006](006-capture-image-storage-security.md) | Accepted | Capture images are private, owner-authorized, purpose-limited temporary assets with bounded processing and deletion |
 | [007](007-opt-in-cloudflare-label-ocr.md) | Accepted | Explicitly opt-in, bounded Cloudflare Workers AI transcription; only private text is kept and photos are deleted after saving |
 | [008](008-capture-label-field-review.md) | Accepted | Text-only field-role suggestions cite OCR evidence; owner review and existing inventory flow remain authoritative |
+| [009](009-common-sql-reference-library.md) | Accepted, implementation in progress | Durable shared relational PostgreSQL knowledge library; canonical identities reused across consumers |
 
 Create a new numbered ADR before changing a stable contract from
 [`../product-roadmap.md`](../product-roadmap.md). Do not rewrite an accepted ADR

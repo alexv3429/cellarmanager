@@ -2650,6 +2650,81 @@
   gap: 5px;
 }
 
+.common-fact-editor,
+.common-fact-source-picker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.common-fact-editor label,
+.common-fact-source-picker label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.common-fact-editor select,
+.common-fact-editor input:not([type="checkbox"]),
+.common-fact-editor textarea,
+.common-fact-source-picker input,
+.common-fact-source-picker select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.common-fact-editor textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.common-fact-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.common-fact-editor__scope {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.common-fact-editor__ratings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.common-fact-editor label.common-fact-editor__confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.common-fact-source-assessment {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.common-fact-source-picker label.common-fact-source-assessment__confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.common-fact-source-picker .common-fact-source-assessment__confirmation input[type="checkbox"],
+.common-fact-editor .common-fact-editor__confirmation input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  margin: 3px 0 0;
+}
+
 .research-proposal-editor__core,
 .research-proposal-editor__number-grid {
   display: grid;
@@ -8782,10 +8857,21 @@
 .catalog-review-link { margin-block: 0.5rem 1rem; }
 
 .shared-reference-admin__tabs {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
-  margin-block: 1.25rem;
+  margin-block: 0 1.25rem;
+}
+
+.shared-reference-admin__tabs button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .shared-reference-admin__tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .shared-reference-admin__tabs button[aria-current="page"] {
@@ -8793,6 +8879,58 @@
   background: var(--surface-raised, #3b2931);
   color: #fff;
   font-weight: 700;
+}
+
+.shared-reference-admin__dashboard,
+.shared-profile-library__filters {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.shared-reference-admin__dashboard > button {
+  text-align: left;
+}
+
+.shared-profile-library__filters label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.shared-profile-library__document {
+  max-width: 100%;
+  max-height: 30rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.drinking-window-profile-import label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+
+.drinking-window-profile-import input[type="checkbox"] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  margin: 0.2rem 0 0;
+}
+
+.drinking-window-profile-import textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-h);
+  background: var(--bg);
+  font: inherit;
 }
 
 .drinking-window-review-list {

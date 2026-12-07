@@ -65,6 +65,28 @@ export interface ProfileIdentityMap {
   release_appellations?: Record<string, string>
 }
 
+export interface ProfileIdentityDecisionPreview {
+  status: "ready" | "conflict"; producerName: string
+  cuvees: { profileName: string; sharedName: string }[]; previewSha256: string
+}
+export async function previewProfileIdentityDecision(profileId: string, mapping: ProfileIdentityMap,
+  options: RpcOptions = {}): Promise<ProfileIdentityDecisionPreview> {
+  const result = object(await call("preview_common_library_profile_identities", {
+    p_exchange: profileId, p_producer: mapping.producer_id ?? null, p_cuvees: mapping.cuvees ?? {},
+  }, options), "Profile identity review")
+  if (result.status !== "ready" && result.status !== "conflict") throw new Error("Invalid identity review")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  return { status: result.status, producerName: string(result.producer_name, "Producer"), previewSha256: hash,
+    cuvees: array(result.cuvee_items, "Cuvées").map((value) => { const item = object(value, "Cuvée")
+      return { profileName: string(item.profile_name, "Profile name"), sharedName: string(item.shared_name, "Shared name") } }) }
+}
+export async function confirmProfileIdentityDecision(profileId: string, mapping: ProfileIdentityMap,
+  previewSha256: string, reason: string, confirmed: boolean, options: RpcOptions = {}): Promise<void> {
+  await call("confirm_common_library_profile_identities", { p_exchange: profileId, p_producer: mapping.producer_id ?? null,
+    p_cuvees: mapping.cuvees ?? {}, p_preview_sha256: previewSha256, p_reason: reason, p_confirmed: confirmed }, options)
+}
+
 export interface ProfileIdentitySuggestions {
   map: ProfileIdentityMap
   producerMatches: number
@@ -93,7 +115,7 @@ export interface ProfilePlaceSuggestion {
   targetId: string
   targetName: string
   reason: "parent_region_prefix" | "premier_cru_spelling" | "existing_place_alias"
-    | "classification_parent_appellation"
+    | "classification_parent_appellation" | "exact_canonical"
 }
 
 export interface ProfilePlaceSuggestions {
@@ -346,6 +368,103 @@ async function call(name: string, parameters: Record<string, unknown>, options: 
   return result.data
 }
 
+export interface ImportedProducerStyle {
+  text: string | null
+  sourceIds: string[]
+  status: string
+  previewSha256: string
+}
+
+export async function previewImportedProducerStyle(id: string, language: string, options: RpcOptions = {}): Promise<ImportedProducerStyle> {
+  const result = object(await call("preview_common_library_producer_style", { p_exchange: id, p_language: language }, options), "Imported style")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  return { text: typeof result.text === "string" ? result.text : null,
+    sourceIds: Array.isArray(result.source_ids) ? result.source_ids.filter((id): id is string => typeof id === "string" && !!id.trim()) : [],
+    status: string(result.status, "Status"), previewSha256: hash }
+}
+
+export async function stageImportedProducerStyle(id: string, language: string, previewSha256: string, options: RpcOptions = {}): Promise<void> {
+  await call("stage_common_library_producer_style", {
+    p_exchange: id, p_language: language, p_preview_sha256: previewSha256,
+  }, options)
+}
+
+export async function previewImportedPlaceFact(id: string, index: number, options: RpcOptions = {}): Promise<ImportedProducerStyle> {
+  const result = object(await call("preview_common_library_place_fact", { p_exchange: id, p_index: index }, options), "Imported place fact")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  return { text: typeof result.text === "string" ? result.text : null,
+    sourceIds: Array.isArray(result.source_ids) ? result.source_ids.filter((id): id is string => typeof id === "string" && !!id.trim()) : [],
+    status: string(result.status, "Status"), previewSha256: hash }
+}
+
+export async function stageImportedPlaceFact(id: string, index: number, previewSha256: string, options: RpcOptions = {}): Promise<void> {
+  await call("stage_common_library_place_fact", {
+    p_exchange: id, p_index: index, p_preview_sha256: previewSha256,
+  }, options)
+}
+
+export type ImportedCuveeField = "grape" | "site_description" | "style_summary"
+export async function previewImportedCuveeFact(id: string, cuveeId: string, field: ImportedCuveeField,
+  options: RpcOptions = {}): Promise<ImportedProducerStyle> {
+  const result = object(await call("preview_common_library_cuvee_fact", { p_exchange: id, p_cuvee: cuveeId, p_field: field }, options), "Imported cuvée fact")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  return { text: typeof result.text === "string" ? result.text : null,
+    sourceIds: Array.isArray(result.source_ids) ? result.source_ids.filter((id): id is string => typeof id === "string" && !!id.trim()) : [],
+    status: string(result.status, "Status"), previewSha256: hash }
+}
+export async function stageImportedCuveeFact(id: string, cuveeId: string, field: ImportedCuveeField, previewSha256: string,
+  options: RpcOptions = {}): Promise<void> {
+  await call("stage_common_library_cuvee_fact", { p_exchange: id, p_cuvee: cuveeId, p_field: field, p_preview_sha256: previewSha256 }, options)
+}
+
+export interface ImportedCuveeStructure {
+  status: string; previewSha256: string; confidence: string | null; sourceIds: string[]
+  traits: Record<string, number>; aromas: string[]
+}
+export interface ReviewedPlaceIdentity { status: "none" | "conflict" | "confirmed" | "inherited"; regionName: string | null; placeName: string | null }
+export async function getReviewedPlaceIdentity(id: string, options: RpcOptions = {}): Promise<ReviewedPlaceIdentity> {
+  const result = object(await call("get_reviewed_common_library_place_mapping", { p_exchange: id }, options), "Place identity")
+  if (result.status !== "none" && result.status !== "conflict" && result.status !== "confirmed" && result.status !== "inherited")
+    throw new Error("Invalid place identity")
+  return { status: result.status, regionName: typeof result.region_name === "string" ? result.region_name : null,
+    placeName: typeof result.place_name === "string" ? result.place_name : null }
+}
+export async function previewPlaceIdentity(id: string, regionId: string, placeId: string, options: RpcOptions = {}): Promise<{
+  status: string; profileName: string; regionName: string; placeName: string; previousRegion: string | null; previousPlace: string | null; fingerprint: string
+}> {
+  const result = object(await call("preview_common_library_place_identity", { p_exchange: id, p_region: regionId, p_place: placeId }, options), "Place identity preview")
+  const fingerprint = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error("Invalid preview hash")
+  return { status: string(result.status, "Status"), profileName: string(result.profile_name, "Profile name"),
+    regionName: typeof result.shared_region === "string" ? result.shared_region : "",
+    placeName: typeof result.shared_place === "string" ? result.shared_place : "",
+    previousRegion: typeof result.previous_region === "string" ? result.previous_region : null,
+    previousPlace: typeof result.previous_place === "string" ? result.previous_place : null, fingerprint }
+}
+export async function confirmPlaceIdentity(id: string, regionId: string, placeId: string, fingerprint: string, reason: string, options: RpcOptions = {}): Promise<void> {
+  await call("confirm_common_library_place_identity", { p_exchange: id, p_region: regionId, p_place: placeId,
+    p_preview_sha256: fingerprint, p_reason: reason, p_confirmed: true }, options)
+}
+export async function previewImportedCuveeStructure(id: string, index: number, options: RpcOptions = {}): Promise<ImportedCuveeStructure> {
+  const result = object(await call("preview_common_library_cuvee_structure", { p_exchange: id, p_index: index }, options), "Imported structure")
+  const hash = string(result.preview_sha256, "Preview hash")
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Invalid preview hash")
+  const traits: Record<string, number> = {}
+  if (result.traits && typeof result.traits === "object" && !Array.isArray(result.traits)) {
+    for (const [key, value] of Object.entries(result.traits)) if (typeof value === "number" && Number.isFinite(value)) traits[key] = value
+  }
+  return { status: string(result.status, "Status"), previewSha256: hash,
+    confidence: typeof result.confidence === "string" ? result.confidence : null, traits,
+    sourceIds: Array.isArray(result.source_ids) ? result.source_ids.filter((item): item is string => typeof item === "string") : [],
+    aromas: Array.isArray(result.aromas) ? result.aromas.filter((item): item is string => typeof item === "string") : [] }
+}
+export async function stageImportedCuveeStructure(id: string, index: number, previewSha256: string, options: RpcOptions = {}): Promise<void> {
+  await call("stage_common_library_cuvee_structure", { p_exchange: id, p_index: index, p_preview_sha256: previewSha256 }, options)
+}
+
 export async function importFullProfileExchange(input: unknown, options: RpcOptions = {}): Promise<FullProfileImport> {
   const preview = previewFullProfileExchange(input)
   const response = object(await call("import_drinking_window_profile_exchange", {
@@ -417,6 +536,7 @@ export async function suggestProfilePlaces(profile: FullProfileImport,
       if (item.kind !== kind || (item.reason !== "parent_region_prefix"
         && item.reason !== "premier_cru_spelling"
         && item.reason !== "existing_place_alias"
+        && item.reason !== "exact_canonical"
         && item.reason !== "classification_parent_appellation")) throw new Error("Invalid place suggestion")
       return {
         kind, sourceName: string(item.source_name, "Source place"),

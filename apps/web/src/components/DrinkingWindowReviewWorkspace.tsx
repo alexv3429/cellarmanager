@@ -12,6 +12,7 @@ import {
   type RightsStatus,
 } from "../data/drinkingWindowReview"
 import { getReferenceDrafts, type ReferenceDraft } from "../data/drinkingWindowReferenceDrafts"
+import { getReleaseWorkspace, type ReleaseWorkspace } from "../data/drinkingWindowReleaseWorkflow"
 import {
   getProducerProfileCandidates,
   searchProducerCandidateReleases,
@@ -27,6 +28,12 @@ import { CurationPlaceCreation } from "./CurationPlaceCreation"
 import { ProducerProfileImportPanel } from "./ProducerProfileImportPanel"
 import { ReferenceDraftReview } from "./ReferenceDraftReview"
 import { ProfileGovernanceInbox } from "./ProfileGovernanceInbox"
+import { ImportedProfileContributions, SharedProfileLibrary } from "./SharedProfileLibrary"
+import { SelectiveRevisionPanel } from "./SelectiveRevisionPanel"
+import { SelectiveRestorePanel } from "./SelectiveRestorePanel"
+import { getCommonLibraryWork, type CommonWorkItem, type CommonWorkPage } from "../data/commonLibraryWork"
+import { listSelectiveVersions, type SelectiveVersion } from "../data/selectiveReference"
+import { ImportedIdentityTasks } from "./ImportedIdentityTasks"
 
 interface Props { householdId: string; isOnline: boolean }
 
@@ -95,24 +102,37 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
   const [saving, setSaving] = useState(false)
   const [staging, setStaging] = useState(false)
   const [baseDrafts, setBaseDrafts] = useState<ReferenceDraft[]>([])
+  const [releaseOverview, setReleaseOverview] = useState<ReleaseWorkspace | null>(null)
   const [baseVersionId, setBaseVersionId] = useState("")
   const [draftRefreshKey, setDraftRefreshKey] = useState(0)
   const [stagedVersionId, setStagedVersionId] = useState<string | null>(null)
+  const [selectiveVersionId, setSelectiveVersionId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<"profiles" | "proposals" | "publication">("proposals")
+  const [activeTab, setActiveTab] = useState<"dashboard" | "profiles" | "import" | "contributions" | "proposals" | "publication" | "history" | "legacy-publication">("dashboard")
+  const [profileToReview, setProfileToReview] = useState<string | null>(null)
+  const [candidateQuery, setCandidateQuery] = useState("")
+  const [candidateLimit, setCandidateLimit] = useState(10)
+  const [work, setWork] = useState<CommonWorkPage | null>(null)
+  const [workError, setWorkError] = useState("")
+  const [workBusy, setWorkBusy] = useState(false)
+  const [workTarget, setWorkTarget] = useState<CommonWorkItem | null>(null)
+  const [libraryQuery, setLibraryQuery] = useState("")
+  const [selectiveVersions, setSelectiveVersions] = useState<SelectiveVersion[] | null>(null)
 
   async function refresh() {
     if (!isOnline) return
     setLoading(true)
     setError(null)
     try {
-      const [next, references] = await Promise.all([
+      const [next, references, release] = await Promise.all([
         selectedPackageHash ? getProducerProfileCandidates(selectedPackageHash) : getDrinkingWindowReviewWorkspace(),
         getReferenceDrafts(),
+        getReleaseWorkspace(),
       ])
       setWorkspace(next)
       setBaseDrafts(references.drafts)
+      setReleaseOverview(release)
       setBaseVersionId((previous) => references.drafts.some((draft) => draft.versionId === previous) ? previous : "")
       if (selectedId) {
         const candidate = next.candidates.find((item) => item.id === selectedId)
@@ -132,11 +152,13 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
     void Promise.all([
       selectedPackageHash ? getProducerProfileCandidates(selectedPackageHash) : getDrinkingWindowReviewWorkspace(),
       getReferenceDrafts(),
+      getReleaseWorkspace(),
     ])
-      .then(([next, references]) => {
+      .then(([next, references, release]) => {
         if (!cancelled) {
           setWorkspace(next)
           setBaseDrafts(references.drafts)
+          setReleaseOverview(release)
         }
       })
       .catch((caught: unknown) => {
@@ -145,8 +167,34 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
     return () => { cancelled = true }
   }, [isOnline, selectedPackageHash])
 
+  useEffect(() => {
+    if (!isOnline || (activeTab !== "dashboard" && activeTab !== "proposals")) return
+    let cancelled = false
+    setWorkBusy(true); setWorkError("")
+    void getCommonLibraryWork().then((page) => { if (!cancelled) setWork(page) })
+      .catch((caught: unknown) => { if (!cancelled) { setWork(null); setWorkError(caught instanceof Error ? caught.message : "Unable to load the work list") } })
+      .finally(() => { if (!cancelled) setWorkBusy(false) })
+    void listSelectiveVersions().then((versions) => { if (!cancelled) setSelectiveVersions(versions) })
+      .catch(() => { if (!cancelled) setSelectiveVersions(null) })
+    return () => { cancelled = true }
+  }, [isOnline, activeTab, draftRefreshKey])
+
+  async function moreWork() {
+    if (!work || workBusy) return
+    setWorkBusy(true); setWorkError("")
+    try { const page = await getCommonLibraryWork(work.items.length)
+      setWork((previous) => previous ? { ...page, items: [...previous.items, ...page.items] } : page) }
+    catch (caught: unknown) { setWorkError(caught instanceof Error ? caught.message : "Unable to load the work list") }
+    finally { setWorkBusy(false) }
+  }
+
   const selected = workspace?.candidates.find((item) => item.id === selectedId) ?? null
   if (!workspace?.eligible) return null
+  const normalizedQuery = candidateQuery.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().trim()
+  const filteredCandidates = workspace.candidates.filter((candidate) =>
+    [candidate.sourceIdentity.producer, candidate.sourceIdentity.cuvee, candidate.sourceIdentity.appellation,
+      candidate.sourceIdentity.region, candidate.vintageYear].map((value) => String(value ?? ""))
+      .join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase().includes(normalizedQuery))
 
   function select(candidate: DrinkingWindowCandidate) {
     setSelectedId(candidate.id)
@@ -252,48 +300,112 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
   }
 
   return <section className="research-inbox drinking-window-review-workspace">
-    <div className="research-inbox__heading">
-      <div>
-        <h2>{t("Shared drinking-window review")}</h2>
-        <p>{t("Review missing wine identities and source candidates. Nothing here publishes advice or changes a household wine.")}</p>
-      </div>
-      <button type="button" disabled={!isOnline || loading} onClick={() => void refresh()}>{loading ? t("Refreshing…") : t("Refresh")}</button>
-    </div>
     {!isOnline ? <Notice tone="warning">{t("Reconnect to review shared drinking windows.")}</Notice> : null}
     {error ? <Notice role="alert" tone="warning">{error}</Notice> : null}
     {message ? <Notice role="status" tone="success">{message}</Notice> : null}
 
     <nav aria-label={t("Shared database tasks")} className="shared-reference-admin__tabs">
-      {(["profiles", "proposals", "publication"] as const).map((tab) =>
+      {(["dashboard", "profiles", "import", "contributions", "proposals", "publication", "history"] as const).map((tab) =>
         <button key={tab} type="button" aria-current={activeTab === tab ? "page" : undefined}
-          onClick={() => setActiveTab(tab)}>{t(tab === "profiles" ? "Profiles" : tab === "proposals" ? "Proposals" : "Publication")}</button>
+          onClick={() => { setProfileToReview(null); setWorkTarget(null); setLibraryQuery(""); setActiveTab(tab) }}>{t({ dashboard: "Dashboard", profiles: "Profile library",
+            import: "Import a profile", contributions: "Imported contributions", proposals: "To review", publication: "Publication", history: "History and restore" }[tab])}</button>
       )}
     </nav>
 
-    {activeTab === "profiles" ? <>
-      <ProfileGovernanceInbox isOnline={isOnline} />
-      <FullProfileExchangePanel isOnline={isOnline}
+    {activeTab === "dashboard" ? <div className="shared-reference-admin__dashboard">
+      <h3>{t("At a glance")}</h3>
+      {releaseOverview ? <p>{releaseOverview.versions.some((version) => version.status === "active")
+        ? t("A shared reference is published.") : t("No shared reference is published.")}</p>
+        : <p>{t("Checking publication status…")}</p>}
+      <button type="button" onClick={() => { setWorkTarget(null); setLibraryQuery(""); setActiveTab("profiles") }}>{t("Browse profiles")}</button>
+      <button type="button" onClick={() => setActiveTab("proposals")}>{t("To review")}: {workspace.identityRequests.length} {t("missing identities")} · {workspace.candidates.length} {t("loaded candidates")}</button>
+      {work ? <p>{work.total} {t("information entries to review")} · {work.withoutSupport} {t("without an attached supporting source")}</p> : null}
+      {workError ? <Notice role="alert" tone="warning">{t(workError)}</Notice> : null}
+      <button type="button" onClick={() => setActiveTab("publication")}>{t("Review publications")}{selectiveVersions ? ` · ${selectiveVersions.length} ${t("selective revisions in preparation")}` : ""}</button>
+    </div> : null}
+
+    {activeTab === "profiles" ? profileToReview ? <>
+      <button type="button" onClick={() => setProfileToReview(null)}>{t("Back to profiles")}</button>
+      <FullProfileExchangePanel isOnline={isOnline} mode="review" initialProfileId={profileToReview}
         onStaged={(versionId) => {
           setStagedVersionId(versionId)
-          setActiveTab("publication")
-          setMessage(t("Profile entries prepared in the selected draft. Check that draft and preview its impact before publishing."))
+          setProfileToReview(null)
+          setActiveTab("profiles")
+          setMessage(t("The imported dates are in preparation. Find the profile below and choose which dates to publish."))
           void refresh()
           setDraftRefreshKey((value) => value + 1)
         }} />
-      <ProducerProfileImportPanel isOnline={isOnline} selectedHash={selectedPackageHash}
-        onSelect={(hash) => { setSelectedId(null); setForm(null); setSelectedPackageHash(hash); setActiveTab("proposals") }} />
+    </> : <SharedProfileLibrary isOnline={isOnline} initialTask={workTarget} initialQuery={libraryQuery} onImport={() => setActiveTab("import")}
+      onReview={(id) => setProfileToReview(id)} onRevisionPrepared={(id) => {
+        setSelectiveVersionId(id); setActiveTab("publication")
+      }} /> : null}
+
+    {activeTab === "import" ? <>
+      <h3>{t("Import a profile")}</h3>
+      <p>{t("1. Import → 2. Match identities → 3. Review changes → 4. Approve preparation")}</p>
+      <p>{t("Importing does not publish dates. Existing reviewed mappings are reused when available.")}</p>
+      {profileToReview ? <>
+        <button type="button" onClick={() => setProfileToReview(null)}>{t("Back to the imported file")}</button>
+        <FullProfileExchangePanel isOnline={isOnline} mode="review" initialProfileId={profileToReview}
+          onStaged={(versionId) => { setStagedVersionId(versionId); setProfileToReview(null)
+            setMessage(t("The profile remains in imported contributions. Detected pending tasks appear under To review."))
+            setDraftRefreshKey((value) => value + 1) }} />
+      </> : <FullProfileExchangePanel isOnline={isOnline} mode="import" onImported={setProfileToReview} />}
+      <details><summary>{t("Other import tools")}</summary>
+        <ProducerProfileImportPanel isOnline={isOnline} selectedHash={selectedPackageHash}
+          onSelect={(hash) => { setSelectedId(null); setForm(null); setSelectedPackageHash(hash); setActiveTab("proposals") }} />
+      </details>
     </> : null}
 
+    {activeTab === "contributions" ? <ImportedProfileContributions isOnline={isOnline} onImport={() => setActiveTab("import")}
+      onReview={(id) => { setProfileToReview(id); setActiveTab("profiles") }} /> : null}
+
     {activeTab === "publication" ? <>
-      <DrinkingWindowReleasePanel key={`release-${draftRefreshKey}`} householdId={householdId} isOnline={isOnline}
+      <SelectiveRevisionPanel isOnline={isOnline} preferredVersionId={selectiveVersionId ?? undefined}
+        onPublished={async () => { setSelectiveVersionId(null); await refresh(); setDraftRefreshKey((value) => value + 1) }} />
+      <details><summary>{t("Review dates and sources")}</summary>
+        <ReferenceDraftReview key={`review-${draftRefreshKey}`} isOnline={isOnline} />
+      </details>
+    </> : null}
+
+    {activeTab === "history" ? <>
+      <SelectiveRestorePanel isOnline={isOnline}
+        onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} />
+      <details><summary>{t("Advanced historical tools")}</summary>
+        <p>{t("The older publication workflow can publish a whole draft. It is separate from selective publication.")}</p>
+        <button type="button" onClick={() => setActiveTab("legacy-publication")}>{t("Open the older whole-version workflow")}</button>
+      </details>
+    </> : null}
+
+    {activeTab === "legacy-publication" ? <section>
+      <button type="button" onClick={() => setActiveTab("history")}>{t("Back to history")}</button>
+      <h3>{t("Whole-version publication (older workflow)")}</h3>
+      <Notice tone="warning">{t("This historical workflow publishes a whole draft, not a selected profile. Use selective publication for ordinary changes.")}</Notice>
+      <DrinkingWindowReleasePanel key={`release-${draftRefreshKey}`} householdId={householdId} isOnline={isOnline} view="publication"
         preferredVersionId={stagedVersionId ?? undefined}
         onChanged={async () => { await refresh(); setDraftRefreshKey((value) => value + 1) }} />
-      <ReferenceDraftReview key={`review-${draftRefreshKey}`} isOnline={isOnline} />
-    </> : null}
+    </section> : null}
 
     {activeTab === "proposals" ? <>
 
-    <h3>{t("Missing shared wine identities")} ({workspace.identityRequests.length})</h3>
+    <h3>{t("To review")}</h3>
+    <button type="button" disabled={!isOnline || loading} onClick={() => { setDraftRefreshKey((value) => value + 1); void refresh() }}>{loading ? t("Refreshing…") : t("Refresh")}</button>
+    <section><h4>{t("Information and sources to review")}</h4>
+      <p>{t("A supporting source must still be checked for scope and rights; an attached source is not an approval.")}</p>
+      {workError ? <Notice role="alert" tone="warning">{t(workError)}</Notice> : null}
+      {work ? <><p>{work.total} {t("information entries to review")} · {work.withoutSupport} {t("without an attached supporting source")}</p>
+        <ul className="drinking-window-review-list">{work.items.map((item) => <li key={item.id}>
+          <button type="button" onClick={() => { setWorkTarget(item); setProfileToReview(null); setActiveTab("profiles") }}>{item.subjectName}</button>
+          <span>{t(item.family === "grape" ? "Grape" : item.family === "structure" ? "Sensory profile" : "Information")}
+            {` · ${t(item.hasSupport ? "Information to review" : "Supporting source to add or verify")}`}</span>
+        </li>)}</ul>
+        {work.hasMore ? <button type="button" disabled={workBusy} onClick={() => void moreWork()}>{t("Show more tasks")}</button> : null}
+      </> : workBusy ? <p>{t("Loading…")}</p> : null}
+    </section>
+    <ImportedIdentityTasks isOnline={isOnline} onOpen={(id) => { setWorkTarget(null); setProfileToReview(id); setActiveTab("profiles") }} />
+    <ProfileGovernanceInbox isOnline={isOnline} />
+
+    <details><summary>{t("Missing shared wine identities")} ({workspace.identityRequests.length})</summary>
     <p>{t("These owner requests need identity research. This queue cannot rename or link their wines.")}</p>
     {workspace.identityRequests.length === 0 ? <p>{t("No pending identity requests.")}</p> :
       <ul className="drinking-window-review-list">{workspace.identityRequests.map((request) =>
@@ -301,14 +413,20 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
           <strong>{request.producer ?? "—"} · {request.cuvee ?? "—"} · {request.vintage ?? t("No vintage")}</strong>
           <span>{request.appellation ?? "—"} · {request.region ?? "—"} · {request.color ?? "—"}</span>
           {request.sourceChanged ? <small>{t("Owner data changed since this request; verify before acting.")}</small> : null}
+          {request.producer ? <button type="button" onClick={() => { setWorkTarget(null); setLibraryQuery(request.producer ?? ""); setActiveTab("profiles") }}>
+            {t("Search this producer in the shared library")}</button> : null}
         </li>
       )}</ul>}
+    </details>
 
     <h3>{t("Reference candidates")} ({workspace.candidates.length})</h3>
     <p>{t("Workbook and cellar-owner suggestions are unverified candidates, not approved advice. Check the exact wine, three dates, evidence and reuse rights.")}</p>
+    <label>{t("Search suggestions")}
+      <input value={candidateQuery} onChange={(event) => { setCandidateQuery(event.target.value); setCandidateLimit(10) }} />
+    </label>
     {workspace.candidates.length === 0 ? <p>{t("No staged reference candidates yet.")}</p> :
       <div className="drinking-window-review-layout">
-        <ul className="drinking-window-review-list">{workspace.candidates.map((candidate) =>
+        <div hidden={Boolean(selected)}><ul className="drinking-window-review-list">{filteredCandidates.slice(0, candidateLimit).map((candidate) =>
           <li key={candidate.id}>
             <button type="button" aria-pressed={selectedId === candidate.id} onClick={() => select(candidate)}>
               {label(candidate.sourceIdentity.producer || candidate.sourceIdentity.region)} · {label(candidate.sourceIdentity.cuvee)} · {candidate.vintageYear ?? "—"}
@@ -316,7 +434,11 @@ export function DrinkingWindowReviewWorkspace({ householdId, isOnline }: Props) 
             <small>{t(sourceLabel(candidate))} · {candidate.review?.disposition ?? t("Not reviewed")}</small>
           </li>
         )}</ul>
+        {filteredCandidates.length > candidateLimit ? <button type="button" onClick={() => setCandidateLimit((limit) => limit + 10)}>{t("Show more suggestions")}</button> : null}
+        {!filteredCandidates.length ? <p>{t("No suggestions match this search.")}</p> : null}
+        </div>
         {selected && form ? <form className="drinking-window-review-form" onSubmit={(event) => void save(event)}>
+          <button type="button" onClick={() => { setSelectedId(null); setForm(null) }}>{t("Back to suggestions")}</button>
           <h4>{t("Review candidate")}: {t(sourceLabel(selected))}</h4>
           <p>{t("Original source")}: {label(selected.sourceIdentity.producer)} · {label(selected.sourceIdentity.cuvee)} · {label(selected.sourceIdentity.appellation)} · {label(selected.sourceIdentity.region)} · {selected.vintageYear ?? "—"} · {selected.wineColor ?? "—"}</p>
           {selected.sourceIdentity.origin === "cellar-owner-proposal" || selected.sourceIdentity.origin === "producer-exchange"

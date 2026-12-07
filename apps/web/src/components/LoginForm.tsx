@@ -12,6 +12,7 @@ import { supabase } from "../data/supabase"
 import { Notice } from "./Notice"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedDateTime } from "../i18n/formatting"
+import { getAuthErrorMessage } from "../auth/authErrors"
 
 type AuthMode =
   | "sign-in"
@@ -83,12 +84,6 @@ function getSubmitLabel(
   return "Sign in"
 }
 
-function getAuthErrorMessage(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "Unable to complete authentication"
-}
-
 export function LoginForm({
   invitationContext,
 }: LoginFormProps = {}) {
@@ -144,7 +139,7 @@ export function LoginForm({
           })
 
         if (signInError) {
-          setError(signInError.message)
+          setError(getAuthErrorMessage(signInError))
         }
 
         return
@@ -162,7 +157,7 @@ export function LoginForm({
           )
 
         if (resetError) {
-          setError(resetError.message)
+          setError(getAuthErrorMessage(resetError))
           return
         }
 
@@ -185,7 +180,7 @@ export function LoginForm({
           })
 
         if (resendError) {
-          setError(resendError.message)
+          setError(getAuthErrorMessage(resendError))
           return
         }
 
@@ -211,7 +206,7 @@ export function LoginForm({
       })
 
       if (signUpError) {
-        setError(signUpError.message)
+        setError(getAuthErrorMessage(signUpError))
         return
       }
 
@@ -419,7 +414,7 @@ export function LoginForm({
 
         {error ? (
           <Notice role="alert" tone="error">
-            {error}
+            {t(error)}
           </Notice>
         ) : null}
       </form>
