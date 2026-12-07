@@ -41,7 +41,7 @@ The owner should identify the browsers and installed apps actually used to
 write, including the other member's devices and older/offline devices. Do not
 revoke registrations or edit cellar data as part of this inventory.
 
-On 6 December the owner confirmed that the usual iPhone and Mac were connected
+On 7 December the owner reconfirmed that the usual iPhone and Mac were connected
 without pending operations or errors, that no other device is used, and that
 they are the sole active user. The owner agrees not to use the app during the
 intervention. Recheck both queues immediately before the intervention; do not
@@ -61,7 +61,9 @@ and agree the risk and safe handling before proceeding.
 ## Concurrent writers — plan, not an active maintenance mode
 
 1. Inventory all writers again: user devices/direct APIs, the two observed
-   PostgreSQL scheduled jobs and the Cloudflare Worker cron. The deployed
+   PostgreSQL scheduled jobs and both Cloudflare Worker crons: the official
+   `cellarmanager` and the old `cellarmanager-v0414-test` (four scheduled
+   tasks total). The deployed
    Worker source associated with the previously recorded official build uses
    `*/15 * * * *` and runs both research/profile publication processing and
    temporary-photo cleanup. It can write even when users are inactive.
@@ -78,9 +80,10 @@ and agree the risk and safe handling before proceeding.
    completion of already-running jobs or a global write freeze. The isolated
    container was stopped afterwards and nothing was deleted.
 3. Use the proposed [automatic-writer runbook](drinking-window-gate5-automatic-writers.md)
-   for the precise Cloudflare trigger removal, propagation, drain and restore
-   checks. The production dashboard was inspected without changing it: one
-   trigger, `*/15 * * * *`; persisted Worker logs and traces are disabled.
+   for the precise Cloudflare trigger removals, propagation, drain and restore
+   checks. Each of the two Workers has one `*/15 * * * *` trigger; persisted
+   Worker logs and traces are disabled. The owner explicitly authorized leaving
+   the old test cron disabled after this intervention; the Worker is retained.
    The proposal has **not** been executed or rehearsed against Cloudflare.
    Its observed quiet period is not proof of a global write freeze. Stop if
    its preconditions or the required confidence in the boundary are missing.

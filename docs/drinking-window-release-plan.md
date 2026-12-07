@@ -122,6 +122,16 @@ fresh verified backup and exact migration rehearsal remain required immediately
 before the specifically authorized intervention; see the
 [recovery plan](drinking-window-gate5-recovery-plan.md).
 
+**7 December operational correction:** the owner accepted the pre-existing
+401 anomaly as a post-release investigation, prioritized highly in the
+[operational backlog](drinking-window-gate5-recovery-plan.md#high-priority-operational-backlog--after-gate-5).
+The read-only Cloudflare inventory also found an old second scheduled Worker;
+the intervention scope is two PostgreSQL jobs and two Worker triggers, not
+three tasks. The owner has authorized the temporary suspension and explicitly
+chosen to leave the old test trigger disabled afterwards. The Worker itself
+must be retained. Authorization does not cover migration, merge, official
+deployment, publication or activation; no action outcome is implied here.
+
 **Recovery clarification:** Publication of a drinking-window revision enables
 the shared engine in the same transaction. Pilot authorization must explicitly
 cover both effects; it is not safe to treat them as independently executable

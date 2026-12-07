@@ -109,7 +109,7 @@ by this plan. A local PostgreSQL restore is not a full service recovery.
 | Storage | One private `capture-labels` bucket, zero object rows at the inventory instant; label capture actually uses Storage. | Record bucket configuration, policies and object inventory; SQL contains metadata, not object bytes. Recheck at cutover and copy any actual objects via the Storage API to protected off-site storage, with a manifest/checksums. Do not write Storage metadata or objects directly via SQL. Temporary photo retention and concurrent cleanup make the cutoff important. |
 | Vault and encryption | Zero Vault secret rows observed; no secret values inspected. | Record that result again before backup. Vault data and its root key are distinct; a logical dump alone cannot decrypt secrets in a new project. If Vault or encrypted columns are used later, establish a separate owner-controlled key recovery method before the source becomes unavailable. Never copy a root key into the repository or overwrite another project's key without a separately reviewed plan. |
 | PowerSync | Active `pgoutput` logical slot; `powersync` publication. Hosted dashboard shows healthy source connection, active Sync Streams version 6 (`caeb`), deployed 22 November, and Supabase Auth enabled. Local-first clients maintain pending stock operations. Repository contains `powersync/sync-streams.yaml`, explicitly described there as a development rule based on an earlier active rule, not proof it equals hosted version 6. | Retain a protected, verified copy or export of the **actual hosted** streams/rules, connection settings and credential recovery procedures; compare to the repository. Record publication/table membership, slot status and versions. Slots and service state are operational infrastructure, not guaranteed restored by SQL. Recreate/reconnect only after a separately reviewed resync procedure. Local queued writes exist on each device, not in a server backup. |
-| Cloudflare | Official Worker version `2a6b9ea7-030b-4ed4-82cb-e2f534fda204` on 6 December; code/config and scheduled Worker trigger in repository, AI binding. Required production secret **names** observed: `SMTP_PASSWORD`, `SUPABASE_SECRET_KEY`, `SUPABASE_URL`, `TAVILY_API_KEY`. | Retain commit, build settings, routes, bindings, schedules and deployment version. Preserve or regenerate required secrets through the owner's existing protected credential system; their values cannot be read back from Cloudflare. Worker versions do not back up external services or stored data and have retention limits. Verify build-time frontend configuration separately. |
+| Cloudflare | Official Worker version `2a6b9ea7-030b-4ed4-82cb-e2f534fda204`; code/config and scheduled Worker trigger in repository, AI binding. A separate old test Worker also has a scheduled trigger. Required production secret **names** observed: `SMTP_PASSWORD`, `SUPABASE_SECRET_KEY`, `SUPABASE_URL`, `TAVILY_API_KEY`. | Retain commit, build settings, routes, bindings, schedules and deployment version. Preserve or regenerate required secrets through the owner's existing protected credential system; their values cannot be read back from Cloudflare. Worker versions do not back up external services or stored data and have retention limits. Verify build-time frontend configuration separately and use the four-task [writer-control runbook](drinking-window-gate5-automatic-writers.md). |
 
 Observations are read-only and time-specific, not proof of all settings.
 Scheduled jobs, Worker cron, uploads, direct APIs, old clients and administrators
@@ -339,6 +339,27 @@ restore needs separate authority.
 | Frontend incompatible | If the recorded prior Worker version is still available and compatible with the new schema, separately authorize its deployment; otherwise rebuild the known compatible commit and bindings. It cannot undo database changes. | Roughly 15–60 min once verified. |
 | Data loss or corruption | Stop writers; preserve current data and logs. Restore the independent backup to an isolated project, compare affected rows and plan a selective repair with provenance and permissions. Full restore only as a last resort after approval. | Several hours or longer; full-service RTO not yet measured. |
 | Writes after backup or offline during incident | Preserve server journal/receipts and all device queues. Compare by original operation ID, payload and authoritative outcome; reconcile accepted, rejected and pending separately. Do not replay all local changes or overwrite newer state. A restored server may lack accepted receipts: preserve and reconstruct them only with a reviewed incident plan. | Unbounded until every device and affected write is reviewed. |
+
+## High-priority operational backlog — after Gate 5
+
+- **Diagnose and resolve recurring Worker/Supabase 401s.** The owner accepted
+  proceeding on 7 December with this known anomaly, not a finding of root
+  cause. The official Worker's profile-revision publication and temporary-photo
+  cleanup endpoints have each received intermittent 401 responses; its research
+  cycle can abort and cleanup may fail without the entire cron reporting an
+  error. A separately deployed historical test Worker consistently fails at
+  timestamps coinciding with 401 calls to a legacy research publication
+  endpoint; this is correlation, not request-level attribution. Investigate
+  safely using least-privilege diagnostics and redacted identifiers: determine
+  the authentication failure and whether it is related to JWT timing, rejected
+  or misconfigured credentials, or another cause; do not assume any one cause.
+  Correct the confirmed cause under a separate reviewed change/authorization,
+  without exposing credentials or weakening authentication. Verify repeated
+  successful natural scheduled runs of both official branches, actual cleanup
+  behavior with appropriate synthetic data, pending/retry effects, and alerts.
+  The Gate 5 PR's Worker source is unchanged relative to the official release
+  and is not a demonstrated fix. The historical test Worker and its schedule
+  require their own owner decision; do not delete the Worker.
 
 ## Ordered release and pilot
 
