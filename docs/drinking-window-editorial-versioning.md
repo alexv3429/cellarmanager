@@ -41,6 +41,8 @@ conserve leur contenu dans l'instantané d'audit. La restauration réutilise la
 ligne historique et ses traductions immuables. L'ancien publieur global refuse
 les nouvelles lignes dotées de métadonnées linguistiques, car il ne sait pas
 les matérialiser ; le flux sélectif est requis pour celles-ci.
+Le mécanisme historique de copie d'un brouillon non sélectif recopie également
+les langues et traductions avec chaque ligne, sans recopier une approbation.
 
 Les liens de preuve sont distincts des sources enregistrées. Même plusieurs
 enregistrements de source ou plusieurs URL ne suffisent pas à établir leur
@@ -113,3 +115,21 @@ ses preuves et son impact. Aucun rapprochement de cave n'est nécessaire.
   web réussis et un ignoré, puis build réussi. Les avertissements de lint et
   de taille de bundle restent présents. Ces tests automatisés ne remplacent
   pas une revue fonctionnelle interactive de l'administration.
+
+## Vérification ciblée du 13 décembre 2026
+
+La chaîne complète des migrations a été rejouée sur un nouveau projet Supabase
+local. Les 128 fichiers SQL ont réussi, avec 5 149 assertions, notamment les
+deux nouvelles vérifications de copie des traductions. Le test de concurrence
+sur sessions distinctes a confirmé qu'une des deux modifications concurrentes
+d'une traduction est refusée comme périmée ; les tests préexistants de
+publications concurrentes et de réessai idempotent ont également réussi.
+Il ne s'agit pas d'une preuve exhaustive de tous les entrelacements possibles.
+
+Sur l'aperçu fictif isolé, la fiche distingue la référence publiée et le
+brouillon ; la correction annonce préserver identité, dates et sources sans
+publication ; le formulaire distingue original et traduction ; et la sélection
+à publier présente son périmètre. L'aperçu désactive les écritures et ne
+remplace pas un test de bout en bout avec authentification réelle ; les cycles
+de publication et de restauration ont été exercés par les tests SQL locaux.
+La correction éditoriale du pilote officiel est reportée à un chantier séparé.

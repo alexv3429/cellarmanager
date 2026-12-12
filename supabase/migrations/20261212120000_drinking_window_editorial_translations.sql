@@ -57,6 +57,26 @@ create trigger drinking_window_editorial_languages_guard before insert or update
 create trigger drinking_window_editorial_translations_guard before insert or update or delete
   on private.drinking_window_editorial_translations for each row execute function private.guard_drinking_window_editorial_text();
 
+-- The historical working-draft copier remains available for non-selective
+-- versions. Carry revision-specific editorial records with each copied row;
+-- otherwise a subsequent review could silently lose the translations.
+do $migration$
+declare d text;
+  old_insert text:=$old$        v_row_map := v_row_map || pg_catalog.jsonb_build_object(v_row.id::text, v_new_id);$old$;
+  new_insert text:=$new$        insert into private.drinking_window_editorial_languages(row_id,source_language,source_sha256)
+          select v_new_id,source_language,source_sha256 from private.drinking_window_editorial_languages where row_id=v_row.id;
+        insert into private.drinking_window_editorial_translations(row_id,language,source_sha256,translated_text)
+          select v_new_id,language,source_sha256,translated_text from private.drinking_window_editorial_translations where row_id=v_row.id;
+        v_row_map := v_row_map || pg_catalog.jsonb_build_object(v_row.id::text, v_new_id);$new$;
+begin
+  select pg_catalog.pg_get_functiondef('private.create_legacy_drinking_window_working_draft(uuid)'::regprocedure) into d;
+  if d is null or (length(d)-length(replace(d,old_insert,'')))<>length(old_insert) then
+    raise exception 'Historical working-draft copier definition changed';
+  end if;
+  execute replace(d,old_insert,new_insert);
+end;
+$migration$;
+
 create table private.drinking_window_editorial_copy_requests (
   request_id uuid primary key,
   source_version_id uuid not null references public.drinking_window_reference_versions(id),

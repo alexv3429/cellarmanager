@@ -40,6 +40,17 @@ select isnt((select value from translated_hash),(select review_hash from histori
  'Adding a translation changes the approval hash');
 select is(private.drinking_window_editorial_issue('ea020000-0000-4000-8000-000000000005'),null,
  'Translation is current for the original text');
+create temp table copied_editorial_draft as
+ select (public.create_drinking_window_working_draft('ea020000-0000-4000-8000-000000000004')->>'version_id')::uuid version_id;
+select is((select t.translated_text from private.drinking_window_editorial_translations t
+ join public.drinking_window_reference_rows r on r.id=t.row_id
+ where r.version_id=(select version_id from copied_editorial_draft) and t.language='fr'),
+ 'Justification synthétique.', 'A historical working-draft copy retains its translation');
+select is((select l.source_sha256 from private.drinking_window_editorial_languages l
+ join public.drinking_window_reference_rows r on r.id=l.row_id
+ where r.version_id=(select version_id from copied_editorial_draft)),
+ private.drinking_window_editorial_source_hash('Synthetic historical explanation.'),
+ 'A historical working-draft copy retains its original-language fingerprint');
 select throws_ok($test$select public.set_drinking_window_editorial_language(
  'ea020000-0000-4000-8000-000000000004','ea020000-0000-4000-8000-000000000005',
  (select review_hash from historical_hash),'en','fr','Another synthetic translation.')$test$,
