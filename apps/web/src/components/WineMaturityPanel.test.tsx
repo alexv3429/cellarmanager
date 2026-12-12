@@ -123,6 +123,23 @@ describe("wine maturity manual window", () => {
     expect(container.textContent).toContain("Référence vérifiée")
   })
 
+  it("shows the approved French translation and distinguishes sources from evidence links", async () => {
+    const reviewed = maturity(null, false)
+    reviewed.reference = { ...reviewed.reference!, rationale: "An editorial estimate.", evidenceLinkCount: 2, sourceRecordCount: 1,
+      editorial: { sourceLanguage: "en", sourceCurrent: true,
+        translations: [{ language: "fr", text: "Une estimation éditoriale.", current: true }] } }
+    vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
+    await act(async () => root.render(<LanguageContext.Provider value={{
+      language: "fr", preference: "fr", setSavedPreference: () => undefined,
+      t: (key, values) => translate("fr", key, values),
+    }}><WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" /></LanguageContext.Provider>))
+    const explanation = container.querySelector("details.wine-maturity__explanation")
+    expect(explanation?.textContent).toContain("Une estimation éditoriale.")
+    expect(explanation?.textContent).toContain("Liens de preuve directs : 2 ; sources enregistrées distinctes : 1")
+    expect(explanation?.textContent).toContain("Leur indépendance n’a pas été établie")
+    expect(explanation?.textContent).not.toContain("An editorial estimate.")
+  })
+
   it("does not describe a wine beyond the optimum as expired", async () => {
     const reviewed = maturity(null, false)
     const year = new Date().getFullYear()

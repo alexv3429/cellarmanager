@@ -1,4 +1,5 @@
 import { parseFactComparisonChange, type FactComparisonChange } from "./commonLibraryFactRevisions"
+import { parseEditorialInformation, type EditorialInformation } from "./drinkingWindowEditorialText"
 
 interface RpcOptions {
   rpc?: (name: string, parameters: Record<string, unknown>) => PromiseLike<{ data?: unknown; error: { message: string } | null }>
@@ -46,6 +47,8 @@ export interface SelectiveChange {
   id: string; action: "add" | "modify" | "remove"; producer: string | null; product: string | null
   appellation: string | null; region: string | null; reason: string | null
   previous: SelectiveDates | null; candidate: SelectiveDates | null
+  previousRationale?: string | null; candidateRationale?: string | null
+  previousEditorial?: EditorialInformation | null; candidateEditorial?: EditorialInformation | null
   sources: { name: string; url: string | null; part: string; role: string; reviewStatus: string; reuseRight: string }[]
 }
 export interface SelectivePreview {
@@ -121,6 +124,15 @@ export async function prepareWindowRemoval(candidate: WindowRemoval, reason: str
   return text(result.version_id)
 }
 
+export async function prepareEditorialCorrection(candidate: WindowRemoval, versionId: string, requestId: string,
+  options: RpcOptions = {}): Promise<{ versionId: string; rowId: string }> {
+  const result = object(await call("prepare_drinking_window_editorial_correction", {
+    p_request_id: requestId, p_source_version_id: versionId, p_source_row_id: candidate.id,
+    p_expected_sha256: candidate.sha256,
+  }, options))
+  return { versionId: text(result.version_id), rowId: text(result.row_id) }
+}
+
 export async function listSelectiveVersions(options: RpcOptions = {}): Promise<SelectiveVersion[]> {
   const result = object(await call("get_common_library_selective_revisions", {}, options))
   if (!Array.isArray(result.items)) throw new Error("Invalid selective reference response")
@@ -154,6 +166,9 @@ export async function getSelectivePreview(id: string, options: RpcOptions = {}):
       if (!Array.isArray(item.sources)) throw new Error("Invalid selective reference response")
       return { id: text(item.change_id), action: item.action, producer: optionalText(item.producer_name), product: optionalText(item.product_name),
         appellation: optionalText(item.appellation_name), region: optionalText(item.region_name), reason: optionalText(item.change_reason),
+        previousRationale: item.previous == null ? null : optionalText(object(item.previous).rationale),
+        candidateRationale: item.candidate == null ? null : optionalText(object(item.candidate).rationale),
+        previousEditorial: parseEditorialInformation(item.previous_editorial), candidateEditorial: parseEditorialInformation(item.candidate_editorial),
         previous: dates(item.previous), candidate: dates(item.candidate), sources: item.sources.map((source) => {
           const row = object(source)
           return { name: text(row.name), url: optionalText(row.url), part: text(row.part), role: text(row.role),

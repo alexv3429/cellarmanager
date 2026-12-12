@@ -2,11 +2,14 @@ import { useEffect, useState, type FormEvent } from "react"
 import { getCommonLibrarySubject, searchCommonLibrary, type CommonSearchKind,
   type CommonSubject, type CommonSubjectDetails, type CommonSubjectKind, type CommonWindow } from "../data/commonLibrary"
 import { useLanguage } from "../i18n/useLanguage"
+import { resolveEditorialText } from "../data/drinkingWindowEditorialText"
 import { Notice } from "./Notice"
 import { DraftRowCorrectionEditor } from "./DraftRowCorrectionEditor"
 import { FallbackSubjectCorrectionEditor } from "./FallbackSubjectCorrectionEditor"
+import { FallbackEditorialTranslation } from "./FallbackEditorialTranslation"
 import { PrepareSelectiveWindow } from "./PrepareSelectiveWindow"
 import { PrepareWindowRemoval } from "./PrepareWindowRemoval"
+import { PrepareEditorialCorrection } from "./PrepareEditorialCorrection"
 import { CommonFactsPanel } from "./CommonFactsPanel"
 import { EvidenceReference } from "./EvidenceReference"
 import type { CommonWorkItem } from "../data/commonLibraryWork"
@@ -25,19 +28,28 @@ const childKinds: Partial<Record<CommonSubjectKind, CommonSearchKind>> = {
 
 function WindowList({ rows, isOnline, onChanged, onRevisionPrepared }: { rows: CommonWindow[]; isOnline: boolean;
   onChanged: () => Promise<void>; onRevisionPrepared?: (versionId: string) => void }) {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
   const [editing, setEditing] = useState<string | null>(null)
   return <ul className="drinking-window-review-list">{rows.map((row) => <li key={row.id}>
     <strong>{[row.productName, row.appellationName, String(row.vintage)].filter(Boolean).join(" · ")}</strong>
     <span>{t(scopeLabels[row.scope] ?? row.scope)} · {t(row.color)}{row.formatMl ? ` · ${row.formatMl} ml` : ""}</span>
     <span>{t("Start tasting")}: {row.firstTrialYear} · {t("Probable optimal period")}: {row.bestStartYear}–{row.bestEndYear}</span>
     <details><summary>{t("Why these dates and their sources")}</summary>
-      <p>{row.rationale}</p>
+      {resolveEditorialText(row.rationale, row.editorial ?? null, language).state === "unknown" ?
+        <p>{t("The language of this recorded explanation is not specified; a translation may not be available.")}</p> : null}
+      {resolveEditorialText(row.rationale, row.editorial ?? null, language).state === "missing" ?
+        <p>{t("No translation is available in your language. The original is shown.")}</p> : null}
+      {resolveEditorialText(row.rationale, row.editorial ?? null, language).state === "stale" ?
+        <p>{t("The translation needs review after the original changed. The original is shown.")}</p> : null}
+      <p>{resolveEditorialText(row.rationale, row.editorial ?? null, language).text}</p>
       {row.sources.length ? <ul>{row.sources.map((source, index) => <li key={`${source.name}:${source.part}:${index}`}>
         <EvidenceReference name={source.name} url={source.url} />
         {` · ${t(source.part)} · ${t(source.role)} · ${t(source.reviewStatus)} · ${t(source.reuseRight)}`}
       </li>)}</ul> : <p>{t("No linked source is recorded for this window.")}</p>}
     </details>
+    {row.versionStatus === "active" && onRevisionPrepared ?
+      <PrepareEditorialCorrection rowId={row.id} versionId={row.versionId} isOnline={isOnline}
+        onPrepared={async (candidateRowId) => { await onChanged(); setEditing(candidateRowId) }} /> : null}
     {row.versionStatus === "active" && onRevisionPrepared ? <PrepareWindowRemoval rowId={row.id} isOnline={isOnline}
       onPrepared={onRevisionPrepared} /> : null}
     {row.versionStatus === "draft" && row.subjectHash ? <>
@@ -48,8 +60,9 @@ function WindowList({ rows, isOnline, onChanged, onRevisionPrepared }: { rows: C
       {editing === row.id ? row.scope === "release"
         ? <DraftRowCorrectionEditor versionId={row.versionId} rowId={row.id} subjectHash={row.subjectHash}
           isOnline={isOnline} onChanged={onChanged} />
-        : <FallbackSubjectCorrectionEditor versionId={row.versionId} kind="row" subjectId={row.id}
-          isOnline={isOnline} onChanged={onChanged} /> : null}
+        : <><FallbackSubjectCorrectionEditor versionId={row.versionId} kind="row" subjectId={row.id}
+          isOnline={isOnline} onChanged={onChanged} /><FallbackEditorialTranslation versionId={row.versionId} rowId={row.id}
+          subjectHash={row.subjectHash} isOnline={isOnline} onChanged={onChanged} /></> : null}
     </> : null}
   </li>)}</ul>
 }

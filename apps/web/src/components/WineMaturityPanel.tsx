@@ -32,7 +32,7 @@ import {
 } from "../data/profileReviews"
 import { Notice } from "./Notice"
 import { useLanguage } from "../i18n/useLanguage"
-import { mayContainWorkflowStatus } from "../data/drinkingWindowEditorialText"
+import { mayContainWorkflowStatus, resolveEditorialText } from "../data/drinkingWindowEditorialText"
 import { formatLocalizedDate } from "../i18n/formatting"
 
 interface WineMaturityPanelProps {
@@ -525,6 +525,8 @@ export function WineMaturityPanel({
     result?.effectiveSource === "reviewed_reference"
       ? result.reference ?? null
       : null
+  const editorialText = activeReference
+    ? resolveEditorialText(activeReference.rationale, activeReference.editorial ?? null, language) : null
   const effectiveReference = activeReference ? {
     firstTrialYear: activeReference.effectiveFirstTrialYear ?? activeReference.firstTrialYear,
     bestStartYear: activeReference.effectiveBestStartYear ?? activeReference.bestStartYear,
@@ -712,8 +714,14 @@ export function WineMaturityPanel({
           {activeReference?.rationale ? <details className="wine-maturity__explanation">
             <summary>{t("Why these dates?")}</summary>
             {mayContainWorkflowStatus(activeReference.rationale) ? <p role="note">{t("This recorded explanation may describe a past review step. The current reference status is shown separately.")}</p> : null}
-            {t(activeReference.rationale) === activeReference.rationale ? <p role="note">{t("The language of this recorded explanation is not specified; a translation may not be available.")}</p> : null}
-            <p>{t(activeReference.rationale)}</p>
+            {editorialText?.state === "unknown" ? <p role="note">{t("The language of this recorded explanation is not specified; a translation may not be available.")}</p> : null}
+            {editorialText?.state === "missing" ? <p role="note">{t("No translation is available in your language. The original is shown.")}</p> : null}
+            {editorialText?.state === "stale" ? <p role="note">{t("The translation needs review after the original changed. The original is shown.")}</p> : null}
+            <p>{editorialText?.state === "unknown" ? t(editorialText.text) : editorialText?.text}</p>
+            {activeReference.evidenceLinkCount !== undefined && activeReference.sourceRecordCount !== undefined ?
+              <p>{t("Direct evidence links: {links}; distinct source records: {sources}. Their independence has not been established.", {
+                links: String(activeReference.evidenceLinkCount), sources: String(activeReference.sourceRecordCount),
+              })}</p> : null}
           </details> : null}
 
           {activeReference && (activeReference.personalYearShift ?? 0) !== 0 ? (

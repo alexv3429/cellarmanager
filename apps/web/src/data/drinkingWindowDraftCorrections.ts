@@ -1,9 +1,10 @@
+import { parseEditorialInformation, type EditorialInformation } from "./drinkingWindowEditorialText"
+
 export interface DraftRowSource {
   evidenceId: string
   sourceName: string
   sourceUrl: string | null
 }
-
 export interface DraftRowLinkedSource extends DraftRowSource {
   claimPart: string
   evidenceRole: string
@@ -17,6 +18,7 @@ export interface DraftRowCorrection {
   bestStartYear: number
   bestEndYear: number
   rationale: string
+  editorial?: EditorialInformation | null
   linked: DraftRowLinkedSource[]
   available: DraftRowSource[]
   history: { action: string; createdAt: string }[]
@@ -74,6 +76,7 @@ export function parseDraftRowCorrection(value: unknown): DraftRowCorrection {
     bestStartYear: year(result.best_start_year),
     bestEndYear: year(result.best_end_year),
     rationale: string(result.rationale),
+    ...(result.editorial == null ? {} : { editorial: parseEditorialInformation(result.editorial) }),
     linked: array(result.linked).map((entry) => {
       const item = object(entry)
       return {
@@ -90,6 +93,22 @@ export function parseDraftRowCorrection(value: unknown): DraftRowCorrection {
       return { action: string(item.action), createdAt: string(item.created_at) }
     }),
   }
+}
+
+export async function saveDraftEditorialTranslation(input: {
+  versionId: string; rowId: string; expectedHash: string; sourceLanguage: "en" | "fr"
+  translationLanguage: "en" | "fr" | null; translation: string | null
+}, options: Options = {}) {
+  return hash(await call("set_drinking_window_editorial_language", {
+    p_version_id: input.versionId, p_row_id: input.rowId, p_expected_hash: input.expectedHash,
+    p_source_language: input.sourceLanguage, p_translation_language: input.translationLanguage,
+    p_translation: input.translation?.trim() ?? null,
+  }, options))
+}
+
+export async function getDraftEditorial(versionId: string, rowId: string, options: Options = {}) {
+  const result = object(await call("get_drinking_window_editorial", { p_version_id: versionId, p_row_id: rowId }, options))
+  return { hash: hash(result.hash), rationale: string(result.rationale), editorial: parseEditorialInformation(result.editorial) }
 }
 
 async function call(name: string, parameters: Record<string, unknown>, options: Options): Promise<unknown> {

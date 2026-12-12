@@ -782,5 +782,166 @@ reset role;
 select ok(exists(select 1 from private.drinking_window_version_members where version_id=current_setting('app.restore_removed')::uuid
  and reference_row_id=current_setting('app.published_removal_row')::uuid),'The checked restoration returns the same historical window');
 
+-- End-to-end editorial-only correction using a synthetic published release.
+select set_config('app.editorial_base',(select id::text from public.drinking_window_reference_versions where status='active'),true);
+select set_config('app.editorial_source',(select m.reference_row_id::text from private.drinking_window_version_members m
+ join public.drinking_window_reference_rows r on r.id=m.reference_row_id
+ where m.version_id=current_setting('app.editorial_base')::uuid and r.scope='release' limit 1),true);
+select set_config('app.editorial_source_hash',private.drinking_window_selective_subject_hash(current_setting('app.editorial_source')::uuid),true);
+select set_config('app.editorial_original',(select rationale from public.drinking_window_reference_rows where id=current_setting('app.editorial_source')::uuid),true);
+select set_config('app.editorial_count',(select count(*)::text from private.drinking_window_version_members where version_id=current_setting('app.editorial_base')::uuid),true);
+set local role authenticated;
+select set_config('app.editorial_copy',public.prepare_drinking_window_editorial_correction(
+ 'fa620000-0000-4000-8000-000000000050',current_setting('app.editorial_base')::uuid,
+ current_setting('app.editorial_source')::uuid,current_setting('app.editorial_source_hash'))::text,true);
+select is((current_setting('app.editorial_copy')::jsonb->>'reused')::boolean,false,
+ 'An editorial correction creates one unapproved candidate');
+select is((public.prepare_drinking_window_editorial_correction('fa620000-0000-4000-8000-000000000050',
+ current_setting('app.editorial_base')::uuid,current_setting('app.editorial_source')::uuid,
+ current_setting('app.editorial_source_hash'))->>'reused')::boolean,true,'Retrying the correction request is idempotent');
+select set_config('app.editorial_candidate',current_setting('app.editorial_copy')::jsonb->>'row_id',true);
+select set_config('app.editorial_draft',current_setting('app.editorial_copy')::jsonb->>'version_id',true);
+select set_config('app.editorial_draft_state',public.get_drinking_window_draft_row_correction(
+ current_setting('app.editorial_draft')::uuid,current_setting('app.editorial_candidate')::uuid)::text,true);
+select public.correct_drinking_window_draft_row(current_setting('app.editorial_draft')::uuid,
+ current_setting('app.editorial_candidate')::uuid,current_setting('app.editorial_draft_state')::jsonb->>'hash',
+ (current_setting('app.editorial_draft_state')::jsonb->>'first_trial_year')::integer,
+ (current_setting('app.editorial_draft_state')::jsonb->>'best_start_year')::integer,
+ (current_setting('app.editorial_draft_state')::jsonb->>'best_end_year')::integer,
+ 'A revised synthetic editorial explanation.');
+select set_config('app.editorial_draft_state',public.get_drinking_window_draft_row_correction(
+ current_setting('app.editorial_draft')::uuid,current_setting('app.editorial_candidate')::uuid)::text,true);
+select set_config('app.editorial_hash',public.set_drinking_window_editorial_language(
+ current_setting('app.editorial_draft')::uuid,current_setting('app.editorial_candidate')::uuid,
+ current_setting('app.editorial_draft_state')::jsonb->>'hash','en','fr','Une explication éditoriale synthétique révisée.'),true);
+select public.record_drinking_window_reference_review(current_setting('app.editorial_draft')::uuid,'row',
+ current_setting('app.editorial_candidate')::uuid,current_setting('app.editorial_hash'),'approve',
+ 'Reviewed the synthetic original and translated explanation.');
+select set_config('app.editorial_hash_changed',public.set_drinking_window_editorial_language(
+ current_setting('app.editorial_draft')::uuid,current_setting('app.editorial_candidate')::uuid,
+ current_setting('app.editorial_hash'),'en','fr','Une explication éditoriale synthétique corrigée.'),true);
+select isnt(current_setting('app.editorial_hash_changed'),current_setting('app.editorial_hash'),
+ 'Changing a translation after approval invalidates the previously approved hash');
+reset role;
+select ok(exists(select 1 from public.drinking_window_review_issues(current_setting('app.editorial_draft')::uuid)
+ where issue_code='missing_current_approval' and subject_id=current_setting('app.editorial_candidate')::uuid),
+ 'The changed translation has no current approval and cannot pass the review gate');
+set local role authenticated;
+select set_config('app.editorial_candidate_info',public.get_common_library_revision_candidate(current_setting('app.editorial_candidate')::uuid)::text,true);
+select set_config('app.editorial_revision',(public.prepare_common_library_revision('fa620000-0000-4000-8000-000000000051',
+ current_setting('app.editorial_candidate')::uuid,current_setting('app.editorial_candidate_info')::jsonb->>'candidate_sha256',
+ (current_setting('app.editorial_candidate_info')::jsonb->>'previous_id')::uuid,
+ current_setting('app.editorial_candidate_info')::jsonb->>'previous_sha256','Correct the synthetic explanation only.')->>'version_id'),true);
+select set_config('app.editorial_unapproved_hash',public.preview_common_library_revision(current_setting('app.editorial_revision')::uuid)->>'preflight_sha256',true);
+select throws_ok($test$select public.publish_common_library_revision(current_setting('app.editorial_revision')::uuid,
+ current_setting('app.editorial_unapproved_hash'))$test$,'23514',null,
+ 'Publication rejects a translation without a current approval');
+select public.record_drinking_window_reference_review(current_setting('app.editorial_draft')::uuid,'row',
+ current_setting('app.editorial_candidate')::uuid,current_setting('app.editorial_hash_changed'),'approve',
+ 'Reviewed the updated synthetic translation and original.');
+select set_config('app.editorial_publish_hash',public.preview_common_library_revision(current_setting('app.editorial_revision')::uuid)->>'preflight_sha256',true);
+select is(public.preview_common_library_revision(current_setting('app.editorial_revision')::uuid)
+ ->'changes'->0->'candidate_editorial'->'translations'->0->>'text',
+ 'Une explication éditoriale synthétique corrigée.',
+ 'The publication preview includes the exact proposed translation');
+select is(public.preview_common_library_revision(current_setting('app.editorial_revision')::uuid)
+ ->'changes'->0->'candidate'->>'rationale', 'A revised synthetic editorial explanation.',
+ 'The publication preview includes the exact proposed original');
+select is((public.check_common_library_revision(current_setting('app.editorial_revision')::uuid,current_setting('app.editorial_publish_hash'))->>'issue_count')::integer,
+ 0,'The reviewed editorial-only correction passes preflight');
+select is((public.preview_common_library_revision_impact(current_setting('app.editorial_revision')::uuid,
+ current_setting('app.editorial_publish_hash'))->'summary'->>'corrections')::integer,1,
+ 'The preview contains exactly one editorial correction');
+select public.publish_common_library_revision(current_setting('app.editorial_revision')::uuid,current_setting('app.editorial_publish_hash'));
+reset role;
+select is((select count(*) from private.drinking_window_version_members where version_id=current_setting('app.editorial_revision')::uuid),
+ current_setting('app.editorial_count')::bigint,'An editorial publication preserves the other windows');
+select is((select rationale from public.drinking_window_reference_rows where id=current_setting('app.editorial_source')::uuid),
+ current_setting('app.editorial_original'),'The historical original is not changed');
+select is((select t.translated_text from private.drinking_window_version_members m
+ join private.drinking_window_editorial_translations t on t.row_id=m.reference_row_id
+ where m.version_id=current_setting('app.editorial_revision')::uuid and t.language='fr'),
+ 'Une explication éditoriale synthétique corrigée.','The approved translation is included in the published snapshot');
+select throws_ok($test$update private.drinking_window_editorial_translations set translated_text='Unauthorized replacement.'
+ where row_id=(select reference_row_id from private.drinking_window_version_members m
+   join private.drinking_window_editorial_translations t on t.row_id=m.reference_row_id
+   where m.version_id=current_setting('app.editorial_revision')::uuid and t.language='fr')$test$,
+ '23514','Published editorial text is immutable','A published translation cannot be modified in place');
+select is((select private.drinking_window_row_identity_key(m.reference_row_id) from private.drinking_window_version_members m
+ join private.drinking_window_editorial_translations t on t.row_id=m.reference_row_id
+ where m.version_id=current_setting('app.editorial_revision')::uuid and t.language='fr'),
+ private.drinking_window_row_identity_key(current_setting('app.editorial_source')::uuid),
+ 'An editorial-only publication preserves the canonical window identity');
+select is((select array[r.first_trial_year,r.best_start_year,r.best_end_year] from private.drinking_window_version_members m
+ join private.drinking_window_editorial_translations t on t.row_id=m.reference_row_id
+ join public.drinking_window_reference_rows r on r.id=m.reference_row_id
+ where m.version_id=current_setting('app.editorial_revision')::uuid and t.language='fr'),
+ (select array[first_trial_year,best_start_year,best_end_year] from public.drinking_window_reference_rows
+ where id=current_setting('app.editorial_source')::uuid),
+ 'An editorial-only publication preserves all three drinking years');
+select is((select source_snapshot->'editorial'->'translations'->0->>'text' from private.drinking_window_revision_materializations
+ where version_id=current_setting('app.editorial_revision')::uuid),
+ 'Une explication éditoriale synthétique corrigée.','The reviewed translation is preserved in the publication audit');
+set local role authenticated;
+select set_config('app.editorial_restore',(public.prepare_common_library_restore('fa620000-0000-4000-8000-000000000052',
+ current_setting('app.editorial_base')::uuid,'Restore the synthetic pre-correction snapshot.')->>'version_id'),true);
+select set_config('app.editorial_restore_hash',public.preview_common_library_restore(current_setting('app.editorial_restore')::uuid)->>'content_sha256',true);
+select set_config('app.editorial_restore_check',(public.check_common_library_restore(current_setting('app.editorial_restore')::uuid,
+ current_setting('app.editorial_restore_hash'))->>'check_id'),true);
+select public.publish_common_library_restore(current_setting('app.editorial_restore')::uuid,
+ current_setting('app.editorial_restore_hash'),current_setting('app.editorial_restore_check')::uuid);
+reset role;
+select ok(exists(select 1 from private.drinking_window_version_members where version_id=current_setting('app.editorial_restore')::uuid
+ and reference_row_id=current_setting('app.editorial_source')::uuid),
+ 'Restoration returns the untouched historical window and its historical translations');
+set local role authenticated;
+select set_config('app.editorial_restore_translated',(public.prepare_common_library_restore('fa620000-0000-4000-8000-000000000053',
+ current_setting('app.editorial_revision')::uuid,'Restore the translated synthetic snapshot.')->>'version_id'),true);
+select set_config('app.editorial_restore_translated_hash',public.preview_common_library_restore(
+ current_setting('app.editorial_restore_translated')::uuid)->>'content_sha256',true);
+select set_config('app.editorial_restore_translated_check',(public.check_common_library_restore(
+ current_setting('app.editorial_restore_translated')::uuid,current_setting('app.editorial_restore_translated_hash'))->>'check_id'),true);
+select public.publish_common_library_restore(current_setting('app.editorial_restore_translated')::uuid,
+ current_setting('app.editorial_restore_translated_hash'),current_setting('app.editorial_restore_translated_check')::uuid);
+reset role;
+select is((select t.translated_text from private.drinking_window_version_members m
+ join private.drinking_window_editorial_translations t on t.row_id=m.reference_row_id
+ where m.version_id=current_setting('app.editorial_restore_translated')::uuid and t.language='fr'),
+ 'Une explication éditoriale synthétique corrigée.','Restoring the translated revision restores its approved translation');
+select set_config('app.editorial_region_source',(select m.reference_row_id::text
+ from private.drinking_window_version_members m join public.drinking_window_reference_rows r on r.id=m.reference_row_id
+ where m.version_id=current_setting('app.editorial_restore_translated')::uuid and r.scope='region' and r.ageing_group_id is not null limit 1),true);
+select set_config('app.editorial_region_source_hash',private.drinking_window_selective_subject_hash(current_setting('app.editorial_region_source')::uuid),true);
+set local role authenticated;
+select set_config('app.editorial_region_copy',public.prepare_drinking_window_editorial_correction(
+ 'fa620000-0000-4000-8000-000000000054',current_setting('app.editorial_restore_translated')::uuid,
+ current_setting('app.editorial_region_source')::uuid,current_setting('app.editorial_region_source_hash'))::text,true);
+reset role;
+select is(private.drinking_window_row_identity_key((current_setting('app.editorial_region_copy')::jsonb->>'row_id')::uuid),
+ private.drinking_window_row_identity_key(current_setting('app.editorial_region_source')::uuid),
+ 'Copying a grouped regional window preserves its canonical applicability');
+select is((select count(*) from public.drinking_window_ageing_group_memberships m join public.drinking_window_reference_rows r
+ on r.ageing_group_id=m.group_id where r.id=(current_setting('app.editorial_region_copy')::jsonb->>'row_id')::uuid),
+ (select count(*) from public.drinking_window_ageing_group_memberships m join public.drinking_window_reference_rows r
+ on r.ageing_group_id=m.group_id where r.id=current_setting('app.editorial_region_source')::uuid),
+ 'The correction draft preserves the grouped window membership');
+select set_config('app.editorial_region_draft',current_setting('app.editorial_region_copy')::jsonb->>'version_id',true);
+select set_config('app.editorial_region_row',current_setting('app.editorial_region_copy')::jsonb->>'row_id',true);
+set local role authenticated;
+set local request.jwt.claim.sub='fa620000-0000-4000-8000-000000000002';
+select throws_ok($test$select public.get_drinking_window_editorial(current_setting('app.editorial_region_draft')::uuid,
+ current_setting('app.editorial_region_row')::uuid)$test$,'42501',null,
+ 'A household member cannot read curator-only translation drafts');
+set local request.jwt.claim.sub='fa620000-0000-4000-8000-000000000001';
+select set_config('app.editorial_region_state',public.get_drinking_window_editorial(
+ current_setting('app.editorial_region_draft')::uuid,current_setting('app.editorial_region_row')::uuid)::text,true);
+select public.set_drinking_window_editorial_language(current_setting('app.editorial_region_draft')::uuid,
+ current_setting('app.editorial_region_row')::uuid,current_setting('app.editorial_region_state')::jsonb->>'hash',
+ 'en','fr','Estimation régionale synthétique.');
+select is(public.get_drinking_window_editorial(current_setting('app.editorial_region_draft')::uuid,
+ current_setting('app.editorial_region_row')::uuid)->'editorial'->'translations'->0->>'text',
+ 'Estimation régionale synthétique.','A curator can prepare a regional-window translation');
+reset role;
+
 select * from finish();
 rollback;

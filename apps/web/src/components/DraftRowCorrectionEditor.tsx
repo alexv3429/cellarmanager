@@ -4,6 +4,7 @@ import {
   changeDraftRowEvidence,
   correctDraftRow,
   getDraftRowCorrection,
+  saveDraftEditorialTranslation,
   type DraftRowCorrection,
 } from "../data/drinkingWindowDraftCorrections"
 import { useLanguage } from "../i18n/useLanguage"
@@ -34,6 +35,9 @@ export function DraftRowCorrectionEditor({ versionId, rowId, subjectHash, isOnli
   const [bestStart, setBestStart] = useState("")
   const [bestEnd, setBestEnd] = useState("")
   const [rationale, setRationale] = useState("")
+  const [sourceLanguage, setSourceLanguage] = useState<"en" | "fr" | "">("")
+  const [translation, setTranslation] = useState("")
+  const [translationReviewed, setTranslationReviewed] = useState(false)
   const [selectedEvidence, setSelectedEvidence] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -46,6 +50,9 @@ export function DraftRowCorrectionEditor({ versionId, rowId, subjectHash, isOnli
     setBestStart(String(current.bestStartYear))
     setBestEnd(String(current.bestEndYear))
     setRationale(current.rationale)
+    setSourceLanguage(current.editorial?.sourceLanguage ?? "")
+    setTranslation(current.editorial?.translations[0]?.text ?? "")
+    setTranslationReviewed(false)
     return current
   }
 
@@ -59,6 +66,9 @@ export function DraftRowCorrectionEditor({ versionId, rowId, subjectHash, isOnli
       setBestStart(String(current.bestStartYear))
       setBestEnd(String(current.bestEndYear))
       setRationale(current.rationale)
+      setSourceLanguage(current.editorial?.sourceLanguage ?? "")
+      setTranslation(current.editorial?.translations[0]?.text ?? "")
+      setTranslationReviewed(false)
     }).catch((caught: unknown) => {
       if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to load draft correction")
     })
@@ -85,6 +95,23 @@ export function DraftRowCorrectionEditor({ versionId, rowId, subjectHash, isOnli
     } finally {
       setBusy(false)
     }
+  }
+
+  async function saveLanguage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!row || !isOnline || !sourceLanguage) return
+    setBusy(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await saveDraftEditorialTranslation({ versionId, rowId, expectedHash: row.hash, sourceLanguage,
+        translationLanguage: sourceLanguage === "fr" ? "en" : "fr", translation: translation.trim() || null })
+      await reload()
+      await onChanged()
+      setMessage(t("Language and translation saved in the draft. Review is required again."))
+    } catch (caught: unknown) {
+      setError(caught instanceof Error ? caught.message : "Unable to save the translation")
+    } finally { setBusy(false) }
   }
 
   async function changeEvidence(action: "attach" | "remove", evidenceId: string) {
@@ -124,6 +151,24 @@ export function DraftRowCorrectionEditor({ versionId, rowId, subjectHash, isOnli
             onChange={(event) => setRationale(event.target.value)} />
         </label>
         <button type="submit" disabled={!isOnline || busy}>{t("Save corrected dates")}</button>
+      </form>
+      <form onSubmit={(event) => void saveLanguage(event)}>
+        <h5>{t("Explanation language and translation")}</h5>
+        <p>{t("Save the original explanation first. A translation must be reviewed with this exact text; leave it blank if unavailable.")}</p>
+        {row.editorial && (!row.editorial.sourceCurrent || row.editorial.translations.some((item) => !item.current)) ?
+          <p role="alert">{t("The translation needs review after the original changed. The original is shown.")}</p> : null}
+        <label>{t("Original language")}
+          <select value={sourceLanguage} required onChange={(event) => { setSourceLanguage(event.target.value as "en" | "fr" | ""); setTranslationReviewed(false) }}>
+            <option value="">{t("Choose a language")}</option><option value="fr">Français</option><option value="en">English</option>
+          </select>
+        </label>
+        <label>{t("Translation in the other language")}
+          <textarea maxLength={2000} value={translation} onChange={(event) => { setTranslation(event.target.value); setTranslationReviewed(false) }} />
+        </label>
+        {translation.trim() ? <label><input type="checkbox" checked={translationReviewed}
+          onChange={(event) => setTranslationReviewed(event.target.checked)} />
+          {t("I checked this translation against the current original explanation.")}</label> : null}
+        <button type="submit" disabled={!isOnline || busy || !sourceLanguage || rationale !== row.rationale || (!!translation.trim() && !translationReviewed)}>{t("Save language and translation")}</button>
       </form>
       <h5>{t("Date evidence")}</h5>
       <p>{t("Only reviewed, reusable sources for this exact wine appear here. A submitted URL alone is not verified evidence.")}</p>

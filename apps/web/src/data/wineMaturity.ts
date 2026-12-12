@@ -1,4 +1,5 @@
 import type { LocationStoragePurpose } from "./cellarSetup"
+import { parseEditorialInformation, type EditorialInformation } from "./drinkingWindowEditorialText"
 
 export type MaturityState =
   | "hold"
@@ -61,6 +62,9 @@ export interface WineMaturityReference {
   firstTrialYear: number
   matchedScope: string
   rationale: string
+  editorial?: EditorialInformation | null
+  evidenceLinkCount?: number
+  sourceRecordCount?: number
   referenceRowId: string
   versionNumber: number
   personalYearShift?: number
@@ -626,6 +630,9 @@ export function parseWineMaturity(value: unknown): WineMaturity {
       firstTrialYear: integer(parsed.first_trial_year, "reference first trial year"),
       matchedScope: text(parsed.matched_scope, "reference scope"),
       rationale: text(parsed.rationale, "reference rationale"),
+      ...(parsed.editorial == null ? {} : { editorial: parseEditorialInformation(parsed.editorial) }),
+      ...(parsed.evidence_link_count === undefined ? {} : { evidenceLinkCount: integer(parsed.evidence_link_count, "evidence link count") }),
+      ...(parsed.source_record_count === undefined ? {} : { sourceRecordCount: integer(parsed.source_record_count, "source record count") }),
       referenceRowId: text(parsed.reference_row_id, "reference row ID"),
       versionNumber: integer(parsed.version_number, "reference version number"),
       personalYearShift: parsed.personal_year_shift === undefined
