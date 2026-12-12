@@ -2,6 +2,10 @@ import { frenchTextExtended } from "./frenchTextExtended"
 
 /** French interface copy keyed by its English source. User and wine data are not translated. */
 export const frenchText: Readonly<Record<string, string>> = {
+  "This explanation may contain temporary review wording. Check it before publication; the decision status is shown separately.": "Cette explication peut contenir une indication temporaire de révision. Vérifiez-la avant publication ; l’état de la décision est présenté séparément.",
+  "Evidence links: {count}. The number of independent sources has not been established.": "Liens de preuve : {count}. Le nombre de sources indépendantes n’a pas été établi.",
+  "This recorded explanation may describe a past review step. The current reference status is shown separately.": "Cette explication enregistrée peut évoquer une ancienne étape de révision. L’état actuel de la référence est présenté séparément.",
+  "The language of this recorded explanation is not specified; a translation may not be available.": "La langue de cette explication enregistrée n’est pas précisée ; une traduction peut être indisponible.",
   ...frenchTextExtended,
   "Concentration": "Concentration",
   "Aromas": "Arômes",

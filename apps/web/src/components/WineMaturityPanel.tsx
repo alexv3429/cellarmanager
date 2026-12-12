@@ -32,6 +32,7 @@ import {
 } from "../data/profileReviews"
 import { Notice } from "./Notice"
 import { useLanguage } from "../i18n/useLanguage"
+import { mayContainWorkflowStatus } from "../data/drinkingWindowEditorialText"
 import { formatLocalizedDate } from "../i18n/formatting"
 
 interface WineMaturityPanelProps {
@@ -710,7 +711,9 @@ export function WineMaturityPanel({
 
           {activeReference?.rationale ? <details className="wine-maturity__explanation">
             <summary>{t("Why these dates?")}</summary>
-            <p>{activeReference.rationale}</p>
+            {mayContainWorkflowStatus(activeReference.rationale) ? <p role="note">{t("This recorded explanation may describe a past review step. The current reference status is shown separately.")}</p> : null}
+            {t(activeReference.rationale) === activeReference.rationale ? <p role="note">{t("The language of this recorded explanation is not specified; a translation may not be available.")}</p> : null}
+            <p>{t(activeReference.rationale)}</p>
           </details> : null}
 
           {activeReference && (activeReference.personalYearShift ?? 0) !== 0 ? (

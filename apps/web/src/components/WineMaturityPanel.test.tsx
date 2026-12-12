@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { getWineMaturity, setHouseholdProducerWindowRule, setWineMaturityOverride, supportsThreeMilestoneManualOverrides, type WineMaturity } from "../data/wineMaturity"
 import { getProfileReviewInbox, getWineProfileReviewTargets } from "../data/profileReviews"
+import { LanguageContext } from "../i18n/LanguageContext"
+import { translate } from "../i18n/messages"
 import { WineMaturityPanel } from "./WineMaturityPanel"
 
 vi.mock("../data/wineMaturity", async (importOriginal) => ({
@@ -104,6 +106,21 @@ describe("wine maturity manual window", () => {
     expect(explanation.textContent).toContain('A longer synthetic explanation')
     expect((container.querySelector('details.wine-maturity__calibration') as HTMLDetailsElement).open).toBe(false)
     expect(container.querySelector('.wine-maturity__producer-rule')).toBeNull()
+  })
+
+  it("preserves historical workflow wording while identifying the current status separately", async () => {
+    const reviewed = maturity(null, false)
+    reviewed.reference = { ...reviewed.reference!, rationale: "Requires curator and cellar-owner review before publication." }
+    vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
+    await act(async () => root.render(<LanguageContext.Provider value={{
+      language: "fr", preference: "fr", setSavedPreference: () => undefined,
+      t: (key, values) => translate("fr", key, values),
+    }}><WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" /></LanguageContext.Provider>))
+    const explanation = container.querySelector("details.wine-maturity__explanation")
+    expect(explanation?.textContent).toContain("ancienne étape de révision")
+    expect(explanation?.textContent).toContain("Requires curator and cellar-owner review before publication.")
+    expect(explanation?.textContent).toContain("une traduction peut être indisponible")
+    expect(container.textContent).toContain("Référence vérifiée")
   })
 
   it("does not describe a wine beyond the optimum as expired", async () => {
