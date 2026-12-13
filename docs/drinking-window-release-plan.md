@@ -2727,3 +2727,30 @@ revive the old four-item draft; James remains research-only. Manual
 edit/clear, local choice, mobile, stale-report, and emergency-off walkthroughs
 remain for Gate 1/6 acceptance if not completed in that walkthrough. Keep protected backups until an explicit
 recovery-retention decision.
+
+## 2026-12-13 — Knowledge Library archive intake
+
+The earlier gate chronology above is historical. This separate follow-up adds
+local-only recursive document intake, using the existing canonical reference,
+profile exchange and typed-fact preparation paths. A real Morgon 2022
+appellation profile was exercised through the existing draft recommendation
+engine in a rolled-back local simulation; no published window or cellar was
+changed. On the local sample, 1,322 distinct documents and 161 distinct
+profile exchanges were retained; rerunning the import added no documents.
+Permissions, idempotency and provenance have dedicated SQL and Python tests.
+
+The import does not approve facts, validate source rights or count documentary
+syntheses as independent sources. Ambiguous identities, conflicting facts,
+unsupported formats and any unchecked manifests remain visible for later
+review; none are a coverage requirement for this initial delivery. The
+[import procedure and local evidence](knowledge-library-archive-import.md)
+record the detailed counts, simulation, limits and deferred improvements.
+The migration has **not** been applied remotely. Production use requires a
+backup, migration preflight and explicit owner authorization; publication
+remains a separate decision. A separate curator-authenticated remote importer
+is now proposed: a read-only document preview and fingerprint, explicit target
+and confirmation, per-document idempotent RPC calls and a private resumable
+journal. It never uses a service-role key and does not approve or publish.
+Its production execution and the proposed migration are not authorized yet.
+The [procedure](knowledge-library-archive-import.md) documents the commands,
+the partial-import recovery path and the fresh isolated rehearsal.
