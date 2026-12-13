@@ -134,7 +134,7 @@ def write_event(report, event):
 def execute(client, documents, preview, report):
     """Send each document once; stop on uncertainty and keep a private journal."""
     exchanges = {}
-    for doc, expected in zip(documents, preview):
+    for index, (doc, expected) in enumerate(zip(documents, preview), 1):
         try:
             result = client.rpc('import_knowledge_library_document', {
                 'p_location': doc['path'], 'p_kind': doc['kind'], 'p_content': doc['content']})
@@ -149,11 +149,13 @@ def execute(client, documents, preview, report):
             write_event(report, {'event': 'document', 'path': doc['path'], 'sha256': expected['sha256'],
                                  'inserted': result.get('inserted'), 'location_added': result.get('location_added'),
                                  'issue': result.get('issue'), 'has_profile': exchange is not None})
+            if index % 50 == 0 or index == len(documents):
+                print(f'Documents traités : {index}/{len(documents)}', flush=True)
         except (ImportErrorSafe, ValueError, TypeError, KeyError, AttributeError):
             write_event(report, {'event': 'stopped', 'stage': 'document', 'path': doc['path'],
                                  'message': 'Outcome may be uncertain; run a new preview before resuming.'})
             raise ImportErrorSafe('Import interrompu : certains documents peuvent être enregistrés. Consulte le journal privé et prévisualise à nouveau.') from None
-    for exchange in sorted(exchanges):
+    for index, exchange in enumerate(sorted(exchanges), 1):
         try:
             result = client.rpc('prepare_knowledge_library_profile_facts', {'p_exchange': exchange})
             if (not isinstance(result, dict) or result.get('published') is not False
@@ -166,6 +168,8 @@ def execute(client, documents, preview, report):
                                  'items': [{key: item[key] for key in ('index', 'field', 'status', 'sqlstate')
                                             if key in item} for item in result['items']],
                                  'issue': result.get('issue')})
+            if index % 25 == 0 or index == len(exchanges):
+                print(f'Profils examinés : {index}/{len(exchanges)}', flush=True)
         except (ImportErrorSafe, ValueError, TypeError, KeyError, AttributeError):
             write_event(report, {'event': 'stopped', 'stage': 'facts',
                                  'message': 'Documents are saved; run a new preview before resuming.'})
