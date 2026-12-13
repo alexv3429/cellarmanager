@@ -25,6 +25,34 @@ create table private.knowledge_library_document_locations (
 revoke all on private.knowledge_library_documents, private.knowledge_library_document_locations
   from public, anon, authenticated, powersync_role, service_role;
 
+-- Preview is strictly read-only and discloses no stored text or identity to
+-- anyone other than a curator. Batches are bounded to avoid oversized RPCs.
+create function public.preview_knowledge_library_documents(p_items jsonb)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_result jsonb;
+begin
+  perform private.require_enrichment_curator(auth.uid(), 'drinking-window');
+  if pg_catalog.jsonb_typeof(p_items) is distinct from 'array'
+     or pg_catalog.jsonb_array_length(p_items) not between 1 and 100 then
+    raise exception using errcode='22023', message='Choose 1 to 100 document fingerprints';
+  end if;
+  if exists(select 1 from pg_catalog.jsonb_array_elements(p_items) i
+    where pg_catalog.jsonb_typeof(i)<>'object'
+      or coalesce(i->>'sha256','') !~ '^[0-9a-f]{64}$'
+      or length(coalesce(i->>'location','')) not between 1 and 2000) then
+    raise exception using errcode='22023', message='Invalid document fingerprint or location';
+  end if;
+  select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+    'sha256',i.value->>'sha256','location',i.value->>'location',
+    'document_exists',d.id is not null,
+    'location_exists',exists(select 1 from private.knowledge_library_document_locations l
+      where l.document_id=d.id and l.location=i.value->>'location')) order by i.ord),'[]'::jsonb)
+  into v_result from pg_catalog.jsonb_array_elements(p_items) with ordinality i(value,ord)
+    left join private.knowledge_library_documents d on d.content_sha256=i.value->>'sha256';
+  return v_result;
+end;
+$$;
+
 create function public.import_knowledge_library_document(p_location text, p_kind text, p_content text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -103,7 +131,8 @@ begin
     return pg_catalog.jsonb_build_object('items',v_items,'reviewed',false,'published',false);
   end if;
   if pg_catalog.jsonb_typeof(v_profile.document->'facts') is distinct from 'array' then
-    return pg_catalog.jsonb_build_object('items',v_items,'issue','missing_facts');
+    return pg_catalog.jsonb_build_object('items',v_items,'issue','missing_facts',
+      'reviewed',false,'published',false);
   end if;
   for v_index in 0..pg_catalog.jsonb_array_length(v_profile.document->'facts')-1 loop
     begin
@@ -147,9 +176,11 @@ begin
 end;
 $$;
 revoke all on function public.import_knowledge_library_document(text,text,text),
+  public.preview_knowledge_library_documents(jsonb),
   public.search_knowledge_library_documents(text,integer),
   public.prepare_knowledge_library_profile_facts(uuid) from public,anon,authenticated,powersync_role;
 grant execute on function public.import_knowledge_library_document(text,text,text),
+  public.preview_knowledge_library_documents(jsonb),
   public.search_knowledge_library_documents(text,integer),
   public.prepare_knowledge_library_profile_facts(uuid) to authenticated;
 commit;

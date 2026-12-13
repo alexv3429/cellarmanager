@@ -1,10 +1,10 @@
 # Import local de la bibliothèque documentaire
 
-Cette première livraison prépare des documents dans la bibliothèque commune
-existante. Elle ne modifie aucune cave, ne valide aucune source et ne publie
-aucune fenêtre. L'exécution automatisée est volontairement limitée à un
-conteneur PostgreSQL local sans réseau ; le déploiement et un import sur une
-base distante nécessiteront une procédure et une autorisation distinctes.
+Cette livraison prépare des documents dans la bibliothèque commune existante.
+Elle ne modifie aucune cave, ne valide aucune source et ne publie aucune
+fenêtre. Le mode local reste limité à un conteneur PostgreSQL sans réseau.
+Un mode distant distinct utilise les RPC avec un compte curateur ordinaire ;
+aucune migration ni import distant ne sont autorisés par cette documentation.
 
 ## Fonctionnement
 
@@ -140,11 +140,108 @@ les conflits. La production n'est pas modifiée par ce chantier.
   ni importés ; les manifestes ne sont donc pas vérifiés par cet outil. Leurs
   chemins complets figurent dans le tableau `issues` du rapport local.
 
+## Import distant après autorisation
+
+Prérequis : migration de cette PR appliquée après sauvegarde et répétition,
+référence exacte du projet Supabase vérifiée, clé **publiable** `sb_publishable_…`,
+compte CellarManager disposant du droit de curateur `drinking-window`,
+mot de passe de ce compte et terminal interactif. Il s'agit du compte de
+l'application, pas nécessairement du compte du tableau de bord Supabase.
+Ne jamais utiliser de clé `sb_secret_`, `service_role`, ni transmettre une
+clé ou un mot de passe dans le chat, une commande, un fichier ou une variable
+d'environnement. La clé et le mot de passe sont saisis sans écho dans le
+terminal ; si le masquage n'est pas possible, le programme s'arrête.
+
+Le client construit exclusivement `https://<référence>.supabase.co`, vérifie
+le certificat TLS, refuse les redirections et authentifie le compte avec
+Supabase Auth. La connexion crée une session Auth normale, même en mode de
+prévisualisation ; elle n'importe aucun document. Le serveur vérifie les droits
+de curateur à chaque RPC. Le rapport, contenant les chemins documentaires et
+la référence cible mais jamais les contenus ou identifiants de connexion, est
+créé en mode `0600` sans écraser un fichier existant.
+
+1. Après confirmation du projet cible, exécuter depuis la racine du dépôt en
+   remplaçant seulement `<REFERENCE_CIBLE>` et le dossier par les valeurs
+   vérifiées. La prévisualisation transmet uniquement les empreintes et les
+   chemins, pas le contenu documentaire :
+
+   ```sh
+   python3 scripts/knowledge_library/import_remote.py /chemin/vers/Profiles \
+     --project-ref <REFERENCE_CIBLE> --preview \
+     --report /private/tmp/knowledge-preview-01.jsonl
+   ```
+
+2. Examiner le journal privé : chaque ligne `candidate` indique son chemin,
+   son empreinte et si le contenu et l'emplacement existent déjà. Les lignes
+   `issues` indiquent les exclusions. La prévisualisation indique les nombres
+   de contenus et d'emplacements nouveaux ; elle ne prétend pas prévalider les
+   identités, sources ou faits. Noter l'empreinte `plan` affichée : ce n'est pas
+   un secret.
+3. Après autorisation explicite de l'import, relancer avec cette empreinte et
+   un **autre** journal :
+
+   ```sh
+   python3 scripts/knowledge_library/import_remote.py /chemin/vers/Profiles \
+     --project-ref <REFERENCE_CIBLE> --apply --expected-plan <EMPREINTE_DU_PLAN> \
+     --report /private/tmp/knowledge-import-01.jsonl
+   ```
+
+   Le programme se reconnecte, refait la prévisualisation et refuse l'action
+   si le projet, le compte, les fichiers, les exclusions ou l'état des
+   documents et emplacements ciblés ont changé. Confirmer ensuite dans le
+   terminal en tapant `IMPORTER <REFERENCE_CIBLE>` avec la référence réelle.
+   Aucun document n'est envoyé avant cette double vérification.
+4. Chaque document est importé individuellement via le RPC existant ; les faits
+   compatibles sont ensuite préparés en brouillon via les RPC existants. Un
+   arrêt réseau, une expiration de session ou une réponse inattendue interrompt
+   le processus : des écritures précédentes peuvent déjà être enregistrées et
+   la dernière peut avoir réussi sans réponse. Consulter le journal privé,
+   refaire une prévisualisation et obtenir une nouvelle autorisation avant de
+   reprendre. L'idempotence évite de dupliquer contenus et emplacements.
+   Les vérifications d'identité, les conflits et les droits des sources ne sont
+   jamais contournés. Aucune approbation ni publication n'est effectuée.
+
+Pour ajouter ultérieurement un ZIP, le placer dans le dossier documentaire et
+reprendre les étapes 1–4 avec de nouveaux noms de journaux. Les profils JSON de
+producteurs pourront suivre le même circuit d'échange existant ; leur import
+constitue une opération séparée de cette intervention.
+
+## Répétition de livraison du 13 décembre 2026
+
+Une sauvegarde fraîche PostgreSQL à instantané unique a été chiffrée, copiée
+dans le dossier Drive privé, téléchargée séparément et ouverte en lecture seule
+par le propriétaire. L'empreinte de l'image récupérée et celle du dump
+déchiffré correspondent aux originaux. La copie a été restaurée dans un
+conteneur PostgreSQL sans réseau ; la migration proposée s'y applique. Les
+empreintes des trois versions, 283 fenêtres, 698 preuves, 413 avis, deux dates
+privées, vins et positions restent identiques. Les résultats du moteur pour
+807 vins et les empreintes calculées des 413 avis sont identiques avant/après ;
+les permissions ciblées des lecteurs existants sont inchangées. La restauration
+utilise `--no-owner` dans cette copie : elle ne démontre pas à elle seule une
+reconstruction intégrale des propriétaires et de l'infrastructure. L'accès au
+schéma `extensions` a été accordé uniquement dans la copie pour exécuter pgTAP ;
+ce n'est pas une modification de production. Une sauvegarde fraîche et un
+nouveau préflight seront nécessaires immédiatement avant toute intervention
+autorisée.
+
+La migration répétée est `20261213120000_knowledge_library_document_intake.sql`,
+empreinte SHA-256 `3a989eefcb278bd89fb073de9d994d8e55df57c4d0704c7bafeaea67900dd98b`.
+Le contrôle SQL ciblé comporte 21 assertions ; les tests du client comprennent
+un parcours avec RPC réels sur une base isolée et des tests de transport
+simulé. La connexion Auth et le transport HTTP ne sont pas exercés contre la
+production avant autorisation. La migration et cette empreinte doivent être
+recontrôlées avant toute intervention.
+
+Retour arrière : arrêter l'import en cas d'anomalie et conserver son journal ;
+ne pas supprimer les tables ou les documents importés. Privilégier un correctif
+ciblé après diagnostic et autorisation. La restauration intégrale ou la
+révocation des nouveaux accès nécessite une décision explicite, en tenant
+compte des écritures intervenues depuis la sauvegarde.
+
 ## Suite, hors de cette livraison
 
 - Étendre progressivement les adaptateurs aux autres familles réellement
   rencontrées et aux champs de cuvées non encore préparés.
-- Ajouter une administration et une recherche ergonomiques pour les documents,
-  ainsi qu'un parcours sécurisé d'import sur la base commune après validation.
+- Ajouter une administration et une recherche ergonomiques pour les documents.
 - Affiner le rapprochement des sources, leurs droits et leur indépendance ; ne
   pas déduire une approbation de l'import ou de la présence de plusieurs liens.

@@ -20,6 +20,14 @@ select set_config('test.profile',$json${"format":"cellarmanager.place_profile","
 select set_config('test.import',public.import_knowledge_library_document('region/profile.json','json',
   current_setting('test.profile'))::text,true);
 select ok((current_setting('test.import')::jsonb->>'inserted')::boolean,'New document is stored');
+select is(public.preview_knowledge_library_documents(jsonb_build_array(jsonb_build_object(
+ 'sha256',current_setting('test.import')::jsonb->>'sha256','location','region/profile.json')))
+ #>>'{0,document_exists}','true','Preview recognises a stored document');
+select is(public.preview_knowledge_library_documents(jsonb_build_array(jsonb_build_object(
+ 'sha256',current_setting('test.import')::jsonb->>'sha256','location','new/path.json')))
+ #>>'{0,location_exists}','false','Preview distinguishes new locations without writing');
+select throws_ok($q$select public.preview_knowledge_library_documents('[]'::jsonb)$q$,
+ '22023','Choose 1 to 100 document fingerprints','Preview rejects an empty batch');
 select ok(current_setting('test.import')::jsonb->>'exchange_id' is not null,'Profile uses existing exchange intake');
 select is((public.import_knowledge_library_document('bundle.zip!/profile.json','json',
  current_setting('test.profile'))->>'inserted')::boolean,false,'Identical bytes do not create another document');
@@ -35,6 +43,12 @@ select is(public.prepare_knowledge_library_profile_facts(current_setting('test.e
   #>>'{items,0,status}','already_staged','Preparing again reuses the fact');
 select ok(public.prepare_knowledge_library_profile_facts(current_setting('test.exchange')::uuid)
   #>>'{items,0,revision_id}' is not null,'Repeated preparation reports the existing revision');
+select set_config('test.no_facts_exchange',(public.import_knowledge_library_document('missing-facts.json','json',
+ (current_setting('test.profile')::jsonb-'facts')::text)->>'exchange_id'),true);
+select is(public.prepare_knowledge_library_profile_facts(current_setting('test.no_facts_exchange')::uuid)->>'issue',
+ 'missing_facts','A profile without facts is reported without stopping the import');
+select is(public.prepare_knowledge_library_profile_facts(current_setting('test.no_facts_exchange')::uuid)->>'published',
+ 'false','A profile without facts is not published');
 select ok(not (public.import_knowledge_library_document('notes.md','markdown','Synthèse éditoriale locale.')
   ->>'published')::boolean,'An imported synthesis is not published as independent evidence');
 set local request.jwt.claim.sub='fa991100-0000-4000-8000-000000000002';
@@ -42,6 +56,9 @@ select throws_ok($q$select public.search_knowledge_library_documents('synthetic'
  '42501','An active curator grant for this profile type is required','Non-curator cannot search private documents');
 select throws_ok($q$select public.import_knowledge_library_document('x.txt','text','text')$q$,
  '42501','An active curator grant for this profile type is required','Non-curator cannot import documents');
+select throws_ok($q$select public.preview_knowledge_library_documents(
+  '[{"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","location":"x.txt"}]'::jsonb)$q$,
+ '42501','An active curator grant for this profile type is required','Non-curator cannot preview private documents');
 reset role;
 select is((select count(*) from private.knowledge_library_documents where content=current_setting('test.profile')),
  1::bigint,'Duplicate profile is stored once');

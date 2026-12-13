@@ -2746,5 +2746,11 @@ review; none are a coverage requirement for this initial delivery. The
 [import procedure and local evidence](knowledge-library-archive-import.md)
 record the detailed counts, simulation, limits and deferred improvements.
 The migration has **not** been applied remotely. Production use requires a
-separately reviewed secure import path, backup, migration preflight and
-explicit owner authorization; publication remains a separate decision.
+backup, migration preflight and explicit owner authorization; publication
+remains a separate decision. A separate curator-authenticated remote importer
+is now proposed: a read-only document preview and fingerprint, explicit target
+and confirmation, per-document idempotent RPC calls and a private resumable
+journal. It never uses a service-role key and does not approve or publish.
+Its production execution and the proposed migration are not authorized yet.
+The [procedure](knowledge-library-archive-import.md) documents the commands,
+the partial-import recovery path and the fresh isolated rehearsal.

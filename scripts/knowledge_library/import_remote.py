@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Preview and, with explicit confirmation, import into a Supabase project.
+
+Uses a curator's ordinary Supabase Auth session, never a service-role key.
+No document content is sent during the preview. No approval or publication is
+performed. Each RPC commits separately; a private journal supports safe resume.
+"""
+import argparse
+import getpass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import ssl
+import sys
+import urllib.error
+import urllib.request
+import uuid
+import warnings
+
+from import_archives import collect
+
+PROJECT = re.compile(r'^[a-z0-9]{20}$')
+BATCH_SIZE = 100
+
+
+class ImportErrorSafe(Exception):
+    """An error intentionally stripped of HTTP response and credential data."""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def read_secret(prompt):
+    # Never accept getpass's fallback to an echoed password.
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt)
+        except getpass.GetPassWarning:
+            raise ImportErrorSafe('Impossible de masquer la saisie ; aucun identifiant n’a été lu') from None
+
+
+class SupabaseClient:
+    def __init__(self, project, public_key):
+        if not PROJECT.fullmatch(project):
+            raise ValueError('La référence du projet doit contenir 20 lettres minuscules ou chiffres')
+        if not re.fullmatch(r'sb_publishable_[A-Za-z0-9_-]+', public_key):
+            raise ValueError('Utilise une clé sb_publishable_, jamais une clé secrète ou service-role')
+        self.base = f'https://{project}.supabase.co'
+        self.public_key = public_key
+        self.token = None
+        self.opener = urllib.request.build_opener(NoRedirect(),
+                                                  urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+
+    def request(self, path, payload=None):
+        if not re.fullmatch(r'/auth/v1/(?:token\?grant_type=password|user)|/rest/v1/rpc/[a-z_]+', path):
+            raise ValueError('Unexpected endpoint')
+        headers = {'apikey': self.public_key, 'Accept': 'application/json'}
+        if self.token:
+            headers['Authorization'] = 'Bearer ' + self.token
+        data = None
+        if payload is not None:
+            headers['Content-Type'] = 'application/json'
+            data = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+        request = urllib.request.Request(self.base + path, data=data, headers=headers,
+                                         method='POST' if data is not None else 'GET')
+        try:
+            with self.opener.open(request, timeout=60) as response:
+                raw = response.read(4_000_001)
+                if len(raw) > 4_000_000:
+                    raise ImportErrorSafe('La réponse du serveur dépasse la taille autorisée')
+                return json.loads(raw)
+        except urllib.error.HTTPError as error:
+            raise ImportErrorSafe(f'Supabase a refusé la demande (HTTP {error.code}) ; aucun contenu de réponse enregistré') from None
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+            raise ImportErrorSafe('Connexion ou réponse Supabase impossible ; aucun identifiant enregistré') from None
+
+    def login(self, email, password):
+        result = self.request('/auth/v1/token?grant_type=password', {'email': email, 'password': password})
+        token = result.get('access_token') if isinstance(result, dict) else None
+        if not isinstance(token, str) or not token:
+            raise ImportErrorSafe('La connexion n’a pas fourni de jeton d’accès')
+        self.token = token
+        user = self.request('/auth/v1/user')
+        try:
+            if user.get('role') != 'authenticated':
+                raise ValueError('not authenticated')
+            actor = str(uuid.UUID(user['id']))
+        except (AttributeError, KeyError, ValueError, TypeError):
+            raise ImportErrorSafe('Supabase n’a pas confirmé le compte connecté') from None
+        return actor
+
+    def rpc(self, name, args):
+        return self.request('/rest/v1/rpc/' + name, args)
+
+
+def build_preview(client, project, actor, documents, issues):
+    items = [{'location': d['path'], 'kind': d['kind'],
+              'sha256': hashlib.sha256(d['content'].encode('utf-8')).hexdigest()} for d in documents]
+    result = []
+    for offset in range(0, len(items), BATCH_SIZE):
+        batch = items[offset:offset + BATCH_SIZE]
+        received = client.rpc('preview_knowledge_library_documents',
+                              {'p_items': [{'location': x['location'], 'sha256': x['sha256']} for x in batch]})
+        if not isinstance(received, list) or len(received) != len(batch):
+            raise ImportErrorSafe('Réponse de prévisualisation inattendue ; aucun import effectué')
+        for expected, actual in zip(batch, received):
+            if (not isinstance(actual, dict) or actual.get('sha256') != expected['sha256']
+                    or actual.get('location') != expected['location']
+                    or type(actual.get('document_exists')) is not bool
+                    or type(actual.get('location_exists')) is not bool
+                    or (actual['location_exists'] and not actual['document_exists'])):
+                raise ImportErrorSafe('La prévisualisation ne correspond pas aux fichiers ; aucun import effectué')
+            result.append({**expected, 'document_exists': actual['document_exists'],
+                           'location_exists': actual['location_exists']})
+    plan = {'project': project, 'actor_sha256': hashlib.sha256(actor.encode()).hexdigest(),
+            'documents': result, 'scan_issues': issues}
+    digest = hashlib.sha256(json.dumps(plan, ensure_ascii=False, sort_keys=True,
+                                       separators=(',', ':')).encode('utf-8')).hexdigest()
+    return result, digest
+
+
+def write_event(report, event):
+    report.write(json.dumps(event, ensure_ascii=False, separators=(',', ':')) + '\n')
+    report.flush()
+
+
+def execute(client, documents, preview, report):
+    """Send each document once; stop on uncertainty and keep a private journal."""
+    exchanges = {}
+    for doc, expected in zip(documents, preview):
+        try:
+            result = client.rpc('import_knowledge_library_document', {
+                'p_location': doc['path'], 'p_kind': doc['kind'], 'p_content': doc['content']})
+            if (not isinstance(result, dict) or result.get('sha256') != expected['sha256']
+                    or result.get('published') is not False or result.get('reviewed') is not False
+                    or type(result.get('inserted')) is not bool
+                    or type(result.get('location_added')) is not bool):
+                raise ImportErrorSafe('Réponse d’import inattendue ; le dernier document peut déjà être enregistré')
+            exchange = result.get('exchange_id')
+            if exchange is not None:
+                exchanges.setdefault(str(uuid.UUID(exchange)), set()).add(doc['path'])
+            write_event(report, {'event': 'document', 'path': doc['path'], 'sha256': expected['sha256'],
+                                 'inserted': result.get('inserted'), 'location_added': result.get('location_added'),
+                                 'issue': result.get('issue'), 'has_profile': exchange is not None})
+        except (ImportErrorSafe, ValueError, TypeError, KeyError, AttributeError):
+            write_event(report, {'event': 'stopped', 'stage': 'document', 'path': doc['path'],
+                                 'message': 'Outcome may be uncertain; run a new preview before resuming.'})
+            raise ImportErrorSafe('Import interrompu : certains documents peuvent être enregistrés. Consulte le journal privé et prévisualise à nouveau.') from None
+    for exchange in sorted(exchanges):
+        try:
+            result = client.rpc('prepare_knowledge_library_profile_facts', {'p_exchange': exchange})
+            if (not isinstance(result, dict) or result.get('published') is not False
+                    or result.get('reviewed') is not False or not isinstance(result.get('items'), list)):
+                raise ImportErrorSafe('Unexpected preparation response')
+            # Keep source paths and item numbers so the curator can locate a
+            # conflict, without recording account or exchange identifiers.
+            write_event(report, {'event': 'facts', 'paths': sorted(exchanges[exchange]),
+                                 'statuses': [item.get('status') for item in result['items']],
+                                 'items': [{key: item[key] for key in ('index', 'field', 'status', 'sqlstate')
+                                            if key in item} for item in result['items']],
+                                 'issue': result.get('issue')})
+        except (ImportErrorSafe, ValueError, TypeError, KeyError, AttributeError):
+            write_event(report, {'event': 'stopped', 'stage': 'facts',
+                                 'message': 'Documents are saved; run a new preview before resuming.'})
+            raise ImportErrorSafe('Préparation interrompue : consulte le journal privé et prévisualise à nouveau.') from None
+    write_event(report, {'event': 'completed', 'published': False, 'reviewed': False})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory')
+    parser.add_argument('--project-ref', required=True, help='Exact Supabase project reference')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--preview', action='store_true')
+    mode.add_argument('--apply', action='store_true')
+    parser.add_argument('--expected-plan', help='Fingerprint from the immediately preceding preview')
+    parser.add_argument('--report', required=True, help='New owner-only JSONL journal')
+    args = parser.parse_args()
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        parser.error('Un terminal interactif est requis ; ne transmets jamais les identifiants en arguments ou par un tube')
+    if not PROJECT.fullmatch(args.project_ref):
+        parser.error('Référence de projet Supabase invalide')
+    if args.apply and not re.fullmatch(r'[0-9a-f]{64}', args.expected_plan or ''):
+        parser.error('--apply exige l’empreinte à 64 caractères de la prévisualisation')
+    if args.preview and args.expected_plan:
+        parser.error('--expected-plan est réservé à --apply')
+    if Path(args.report).exists():
+        parser.error('Le rapport existe déjà ; choisis un autre emplacement')
+    documents, issues = collect(args.directory)
+    if not documents:
+        raise ImportErrorSafe('Aucun document reconnu')
+    print(f'Projet cible : {args.project_ref} ; documents : {len(documents)} ; éléments signalés : {len(issues)}')
+    public_key = read_secret('Clé publiable Supabase (sb_publishable_…) : ')
+    client = SupabaseClient(args.project_ref, public_key)
+    del public_key
+    email = input('Adresse du compte curateur : ').strip()
+    password = read_secret('Mot de passe du compte curateur : ')
+    try:
+        actor = client.login(email, password)
+    finally:
+        password = None
+    print('Compte connecté : ' + (email[:2] + '***@' + email.split('@')[-1] if '@' in email else 'curateur'))
+    del email
+    preview, digest = build_preview(client, args.project_ref, actor, documents, issues)
+    del actor
+    new_docs = len({d['sha256'] for d in preview if not d['document_exists']})
+    new_locations = len({(d['sha256'], d['location']) for d in preview if not d['location_exists']})
+    print(f'Prévisualisation : {new_docs} nouveaux contenus ; {new_locations} nouveaux emplacements ; plan : {digest}')
+    if args.apply and digest != args.expected_plan:
+        raise ImportErrorSafe('Projet, compte, documents ou état de la base modifiés depuis la prévisualisation ; aucun import effectué')
+    if args.apply and input(f'Pour confirmer, tape IMPORTER {args.project_ref} : ').strip() != 'IMPORTER ' + args.project_ref:
+        raise ImportErrorSafe('Confirmation absente ; aucun import effectué')
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
+    fd = os.open(args.report, flags, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as report:
+        write_event(report, {'event': 'preview', 'project': args.project_ref, 'plan_sha256': digest,
+                             'new_documents': new_docs, 'new_locations': new_locations, 'issues': issues})
+        for candidate in preview:
+            write_event(report, {'event': 'candidate', **candidate})
+        if args.apply:
+            execute(client, documents, preview, report)
+    print('Journal privé :', args.report)
+    print('Aucune approbation ni publication effectuée.')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, ImportErrorSafe, KeyboardInterrupt) as error:
+        print(str(error) or 'Interruption : un import partiel est possible ; consulte le journal privé.', file=sys.stderr)
+        sys.exit(1)
