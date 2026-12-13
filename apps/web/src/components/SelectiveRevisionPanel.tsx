@@ -9,6 +9,8 @@ import { EvidenceReference } from "./EvidenceReference"
 interface Props { isOnline: boolean; preferredVersionId?: string; onPublished: () => Promise<void> }
 
 function issueMessage(code: string): string {
+  if (code === "editorial_source_changed" || code === "editorial_translation_stale") return "Review the explanation and its translation after the original changed."
+  if (code === "editorial_workflow_wording" || code === "editorial_translation_workflow_wording") return "Remove temporary review-status wording from the explanation and review it again."
   if (code.includes("stale") || code.includes("changed")) return "Something changed since this comparison. Prepare it again."
   if (code.includes("overlap")) return "Two applicable windows overlap. Resolve the conflict before publishing."
   if (code.includes("approval") || code.includes("review")) return "Review and approve the selected dates and their sources."
@@ -114,6 +116,12 @@ export function SelectiveRevisionPanel({ isOnline, preferredVersionId, onPublish
           change.candidate?.vintage ?? change.previous?.vintage].filter(Boolean).join(" · ")}</span>
         {change.previous ? <span>{t("Currently published")}: {displayDates(change.previous)}</span> : null}
         {change.candidate ? <span>{t("Proposed dates")}: {displayDates(change.candidate)}</span> : null}
+        {change.previousRationale || change.candidateRationale ? <details><summary>{t("Compare the explanations")}</summary>
+          {change.previousRationale ? <div><strong>{t("Currently published")}</strong><p>{change.previousRationale}</p>
+            {change.previousEditorial?.translations.map((item) => <p key={item.language}>{item.language.toUpperCase()}: {item.text}</p>)}</div> : null}
+          {change.candidateRationale ? <div><strong>{t("Proposed explanation")}</strong><p>{change.candidateRationale}</p>
+            {change.candidateEditorial?.translations.map((item) => <p key={item.language}>{item.language.toUpperCase()}: {item.text}{!item.current ? ` · ${t("Needs review")}` : ""}</p>)}</div> : null}
+        </details> : null}
         {change.reason ? <span>{t("Reason")}: {change.reason}</span> : null}
         {change.sources.length ? <details><summary>{t("Sources and rights")}</summary><ul>{change.sources.map((source, index) => <li key={`${source.name}:${source.part}:${index}`}>
           <EvidenceReference name={source.name} url={source.url} />

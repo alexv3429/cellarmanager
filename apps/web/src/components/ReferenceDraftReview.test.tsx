@@ -197,6 +197,8 @@ describe("reference draft curator review", () => {
     expect(container.textContent).toContain("Ouvrir le document d’origine sur GitHub")
     expect(container.querySelector('a[href$="drinking-window-first-shared-draft.md"]')?.getAttribute("target")).toBe("_self")
     expect(container.textContent).toContain("début de dégustation, période optimale")
+    expect(container.textContent).toContain("Liens de preuve : 2. Le nombre de sources indépendantes n’a pas été établi.")
+    expect(container.textContent).toContain("Cette explication peut contenir une indication temporaire de révision")
     expect(container.textContent).not.toContain("Owner-authored provisional")
   })
 

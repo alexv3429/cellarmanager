@@ -71,6 +71,29 @@ try {
     'published_competitors',(SELECT count(*) FROM private.common_library_fact_publications WHERE version_id IN ('${left.version}','${right.version}')));`))
   assert.deepEqual(state, { active_versions: 1, active_facts: 2, first_preserved: true, published_competitors: 1 })
   console.log("PASS: simultaneous retry is idempotent; competing publications serialize without losing the prior fact.")
+
+  // Two editors using the same reviewed content cannot silently overwrite one
+  // another's translation. This uses separate authenticated sessions.
+  const [region, version, row] = Array.from({ length: 3 }, () => randomUUID())
+  await db.query(`BEGIN;
+    INSERT INTO public.enrichment_places(id,place_type,canonical_name)
+      VALUES ('${region}','region','Synthetic concurrent editorial region');
+    INSERT INTO public.drinking_window_reference_versions(id,version_number)
+      SELECT '${version}', coalesce(max(version_number),0)+1 FROM public.drinking_window_reference_versions;
+    INSERT INTO public.drinking_window_reference_rows(id,version_id,scope,region_id,wine_color,vintage_year,
+      all_at_scope,first_trial_year,best_start_year,best_end_year,rationale)
+      VALUES ('${row}','${version}','region','${region}','red',2022,true,2025,2028,2040,'Synthetic editorial explanation.');
+    COMMIT;`)
+  const editorialHash = await db.query(`SELECT private.drinking_window_review_subject_hash('${version}','row','${row}');`)
+  const edit = (translation) => asCurator(`SELECT pg_advisory_xact_lock(hashtextextended('${f.barrier}',0));
+    SELECT public.set_drinking_window_editorial_language('${version}','${row}','${editorialHash}',
+      'en','fr','${translation}');`)
+  const editors = await db.concurrently(f.barrier, [edit('Premiere traduction fictive.'), edit('Deuxieme traduction fictive.')])
+  assert.equal(editors.filter((result) => result.status === 'fulfilled').length, 1, 'Only one concurrent translation wins')
+  assert.match(editors.find((result) => result.status === 'rejected').reason.message, /40001/,
+    'The stale editor must refresh instead of overwriting')
+  assert.equal(await db.query(`SELECT count(*) FROM private.drinking_window_editorial_changes WHERE row_id='${row}';`), '1')
+  console.log('PASS: competing translation edits reject the stale writer and retain one auditable change.')
 } finally {
   await db.close()
 }

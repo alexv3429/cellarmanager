@@ -1,3 +1,5 @@
+import { parseEditorialInformation, type EditorialInformation } from "./drinkingWindowEditorialText"
+
 export type CommonSubjectKind = "producer" | "product" | "release" | "package" | "appellation" | "region"
 export type CommonSearchKind = CommonSubjectKind | "all" | "place"
 
@@ -29,6 +31,7 @@ export interface CommonWindow {
   bestStartYear: number
   bestEndYear: number
   rationale: string
+  editorial?: EditorialInformation | null
   sources: { name: string; url: string | null; part: string; role: string; reviewStatus: string; reuseRight: string }[]
 }
 
@@ -86,7 +89,7 @@ function windowRow(value: unknown): CommonWindow {
     producerName: nullableText(row.producer_name), productName: nullableText(row.product_name),
     appellationName: nullableText(row.appellation_name), regionName: nullableText(row.region_name),
     firstTrialYear: number(row.first_trial_year), bestStartYear: number(row.best_start_year), bestEndYear: number(row.best_end_year),
-    rationale: text(row.rationale), sources: row.sources.map((entry) => {
+    rationale: text(row.rationale), ...(row.editorial == null ? {} : { editorial: parseEditorialInformation(row.editorial) }), sources: row.sources.map((entry) => {
       const source = object(entry)
       return { name: text(source.name), url: nullableText(source.url), part: text(source.part), role: text(source.role),
         reviewStatus: text(source.review_status), reuseRight: text(source.reuse_right) }

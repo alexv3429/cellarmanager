@@ -1,5 +1,30 @@
 # Drinking-window release plan — living delivery record
 
+## Editorial explanation correction — 13 December 2026
+
+The focused follow-up preserves window identity, historical approvals and
+published versions while binding translations and future reviews to a specific
+editorial revision. It is proposed for review, not deployed: migration
+`20261212120000_drinking_window_editorial_translations.sql` and the matching
+frontend must be released in that order only after separate authorization and
+a fresh production-specific backup and migration rehearsal. Publication of a
+corrected pilot is a distinct, later decision. Existing official advice and
+private cellar dates are not modified by preparing this PR.
+
+On a new isolated local project, the complete migration chain and all 128 SQL
+test files passed (5,149 assertions), including security and scheduled-task
+tests. A synthetic concurrent test also verified rejection of a stale competing
+translation edit. The historical working-draft copier now carries translations
+with the copied revision; selective publication and historical restoration
+retain their existing safeguards. See [the design and limits](drinking-window-editorial-versioning.md).
+
+**Separate backlog, not release scope:** integrate the reference library with
+other application features; improve oenological reasoning; independently review
+the previously identified editorial wording and remaining draft windows; make
+SQL fixtures independent of fixed version numbers. A full production-backup
+rehearsal and authorized deployment/postflight remain operational prerequisites,
+not evidence supplied by the synthetic local database.
+
 This is the **single progress record** for shipping the
 [drinking-window product contract](drinking-window-product-contract.md). That
 contract now defines the target behavior and outcome gates. The older

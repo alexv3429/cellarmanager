@@ -109,6 +109,21 @@ select throws_ok($test$select private.stage_drinking_window_revision_change(
  'fa720000-0000-4000-8000-000000000006',private.drinking_window_selective_subject_hash('fa720000-0000-4000-8000-000000000006'),
  'fa720000-0000-4000-8000-000000000023',private.drinking_window_selective_subject_hash('fa720000-0000-4000-8000-000000000023'))$test$,
  '23514','The proposed window is unchanged','An identical re-import does not create another window revision');
+update public.drinking_window_reference_rows set rationale='A corrected synthetic editorial explanation.'
+where id='fa720000-0000-4000-8000-000000000023';
+select isnt(private.drinking_window_semantic_hash('fa720000-0000-4000-8000-000000000023'),
+ private.drinking_window_semantic_hash('fa720000-0000-4000-8000-000000000006'),
+ 'An editorial-only correction is a semantic change even when all dates match');
+select is((select array[first_trial_year,best_start_year,best_end_year] from public.drinking_window_reference_rows
+ where id='fa720000-0000-4000-8000-000000000023'),
+ (select array[first_trial_year,best_start_year,best_end_year] from public.drinking_window_reference_rows
+ where id='fa720000-0000-4000-8000-000000000006'),
+ 'An editorial-only correction does not change the three years');
+select is((select rationale from public.drinking_window_reference_rows
+ where id='fa720000-0000-4000-8000-000000000006'),
+ 'Synthetic published window.','The published explanation remains intact');
+update public.drinking_window_reference_rows set rationale='Synthetic published window.'
+where id='fa720000-0000-4000-8000-000000000023';
 create temporary table synthetic_change_result as
 select private.stage_drinking_window_revision_change(
  (select (result->>'version_id')::uuid from synthetic_revision_result),'modify',

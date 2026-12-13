@@ -9,9 +9,11 @@ import {
   type ReferenceVerdict,
 } from "../data/drinkingWindowReferenceDrafts"
 import { editorialContextId, editorialEvidenceId } from "../data/drinkingWindowEditorialEstimate"
+import { mayContainWorkflowStatus } from "../data/drinkingWindowEditorialText"
 import { useLanguage } from "../i18n/useLanguage"
 import { DraftRowCorrectionEditor } from "./DraftRowCorrectionEditor"
 import { FallbackSubjectCorrectionEditor } from "./FallbackSubjectCorrectionEditor"
+import { FallbackEditorialTranslation } from "./FallbackEditorialTranslation"
 import { EditorialEstimateNote } from "./EditorialEstimateNote"
 import { EditorialContextNote } from "./EditorialContextNote"
 import { EditorialAttestationForm } from "./EditorialAttestationForm"
@@ -175,8 +177,19 @@ export function ReferenceDraftReview({ isOnline }: Props) {
             {subjectDetails(subject, t)}
             <h5>{t(subject.kind === "row" ? "Why these dates?" : "Why this draft?")}</h5>
             <p>{t(subject.rationale)}</p>
+            {subject.editorial ? <div>
+              <p>{t("Original language")}: {subject.editorial.sourceLanguage === "fr" ? "Français" : "English"}</p>
+              {!subject.editorial.sourceCurrent ? <p role="alert">{t("The recorded original changed; check the explanation and its translations again.")}</p> : null}
+              {subject.editorial.translations.map((item) => <div key={item.language}>
+                <p>{t("Translation")}: {item.language === "fr" ? "Français" : "English"}{!item.current ? ` · ${t("Needs review")}` : ""}</p>
+                <p>{item.text}</p>
+              </div>)}
+              {subject.editorial.translations.length === 0 ? <p>{t("No translation has been supplied.")}</p> : null}
+            </div> : null}
+            {mayContainWorkflowStatus(subject.rationale) ? <p role="note">{t("This explanation may contain temporary review wording. Check it before publication; the decision status is shown separately.")}</p> : null}
             {subject.kind === "row" ? <p>{t("Before approving, check that the evidence supports each proposed year. A general ageing claim or an owner's estimate is not a producer-published optimum window.")}</p> : null}
             <h5>{t("Linked sources")}</h5>
+            {subject.evidence.length > 0 ? <p>{t("Evidence links: {count}. The number of independent sources has not been established.", { count: String(subject.evidence.length) })}</p> : null}
             {subject.evidence.length === 0 ? <p>{t("No source linked; do not approve before checking.")}</p> :
               <ul>{groupedEvidence(subject.evidence).map(({ source, claimParts }, index) => <li key={index}>
                 {editorialContextId(source.sourceUrl) || editorialEvidenceId(source.sourceUrl) ? <button type="button" className="drinking-window-source-note__toggle"
@@ -216,8 +229,10 @@ export function ReferenceDraftReview({ isOnline }: Props) {
               {correcting === key ? subject.kind === "row" && subject.details.scope === "release"
                 ? <DraftRowCorrectionEditor versionId={draft.versionId} rowId={subject.id}
                     subjectHash={subject.hash} isOnline={isOnline} onChanged={refresh} />
-                : <FallbackSubjectCorrectionEditor versionId={draft.versionId} kind={subject.kind}
-                    subjectId={subject.id} isOnline={isOnline} onChanged={refresh} /> : null}
+                : <><FallbackSubjectCorrectionEditor versionId={draft.versionId} kind={subject.kind}
+                    subjectId={subject.id} isOnline={isOnline} onChanged={refresh} />
+                  {subject.kind === "row" ? <FallbackEditorialTranslation versionId={draft.versionId} rowId={subject.id}
+                    subjectHash={subject.hash} isOnline={isOnline} onChanged={refresh} /> : null}</> : null}
             </> : null}
             {subject.issues.length === 0 && reconsidered !== key ? <button type="button"
               onClick={() => setReconsidered(key)}>{t("Review this decision again")}</button> :

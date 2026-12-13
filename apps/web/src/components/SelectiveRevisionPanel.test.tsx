@@ -32,6 +32,19 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe("selective publication", () => {
+  it("shows both explanations and the translated text for an editorial-only correction", async () => {
+    vi.mocked(getSelectivePreview).mockResolvedValue({ ...preview, changes: [{ ...preview.changes[0],
+      previousRationale: "Original explanation.", candidateRationale: "Corrected explanation.",
+      candidateEditorial: { sourceLanguage: "en", sourceCurrent: true,
+        translations: [{ language: "fr", text: "Explication corrigée.", current: true }] },
+    }] })
+    await act(async () => root.render(<SelectiveRevisionPanel isOnline onPublished={vi.fn()} />))
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === version.name)?.click())
+    expect(container.textContent).toContain("Original explanation.")
+    expect(container.textContent).toContain("Corrected explanation.")
+    expect(container.textContent).toContain("FR: Explication corrigée.")
+    expect(publishSelectiveRevision).not.toHaveBeenCalled()
+  })
   it("requires checks, an impact review and explicit confirmation before publication", async () => {
     const onPublished = vi.fn().mockResolvedValue(undefined)
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true)

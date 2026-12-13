@@ -1,3 +1,5 @@
+import { parseEditorialInformation, type EditorialInformation } from "./drinkingWindowEditorialText"
+
 export type ReferenceSubjectKind = "row" | "group" | "membership"
 export type ReferenceVerdict = "approve" | "disagree"
 
@@ -24,6 +26,7 @@ export interface ReferenceSubject {
   title: string
   details: Record<string, unknown>
   rationale: string
+  editorial?: EditorialInformation | null
   evidence: ReferenceEvidence[]
   reviews: ReferenceReview[]
   issues: string[]
@@ -89,6 +92,7 @@ export function parseReferenceDraftWorkspace(value: unknown): ReferenceDraftWork
             kind: choice(subject.kind, ["row", "group", "membership"] as const),
             id: string(subject.id), hash, title: string(subject.title),
             details: object(subject.details), rationale: string(subject.rationale),
+            ...(subject.editorial == null ? {} : { editorial: parseEditorialInformation(subject.editorial) }),
             evidence: array(subject.evidence).map((entry) => {
               const evidence = object(entry)
               return {
