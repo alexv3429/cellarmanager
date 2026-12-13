@@ -89,6 +89,8 @@ class SupabaseClient:
         try:
             if user.get('role') != 'authenticated':
                 raise ValueError('not authenticated')
+            if not isinstance(user.get('email'), str) or user['email'].casefold() != email.casefold():
+                raise ValueError('unexpected account')
             actor = str(uuid.UUID(user['id']))
         except (AttributeError, KeyError, ValueError, TypeError):
             raise ImportErrorSafe('Supabase n’a pas confirmé le compte connecté') from None

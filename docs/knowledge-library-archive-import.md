@@ -155,8 +155,9 @@ terminal ; si le masquage n'est pas possible, le programme s'arrête.
 Le client construit exclusivement `https://<référence>.supabase.co`, vérifie
 le certificat TLS, refuse les redirections et authentifie le compte avec
 Supabase Auth. La connexion crée une session Auth normale, même en mode de
-prévisualisation ; elle n'importe aucun document. Le serveur vérifie les droits
-de curateur à chaque RPC. Le rapport, contenant les chemins documentaires et
+prévisualisation ; elle n'importe aucun document. Le compte retourné est
+comparé à l'adresse saisie, puis le serveur vérifie les droits de curateur à
+chaque RPC. Le rapport, contenant les chemins documentaires et
 la référence cible mais jamais les contenus ou identifiants de connexion, est
 créé en mode `0600` sans écraser un fichier existant.
 

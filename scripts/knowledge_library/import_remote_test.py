@@ -133,6 +133,16 @@ class RemoteImportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             client.request('/rest/v1/rpc/../other')
 
+    def test_login_confirms_the_authenticated_account(self):
+        client = remote.SupabaseClient(PROJECT, 'sb_publishable_sample')
+        login = {'access_token': 'synthetic-token'}
+        user = {'role': 'authenticated', 'id': ACTOR, 'email': 'curator@example.test'}
+        with patch.object(client, 'request', side_effect=[login, user]):
+            self.assertEqual(client.login('curator@example.test', 'synthetic-password'), ACTOR)
+        with patch.object(client, 'request', side_effect=[login, user]):
+            with self.assertRaises(remote.ImportErrorSafe):
+                client.login('different@example.test', 'synthetic-password')
+
     def test_preview_rejects_tampered_response(self):
         client = FakeClient()
         with patch.object(client, 'rpc', return_value=[{'sha256': 'wrong'}]):
