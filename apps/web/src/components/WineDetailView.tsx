@@ -1070,7 +1070,7 @@ export function WineDetailView({
       <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
         knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={setKnowledgeItems} />} />
 
-      <WinePersonalGuidancePanel canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} />
+      <WinePersonalGuidancePanel canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} referenceKnowledge={knowledgeItems} />
 
       <details className="wine-detail-advanced">
         <summary>{t("Detailed information and changes")}</summary>

@@ -554,7 +554,21 @@ export function WineMaturityPanel({
           ? "ready" : "assess-now"
     : null
   const displayedRecommendation = activePersonalizedModel ?? model
-  const displayedYears = override ?? activeProducerRule ?? effectiveReference ?? displayedRecommendation
+  const documentaryWindows = referenceKnowledge.filter((item) => item.window && !item.provisionalIdentity)
+  const distinctDocumentaryWindows = new Map(documentaryWindows.map((item) => [
+    `${item.window!.firstTrialYear}-${item.window!.bestStartYear}-${item.window!.bestEndYear}`, item,
+  ]))
+  // Never resolve an identity conflict or override a private or existing model
+  // result with an unpublished document. Conflicting documents remain visible.
+  const documentary = result && !override && !activeProducerRule && !activeReference && !model && !result.referenceStatus &&
+    distinctDocumentaryWindows.size === 1 ? [...distinctDocumentaryWindows.values()][0] : null
+  const documentaryShift = calibration?.yearShift ?? 0
+  const documentaryYears = documentary?.window ? {
+    firstTrialYear: documentary.window.firstTrialYear + documentaryShift,
+    bestStartYear: documentary.window.bestStartYear + documentaryShift,
+    bestEndYear: documentary.window.bestEndYear + documentaryShift,
+  } : null
+  const displayedYears = override ?? activeProducerRule ?? effectiveReference ?? displayedRecommendation ?? documentaryYears
   const currentYear = new Date().getFullYear()
   const currentWindowStatus = displayedYears
     ? currentYear < displayedYears.firstTrialYear
@@ -628,7 +642,7 @@ export function WineMaturityPanel({
         </Notice>
       ) : null}
 
-      {!isLoading && isOnline && result && projection === null && !activeReference && !activeProducerRule && !override ? (
+      {!isLoading && isOnline && result && projection === null && !activeReference && !activeProducerRule && !override && !documentary ? (
         <Notice tone={result.demandStatus === "needs-review" ? "warning" : undefined}>
           {result.demandStatus === "needs-review" || result.effectiveSource === "unavailable"
             ? result.assessmentReason
@@ -642,7 +656,7 @@ export function WineMaturityPanel({
         <Notice tone="warning">{t("The wine identity needs review before a drinking window can be suggested.")}</Notice>
       ) : null}
 
-      {displayedYears && (override || activeProducerRule || activeReference || (projection && model)) && result?.effectiveSource !== "unavailable" ? (
+      {displayedYears && (override || activeProducerRule || activeReference || (projection && model) || documentary) && (result?.effectiveSource !== "unavailable" || documentary) ? (
         <>
           <div className={`wine-maturity__summary wine-maturity__summary--${producerRuleState ?? referenceState ?? displayedRecommendation?.state ?? model?.state ?? "assess"}`}>
             <div>
@@ -651,6 +665,8 @@ export function WineMaturityPanel({
                   ? t("Manual window")
                   : activeProducerRule
                     ? t("Cellar producer rule")
+                  : documentary
+                    ? t("Unapproved documentary drinking estimate")
                   : activeReference
                     ? activeReference.personalYearShift
                       ? t("Personal timing · reviewed reference")
@@ -662,12 +678,12 @@ export function WineMaturityPanel({
                       : t(model?.stateLabel ?? "")}
               </span>
               <h3>
-                {override || activeProducerRule || activeReference
+                {override || activeProducerRule || activeReference || documentary
                     ? t(currentWindowStatus ?? "Reviewed drinking window")
                     : t(displayedRecommendation?.headline ?? model?.headline ?? "")}
               </h3>
               <p>
-                {override?.note ?? activeProducerRule?.note ?? (!activeReference
+                {override?.note ?? activeProducerRule?.note ?? (documentary ? documentary.text : !activeReference
                   ? t(displayedRecommendation?.message ?? model?.message ?? "")
                   : null)}
               </p>
@@ -677,6 +693,8 @@ export function WineMaturityPanel({
                 ? t("Owner estimate")
                 : activeProducerRule
                   ? t("Cellar-owner estimate")
+                : documentary
+                  ? t("Unapproved documentary drinking estimate")
                 : activeReference
                   ? `${t("Reviewed reference")} · v${activeReference.versionNumber}`
                   : t(`${model?.confidenceLabel[0]?.toUpperCase()}${model?.confidenceLabel.slice(1)} canonical confidence`)}
@@ -684,6 +702,12 @@ export function WineMaturityPanel({
           </div>
 
           <MaturityTimeline years={displayedYears} />
+          {documentary ? <details className="wine-maturity__explanation"><summary>{t("Sources")}</summary>
+            <p>{t("Documentary estimate for this exact wine; it does not replace the current or private dates.")}</p>
+            <ul>{documentary.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+              {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+            </li>)}</ul>
+          </details> : null}
 
           {!override && !activeProducerRule && !activeReference && displayedRecommendation ? (
             <p className="wine-maturity__confidence">
@@ -1060,7 +1084,7 @@ export function WineMaturityPanel({
         </>
       ) : null}
 
-      {referenceKnowledge.filter((item) => item.window && (!displayedYears ||
+      {referenceKnowledge.filter((item) => item !== documentary && item.window && (!displayedYears ||
         item.window.firstTrialYear !== displayedYears.firstTrialYear || item.window.bestStartYear !== displayedYears.bestStartYear ||
         item.window.bestEndYear !== displayedYears.bestEndYear)).map((item, index) => <details className="wine-maturity__explanation" key={`${item.text}-${index}`}>
         <summary>{t("Unapproved documentary drinking estimate")}: {item.window!.firstTrialYear} / {item.window!.bestStartYear}–{item.window!.bestEndYear}</summary>

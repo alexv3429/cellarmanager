@@ -75,6 +75,18 @@ afterEach(async () => {
 })
 
 describe("wine maturity manual window", () => {
+  it("uses a unique exact documentary estimate only when no other recommendation exists", async () => {
+    const empty = { ...maturity(null, false), effectiveSource: "unavailable", reference: null,
+      calibration: { active: true, maturity: null, updatedAt: "2026-10-29T10:00:00Z", yearShift: 2 } } as WineMaturity
+    vi.mocked(getWineMaturity).mockResolvedValue(empty)
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" referenceKnowledge={[{
+      scope: "release", category: "drinking-window-candidate", text: "Documentary estimate", language: "en", published: false, reviewed: false,
+      window: { firstTrialYear: 2025, bestStartYear: 2028, bestEndYear: 2040 }, sources: [],
+    }]} />))
+    expect([...container.querySelectorAll(".wine-maturity__window dd")].map((item) => item.textContent)).toEqual(["2027", "2030", "2042"])
+    expect(container.textContent).toContain("Unapproved documentary drinking estimate")
+  })
+
   it("keeps published dates in force while showing an unapproved documentary alternative", async () => {
     vi.mocked(getWineMaturity).mockResolvedValue(maturity(null, false))
     await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" referenceKnowledge={[{

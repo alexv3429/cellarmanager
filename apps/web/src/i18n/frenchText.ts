@@ -16,6 +16,7 @@ export const frenchText: Readonly<Record<string, string>> = {
   "Estimated optimum": "Optimum estimé",
   "Unconfirmed exact documentary match": "Correspondance documentaire exacte, non confirmée",
   "Unapproved documentary drinking estimate": "Estimation documentaire non validée",
+  "Documentary serving and pairing context": "Contexte documentaire : service et accords",
   "Documentary estimate for this exact wine; it does not replace the current or private dates.": "Estimation documentaire pour ce vin précis ; elle ne remplace ni les dates actuelles ni les dates personnelles.",
   "Some dates are missing; only known periods are shown.": "Certaines dates manquent : seules les périodes connues sont affichées.",
   "These dates are inconsistent, so the timeline cannot be displayed.": "Ces dates sont incohérentes : la frise ne peut pas être affichée.",

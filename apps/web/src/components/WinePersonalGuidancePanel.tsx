@@ -18,9 +18,11 @@ import { Notice } from "./Notice"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLegacyGuidanceNote } from "../i18n/legacyGuidanceNote"
 import { formatLocalizedDate } from "../i18n/formatting"
+import type { WineKnowledgeItem } from "../data/wineLibraryKnowledge"
 
 interface WinePersonalGuidancePanelProps {
   canManageCellar?: boolean
+  referenceKnowledge?: WineKnowledgeItem[]
   isOnline: boolean
   wineId: string
 }
@@ -127,6 +129,7 @@ function ratingSummary(observation: WineObservation): string[] {
 
 export function WinePersonalGuidancePanel({
   canManageCellar = false,
+  referenceKnowledge = [],
   isOnline,
   wineId,
 }: WinePersonalGuidancePanelProps) {
@@ -341,6 +344,8 @@ export function WinePersonalGuidancePanel({
   const model = result?.serving.model ?? null
   const override = result?.serving.override ?? null
   const serving = override ?? model
+  const documentaryAdvice = referenceKnowledge.filter((item) =>
+    ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase()))
   const observationFormOpen = isAddingObservation || editingObservation !== null
 
   return (
@@ -369,6 +374,17 @@ export function WinePersonalGuidancePanel({
           {message}
         </Notice>
       ) : null}
+
+      {documentaryAdvice.length ? <details className="wine-serving__explanation">
+        <summary>{t("Documentary serving and pairing context")}</summary>
+        <p>{t("Documentation is for context only; it is not an approved recommendation.")}</p>
+        <ul>{documentaryAdvice.map((item, index) => <li key={`${item.scope}-${index}`}>
+          <strong>{t(item.published ? "Published reference" : "Unpublished documentation")}</strong> · {item.text}
+          {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+            {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+          </li>)}</ul></details> : null}
+        </li>)}</ul>
+      </details> : null}
 
       {result ? (
         <>
