@@ -30,7 +30,7 @@ describe("wine card shared knowledge", () => {
     expect(container.textContent).toContain("ne constituent pas une recommandation validée")
     expect(container.textContent).toContain("Schistes")
     expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.test/")
-    expect(getWineLibraryKnowledge).toHaveBeenCalledWith(wine, true)
+    expect(getWineLibraryKnowledge).toHaveBeenCalledWith(wine, true, false)
   })
 
   it("marks an unavailable translation instead of pretending the original is English", async () => {

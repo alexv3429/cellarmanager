@@ -2,6 +2,7 @@ import { getCommonSubjectFacts, getPublishedCommonSubjectFacts, type CommonFact 
 import { getCommonLibrarySubject, searchCommonLibrary, type CommonSubjectKind } from "./commonLibrary"
 import { exportFullProfileExchange, getReviewedProfileMappings, listFullProfileExchanges } from "./drinkingWindowProfileExchange"
 import { getWineMaturity } from "./wineMaturity"
+import { getHouseholdProducerSources } from "./householdProducerPreferences"
 import type { WineCatalogEntry } from "./wineCatalog"
 
 export type KnowledgeScope = "region" | "appellation" | "producer" | "product" | "release"
@@ -12,6 +13,8 @@ export interface WineKnowledgeItem {
   language: string | null
   published: boolean
   reviewed: boolean
+  provisionalIdentity?: boolean
+  window?: { firstTrialYear: number; bestStartYear: number; bestEndYear: number }
   sources: { name: string; url: string | null }[]
 }
 
@@ -83,13 +86,31 @@ function wineSpecificObservation(value: unknown, selected: RecordValue, cuvees: 
   }).join(" ; ")
 }
 
-function producerProfileItems(document: RecordValue, mappedCuvee: string | undefined, wine: WineCatalogEntry): WineKnowledgeItem[] {
+function exactDocumentCuvee(document: RecordValue, wine: WineCatalogEntry): string | undefined {
+  if (!wine.appellation || !wine.vintage) return undefined
+  const matches = records(document.cuvees).filter((entry) => {
+    if (normalized(valueText(entry.appellation)) !== normalized(wine.appellation ?? "") ||
+        normalized(valueText(entry.color)) !== normalized(wine.color) ||
+        (typeof entry.format_constraint_ml === "number" && entry.format_constraint_ml !== wine.format_ml)) return false
+    const names = [entry.name, ...(Array.isArray(entry.aliases) ? entry.aliases : [])].map(valueText).map(normalized)
+    if (!names.includes(normalized(wine.cuvee))) return false
+    const history = records(entry.name_history)
+    if (!history.length) return true
+    const dated = history.filter((name) => normalized(valueText(name.name)) === normalized(wine.cuvee))
+    return dated.length === 1 && (typeof dated[0].from_vintage !== "number" || wine.vintage! >= dated[0].from_vintage) &&
+      (typeof dated[0].through_vintage !== "number" || wine.vintage! <= dated[0].through_vintage)
+  })
+  return matches.length === 1 ? valueText(matches[0].id) || undefined : undefined
+}
+
+function producerProfileItems(document: RecordValue, mappedCuvee: string | undefined, wine: WineCatalogEntry, provisional = false): WineKnowledgeItem[] {
   const language = valueText(document.language) || null
   const producer = object(document.producer)
   const items: WineKnowledgeItem[] = []
   const add = (scope: KnowledgeScope, category: string, value: unknown, ids: unknown) => {
     const text = valueText(value)
-    if (text) items.push({ scope, category, text, language, published: false, reviewed: false, sources: sourcePointers(document, ids) })
+    if (text) items.push({ scope, category, text, language, published: false, reviewed: false,
+      ...(provisional && scope !== "producer" ? { provisionalIdentity: true } : {}), sources: sourcePointers(document, ids) })
   }
   add("producer", "style", producer.general_style, producer.source_ids)
   const allCuvees = records(document.cuvees)
@@ -102,6 +123,20 @@ function producerProfileItems(document: RecordValue, mappedCuvee: string | undef
   add("product", "style", cuvee.style_summary, cuvee.source_ids)
   add("product", "terroir", cuvee.site_description, cuvee.source_ids)
   add("product", "grapes", cuvee.grape, cuvee.source_ids)
+  if (!provisional) for (const calibration of records(document.exact_release_calibrations)) {
+    const proposal = object(calibration.proposal)
+    const existence = object(calibration.release_existence)
+    const first = proposal.first_trial_year, start = proposal.best_start_year, end = proposal.best_end_year
+    if (calibration.cuvee_id !== mappedCuvee || calibration.vintage !== wine.vintage || calibration.format_ml !== wine.format_ml ||
+        valueText(existence.status) !== "confirmed_by_named_vintage_source" ||
+        typeof first !== "number" || typeof start !== "number" || typeof end !== "number" ||
+        ![first, start, end].every(Number.isInteger) || first < (wine.vintage ?? 1800) || first > start || start > end || end > 2200) continue
+    const rationale = valueText(proposal.rationale)
+    if (!rationale) continue
+    items.push({ scope: "release", category: "drinking-window-candidate", text: rationale, language, published: false, reviewed: false,
+      window: { firstTrialYear: first, bestStartYear: start, bestEndYear: end },
+      sources: sourcePointers(document, proposal.supporting_source_ids) })
+  }
   for (const effect of records(document.vintage_effects)) {
     if (!Number.isInteger(wine.vintage) || effect.vintage !== wine.vintage || normalized(valueText(effect.color)) !== normalized(wine.color) ||
         !Array.isArray(effect.applies_to_cuvee_ids) || !effect.applies_to_cuvee_ids.includes(mappedCuvee)) continue
@@ -111,7 +146,7 @@ function producerProfileItems(document: RecordValue, mappedCuvee: string | undef
 }
 
 /** Read only: private drafts are requested only for a curator, never published or applied. */
-export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate: boolean): Promise<{ items: WineKnowledgeItem[]; partial: boolean }> {
+export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate: boolean, canManageCellar = false): Promise<{ items: WineKnowledgeItem[]; partial: boolean }> {
   let partial = false
   const attempt = async <T>(request: Promise<T>, fallback: T): Promise<T> => {
     try { return await request } catch { partial = true; return fallback }
@@ -140,6 +175,11 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
       add("producer", producer.subject.id, producer.subject.name)
       add("product", product.subject.id, product.subject.name)
     }
+  }
+  if (canCurate && canManageCellar && !subjects.some((item) => item.kind === "producer")) {
+    const sources = await attempt(getHouseholdProducerSources(wine.household_id), [])
+    const matches = sources.filter((source) => normalized(source.sourceText) === normalized(wine.producer) && source.producerId)
+    if (matches.length === 1) add("producer", matches[0].producerId, matches[0].canonicalName)
   }
 
   // For a curator, an unlinked wine can still use uniquely identified place context.
@@ -195,7 +235,8 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
     if (!producer || mapping.producer_id !== producer.id) return []
     const mapped = Object.entries(mapping.cuvees ?? {}).filter(([, id]) => id === product?.id)
     const doc = await exportFullProfileExchange(profile.id)
-    return producerProfileItems(doc, mapped.length === 1 ? mapped[0][0] : undefined, wine)
+    const inferred = !product ? exactDocumentCuvee(doc, wine) : undefined
+    return producerProfileItems(doc, mapped.length === 1 ? mapped[0][0] : inferred, wine, Boolean(inferred))
   })(), [])))
   const unique = new Map<string, WineKnowledgeItem>()
   for (const item of [...items, ...documents.flat(), ...producerDocuments.flat()]) {

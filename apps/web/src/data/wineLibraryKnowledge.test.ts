@@ -4,12 +4,14 @@ import { getCommonSubjectFacts, getPublishedCommonSubjectFacts } from "./commonL
 import { getCommonLibrarySubject, searchCommonLibrary } from "./commonLibrary"
 import { exportFullProfileExchange, getReviewedProfileMappings, listFullProfileExchanges } from "./drinkingWindowProfileExchange"
 import { getWineMaturity } from "./wineMaturity"
+import { getHouseholdProducerSources } from "./householdProducerPreferences"
 import type { WineCatalogEntry } from "./wineCatalog"
 
 vi.mock("./commonLibraryFacts", () => ({ getCommonSubjectFacts: vi.fn(), getPublishedCommonSubjectFacts: vi.fn() }))
 vi.mock("./commonLibrary", () => ({ getCommonLibrarySubject: vi.fn(), searchCommonLibrary: vi.fn() }))
 vi.mock("./drinkingWindowProfileExchange", () => ({ exportFullProfileExchange: vi.fn(), getReviewedProfileMappings: vi.fn(), listFullProfileExchanges: vi.fn() }))
 vi.mock("./wineMaturity", () => ({ getWineMaturity: vi.fn() }))
+vi.mock("./householdProducerPreferences", () => ({ getHouseholdProducerSources: vi.fn() }))
 
 const wine: WineCatalogEntry = { id: "wine", household_id: "household", producer: "Example", cuvee: "Hill",
   vintage: 2022, color: "red", appellation: "Example appellation", area: "Example region", format_ml: 750,
@@ -106,5 +108,55 @@ describe("wine library knowledge", () => {
       cuvees: [{ id: "hill", grape: "Gamay", color: "red", format_constraint_ml: 1500 }] })
     const result = await getWineLibraryKnowledge(wine, true)
     expect(result.items.map((item) => item.text)).toEqual(["Style"])
+  })
+
+  it("reuses the cellar producer decision and labels an exact documentary cuvée match as unconfirmed", async () => {
+    vi.mocked(getWineMaturity).mockResolvedValue({ producerRules: { status: "canonical_identity_required", context: null, applicable: [], selected: null } } as never)
+    vi.mocked(getHouseholdProducerSources).mockResolvedValue([{ sourceText: "Example", normalized: "example", wineCount: 1,
+      producerId: "producer", canonicalName: "Example", suggestions: [] }])
+    vi.mocked(getReviewedProfileMappings).mockResolvedValue({ producer_id: "producer" })
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", producer: { general_style: "Producer style" },
+      cuvees: [{ id: "hill", name: "Hill", appellation: "Example appellation", color: "red", grape: "Gamay" }] })
+    const result = await getWineLibraryKnowledge({ ...wine, wine_reference_id: null, wine_reference_type: null }, true, true)
+    expect(result.items.find((item) => item.text === "Producer style")?.provisionalIdentity).toBeUndefined()
+    expect(result.items.find((item) => item.text === "Gamay")?.provisionalIdentity).toBe(true)
+  })
+
+  it("does not match an old vintage to a cuvée name used only later", async () => {
+    vi.mocked(getWineMaturity).mockResolvedValue({ producerRules: { status: "canonical_identity_required", context: null, applicable: [], selected: null } } as never)
+    vi.mocked(getHouseholdProducerSources).mockResolvedValue([{ sourceText: "Example", normalized: "example", wineCount: 1,
+      producerId: "producer", canonicalName: "Example", suggestions: [] }])
+    vi.mocked(getReviewedProfileMappings).mockResolvedValue({ producer_id: "producer" })
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ producer: { general_style: "Style" }, cuvees: [{ id: "hill", name: "Hill",
+      appellation: "Example appellation", color: "red", grape: "Gamay", name_history: [{ name: "Hill", from_vintage: 2024 }] }] })
+    const result = await getWineLibraryKnowledge({ ...wine, wine_reference_id: null, wine_reference_type: null }, true, true)
+    expect(result.items.map((item) => item.text)).toEqual(["Style"])
+  })
+
+  it("does not choose between ambiguous exact documentary cuvées", async () => {
+    vi.mocked(getWineMaturity).mockResolvedValue({ producerRules: { status: "canonical_identity_required", context: null, applicable: [], selected: null } } as never)
+    vi.mocked(getHouseholdProducerSources).mockResolvedValue([{ sourceText: "Example", normalized: "example", wineCount: 1,
+      producerId: "producer", canonicalName: "Example", suggestions: [] }])
+    vi.mocked(getReviewedProfileMappings).mockResolvedValue({ producer_id: "producer" })
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ producer: { general_style: "Style" }, cuvees: [
+      { id: "a", name: "Hill", appellation: "Example appellation", color: "red", grape: "Gamay" },
+      { id: "b", name: "Hill", appellation: "Example appellation", color: "red", grape: "Pinot" },
+    ] })
+    const result = await getWineLibraryKnowledge({ ...wine, wine_reference_id: null, wine_reference_type: null }, true, true)
+    expect(result.items.map((item) => item.text)).toEqual(["Style"])
+  })
+
+  it("only prepares a documentary date estimate for a confirmed exact release and format", async () => {
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", producer: { general_style: "Style" },
+      cuvees: [{ id: "hill", name: "Hill", color: "red" }], exact_release_calibrations: [
+        { cuvee_id: "hill", vintage: 2022, format_ml: 750, release_existence: { status: "confirmed_by_named_vintage_source" },
+          proposal: { first_trial_year: 2025, best_start_year: 2028, best_end_year: 2040, rationale: "Documentary estimate" } },
+        { cuvee_id: "hill", vintage: 2022, format_ml: 1500, release_existence: { status: "confirmed_by_named_vintage_source" },
+          proposal: { first_trial_year: 2026, best_start_year: 2030, best_end_year: 2045, rationale: "Another format" } },
+      ] })
+    const result = await getWineLibraryKnowledge(wine, true)
+    expect(result.items.find((item) => item.text === "Documentary estimate")?.window)
+      .toEqual({ firstTrialYear: 2025, bestStartYear: 2028, bestEndYear: 2040 })
+    expect(result.items.some((item) => item.text === "Another format")).toBe(false)
   })
 })

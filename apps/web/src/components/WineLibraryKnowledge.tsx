@@ -3,9 +3,9 @@ import { getWineLibraryKnowledge, type KnowledgeScope, type WineKnowledgeItem } 
 import type { WineCatalogEntry } from "../data/wineCatalog"
 import { useLanguage } from "../i18n/useLanguage"
 
-interface Props { wine: WineCatalogEntry; isOnline: boolean; canCurate: boolean; onItems?: (items: WineKnowledgeItem[]) => void }
+interface Props { wine: WineCatalogEntry; isOnline: boolean; canCurate: boolean; canManageCellar?: boolean; onItems?: (items: WineKnowledgeItem[]) => void }
 
-export function WineLibraryKnowledge({ wine, isOnline, canCurate, onItems }: Props) {
+export function WineLibraryKnowledge({ wine, isOnline, canCurate, canManageCellar = false, onItems }: Props) {
   const { language, t } = useLanguage()
   const [items, setItems] = useState<WineKnowledgeItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -17,11 +17,11 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, onItems }: Pro
     if (!isOnline) { setLoading(false); return }
     let cancelled = false
     setLoading(true)
-    void getWineLibraryKnowledge(wine, canCurate).then((result) => {
+    void getWineLibraryKnowledge(wine, canCurate, canManageCellar).then((result) => {
       if (!cancelled) { setItems(result.items); setPartial(result.partial); onItems?.(result.items) }
     }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [wine, isOnline, canCurate, onItems])
+  }, [wine, isOnline, canCurate, canManageCellar, onItems])
 
   function scopeLabel(scope: KnowledgeScope): string {
     switch (scope) {
@@ -42,7 +42,7 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, onItems }: Pro
   if (loading) return <p role="status">{t("Loading shared wine knowledge…")}</p>
   if (failed) return <p role="status">{t("Shared wine knowledge is temporarily unavailable.")}</p>
   if (!items.length) return partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null
-  const ordered = items.filter((item) => item.category !== "Grape" &&
+  const ordered = items.filter((item) => item.category !== "drinking-window-candidate" && item.category !== "Grape" &&
     !(item.category === "grapes" && (item.scope === "product" || item.scope === "release"))).sort((a, b) => {
     const rank = { release: 0, product: 1, producer: 2, appellation: 3, region: 4 }
     return Number(b.published) - Number(a.published) || rank[a.scope] - rank[b.scope]
@@ -50,6 +50,7 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, onItems }: Pro
   if (!ordered.length) return partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null
   const render = (item: WineKnowledgeItem, index: number) => <li key={`${item.scope}-${item.category}-${index}`}>
     <strong>{scopeLabel(item.scope)} · {categoryLabel(item.category)}</strong>
+    {item.provisionalIdentity ? <> · <span>{t("Unconfirmed exact documentary match")}</span></> : null}
     {!item.published && item.reviewed ? <> · <span>{t("Reviewed, not published")}</span></> : null}
     <p>{item.text}</p>
     {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>

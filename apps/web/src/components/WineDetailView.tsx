@@ -1060,6 +1060,7 @@ export function WineDetailView({
 
       <WineMaturityPanel
         canManageCellar={canManageCellar}
+        referenceKnowledge={knowledgeItems}
         householdId={householdId}
         isOnline={isOnline}
         key={`${wine.id}:${identityRevision}`}
@@ -1067,7 +1068,7 @@ export function WineDetailView({
       />
 
       <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
-        knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} onItems={setKnowledgeItems} />} />
+        knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={setKnowledgeItems} />} />
 
       <WinePersonalGuidancePanel canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} />
 

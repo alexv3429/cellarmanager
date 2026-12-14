@@ -32,12 +32,14 @@ import {
 } from "../data/profileReviews"
 import { Notice } from "./Notice"
 import { MaturityTimeline } from "./MaturityTimeline"
+import type { WineKnowledgeItem } from "../data/wineLibraryKnowledge"
 import { useLanguage } from "../i18n/useLanguage"
 import { mayContainWorkflowStatus, resolveEditorialText } from "../data/drinkingWindowEditorialText"
 import { formatLocalizedDate } from "../i18n/formatting"
 
 interface WineMaturityPanelProps {
   canManageCellar?: boolean
+  referenceKnowledge?: WineKnowledgeItem[]
   householdId: string
   isOnline: boolean
   wineId: string
@@ -181,6 +183,7 @@ function optionalYearInput(form: HTMLFormElement, name: string): number | null {
 
 export function WineMaturityPanel({
   canManageCellar = false,
+  referenceKnowledge = [],
   householdId,
   isOnline,
   wineId,
@@ -1056,6 +1059,17 @@ export function WineMaturityPanel({
           </details> : null}
         </>
       ) : null}
+
+      {referenceKnowledge.filter((item) => item.window && (!displayedYears ||
+        item.window.firstTrialYear !== displayedYears.firstTrialYear || item.window.bestStartYear !== displayedYears.bestStartYear ||
+        item.window.bestEndYear !== displayedYears.bestEndYear)).map((item, index) => <details className="wine-maturity__explanation" key={`${item.text}-${index}`}>
+        <summary>{t("Unapproved documentary drinking estimate")}: {item.window!.firstTrialYear} / {item.window!.bestStartYear}–{item.window!.bestEndYear}</summary>
+        <p>{t("Documentary estimate for this exact wine; it does not replace the current or private dates.")}</p>
+        <p>{item.text}</p>
+        {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+          {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+        </li>)}</ul></details> : null}
+      </details>)}
 
       {canManageCellar && result?.producerRules ? (
         <details className="wine-maturity__override wine-maturity__producer-rule">

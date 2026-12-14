@@ -75,6 +75,17 @@ afterEach(async () => {
 })
 
 describe("wine maturity manual window", () => {
+  it("keeps published dates in force while showing an unapproved documentary alternative", async () => {
+    vi.mocked(getWineMaturity).mockResolvedValue(maturity(null, false))
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" referenceKnowledge={[{
+      scope: "release", category: "drinking-window-candidate", text: "Unreviewed source", language: "en", published: false, reviewed: false,
+      window: { firstTrialYear: 2026, bestStartYear: 2030, bestEndYear: 2040 }, sources: [],
+    }]} />))
+    expect([...container.querySelectorAll(".wine-maturity__window dd")].map((item) => item.textContent)).toEqual(["2025", "2028", "2035"])
+    expect(container.textContent).toContain("Unapproved documentary drinking estimate")
+    expect(container.textContent).toContain("does not replace the current or private dates")
+  })
+
   it("shows a repeated placement and move instruction only once", async () => {
     const reviewed = maturity(null, false)
     reviewed.projection = { maturity: null, storage: { purpose: "aging", message: "Move 1 bottle to aging storage.",
