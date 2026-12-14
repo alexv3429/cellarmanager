@@ -31,6 +31,7 @@ import {
   type ProfileReviewTarget,
 } from "../data/profileReviews"
 import { Notice } from "./Notice"
+import { MaturityTimeline } from "./MaturityTimeline"
 import { useLanguage } from "../i18n/useLanguage"
 import { mayContainWorkflowStatus, resolveEditorialText } from "../data/drinkingWindowEditorialText"
 import { formatLocalizedDate } from "../i18n/formatting"
@@ -679,20 +680,7 @@ export function WineMaturityPanel({
             </span>
           </div>
 
-          <dl className="wine-maturity__window">
-            <div>
-              <dt>{t("Start tasting")}</dt>
-              <dd>{displayedYears.firstTrialYear}</dd>
-            </div>
-            <div>
-              <dt>{t("Probable optimal period starts")}</dt>
-              <dd>{displayedYears.bestStartYear}</dd>
-            </div>
-            <div>
-              <dt>{t("Probable optimal period ends")}</dt>
-              <dd>{displayedYears.bestEndYear}</dd>
-            </div>
-          </dl>
+          <MaturityTimeline years={displayedYears} />
 
           {!override && !activeProducerRule && !activeReference && displayedRecommendation ? (
             <p className="wine-maturity__confidence">

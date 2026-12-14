@@ -3627,6 +3627,26 @@
   flex: 0 0 auto;
 }
 
+.maturity-timeline { display: grid; gap: .75rem; min-width: 0; }
+.maturity-timeline__chart { padding: 2rem 0 .3rem; position: relative; }
+.maturity-timeline__track {
+  position: relative;
+  height: 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  background: var(--surface);
+}
+.maturity-timeline__segment { position: absolute; top: 0; bottom: 0; }
+.maturity-timeline__segment--waiting, .maturity-timeline__swatch--waiting { background: #8a939d; }
+.maturity-timeline__segment--tasting, .maturity-timeline__swatch--tasting { background: #d69a32; }
+.maturity-timeline__segment--optimal, .maturity-timeline__swatch--optimal { background: #469775; }
+.maturity-timeline__tick { position: absolute; top: 100%; width: 1px; height: .3rem; background: var(--text-h); }
+.maturity-timeline__today { position: absolute; top: -.5rem; bottom: -.5rem; width: 2px; background: var(--text-h); z-index: 1; }
+.maturity-timeline__today-label { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font-size: .8rem; font-weight: 650; }
+.maturity-timeline__legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; list-style: none; margin: 0; padding: 0; font-size: .85rem; }
+.maturity-timeline__legend li { display: inline-flex; align-items: center; gap: .35rem; }
+.maturity-timeline__swatch { width: .75rem; height: .75rem; border-radius: .15rem; flex: none; }
+.maturity-timeline > p { margin: 0; }
 .wine-maturity__window {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3635,10 +3655,7 @@
 }
 
 .wine-maturity__window > div {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+  min-width: 0;
 }
 
 .wine-maturity__window dt {
@@ -3649,7 +3666,7 @@
   margin: 4px 0 0;
   color: var(--text-h);
   font-family: var(--heading);
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 600;
 }
 
@@ -4775,7 +4792,6 @@
     grid-column: auto;
   }
 
-  .wine-maturity__window,
   .wine-maturity__calibration-comparison,
   .wine-maturity__calibration-comparison dl,
   .app-shell__content .wine-maturity__calibration form,
