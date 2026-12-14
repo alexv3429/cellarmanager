@@ -42,7 +42,7 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, canManageCella
   if (loading) return <p role="status">{t("Loading shared wine knowledge…")}</p>
   if (failed) return <p role="status">{t("Shared wine knowledge is temporarily unavailable.")}</p>
   if (!items.length) return partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null
-  const ordered = items.filter((item) => item.category !== "drinking-window-candidate" && item.category !== "Grape" &&
+  const ordered = items.filter((item) => item.category !== "drinking-window-candidate" && item.category !== "editorial-service" && item.category !== "editorial-pairing" && item.category !== "Grape" &&
     !(item.category === "grapes" && (item.scope === "product" || item.scope === "release"))).sort((a, b) => {
     const rank = { release: 0, product: 1, producer: 2, appellation: 3, region: 4 }
     return Number(b.published) - Number(a.published) || rank[a.scope] - rank[b.scope]

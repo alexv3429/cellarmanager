@@ -150,13 +150,38 @@ describe("wine library knowledge", () => {
     vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", producer: { general_style: "Style" },
       cuvees: [{ id: "hill", name: "Hill", color: "red" }], exact_release_calibrations: [
         { cuvee_id: "hill", vintage: 2022, format_ml: 750, release_existence: { status: "confirmed_by_named_vintage_source" },
-          proposal: { first_trial_year: 2025, best_start_year: 2028, best_end_year: 2040, rationale: "Documentary estimate" } },
+          proposal: { first_trial_year: 2025, best_start_year: 2028, best_end_year: 2040, rationale: "Documentary estimate", date_origin: "curator_model_estimate_not_source_fact" } },
         { cuvee_id: "hill", vintage: 2022, format_ml: 1500, release_existence: { status: "confirmed_by_named_vintage_source" },
-          proposal: { first_trial_year: 2026, best_start_year: 2030, best_end_year: 2045, rationale: "Another format" } },
+          proposal: { first_trial_year: 2026, best_start_year: 2030, best_end_year: 2045, rationale: "Another format", date_origin: "curator_model_estimate_not_source_fact" } },
       ] })
     const result = await getWineLibraryKnowledge(wine, true)
     expect(result.items.find((item) => item.text === "Documentary estimate")?.window)
       .toEqual({ firstTrialYear: 2025, bestStartYear: 2028, bestEndYear: 2040 })
     expect(result.items.some((item) => item.text === "Another format")).toBe(false)
+  })
+
+  it("uses a single matching place fallback but refuses competing ageing groups", async () => {
+    vi.mocked(listFullProfileExchanges).mockResolvedValue([{ ...profile, id: "place-profile", kind: "appellation", name: "Example appellation" }])
+    const group = { color: "red", members: [{ kind: "place", name: "Example appellation" }], windows: [{ vintage: 2022,
+      first_trial_year: 2025, best_start_year: 2028, best_end_year: 2040, rationale: "Regional estimate", date_origin: "curator_model_estimate_not_source_fact" }] }
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", place: { name: "Example appellation", region: "Example region" }, ageing_groups: [group] })
+    expect((await getWineLibraryKnowledge(wine, true)).items.find((item) => item.category === "drinking-window-candidate")?.scope).toBe("appellation")
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", place: { name: "Example appellation", region: "Example region" }, ageing_groups: [group, group] })
+    expect((await getWineLibraryKnowledge(wine, true)).items.some((item) => item.category === "drinking-window-candidate")).toBe(false)
+  })
+
+  it("extracts explicitly modelled service and pairing for the confirmed cuvée only", async () => {
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", producer: { general_style: "Style" },
+      cuvees: [{ id: "hill", name: "Hill", color: "red" }], pairing_profiles: [
+        { cuvee_id: "hill", scope: "general_cuvee_not_release", hypothesis_basis: "structural_inference_not_directly_tasted",
+          service: { temperature_c: [15, 17], young_aeration_minutes: [30, 60] }, pairings: [
+            { dish_key: "duck_breast", rationale: "Fruit and freshness", evidence_basis: "structural_inference_not_directly_tasted" }] },
+        { cuvee_id: "other", scope: "general_cuvee_not_release", hypothesis_basis: "structural_inference_not_directly_tasted",
+          service: { temperature_c: [5, 8] } },
+      ] })
+    const result = await getWineLibraryKnowledge(wine, true)
+    expect(result.items.find((item) => item.category === "editorial-service")?.service?.temperatureMinC).toBe(15)
+    expect(result.items.find((item) => item.category === "editorial-pairing")?.dishKey).toBe("duck_breast")
+    expect(result.items.some((item) => item.service?.temperatureMinC === 5)).toBe(false)
   })
 })

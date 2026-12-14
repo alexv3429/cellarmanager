@@ -1060,6 +1060,7 @@ export function WineDetailView({
 
       <WineMaturityPanel
         canManageCellar={canManageCellar}
+        bottleCount={totalBottles}
         referenceKnowledge={knowledgeItems}
         householdId={householdId}
         isOnline={isOnline}

@@ -344,6 +344,14 @@ export function WinePersonalGuidancePanel({
   const model = result?.serving.model ?? null
   const override = result?.serving.override ?? null
   const serving = override ?? model
+  const serviceCandidates = referenceKnowledge.filter((item) => item.service && !item.provisionalIdentity)
+  const uniqueServices = new Map(serviceCandidates.map((item) => [JSON.stringify(item.service), item]))
+  const editorialService = !override && uniqueServices.size === 1 ? [...uniqueServices.values()][0] : null
+  const editorialPairings = referenceKnowledge.filter((item) => item.dishKey && !item.provisionalIdentity)
+  const dishLabels: Record<string, string> = { aperitif: "Aperitif", beef_roast: "Roast beef", beef_stew: "Beef stew",
+    charcuterie: "Charcuterie", duck_breast: "Duck breast", game_roast: "Roast game", grilled_vegetables: "Grilled vegetables",
+    hard_cheese: "Hard cheese", lamb_herbs: "Lamb with herbs", mushroom_dish: "Mushrooms", pork_roast: "Roast pork",
+    poultry_roast: "Roast poultry", veal_roast: "Roast veal", white_fish_butter: "White fish with butter" }
   const documentaryAdvice = referenceKnowledge.filter((item) =>
     ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase()))
   const observationFormOpen = isAddingObservation || editingObservation !== null
@@ -375,6 +383,16 @@ export function WinePersonalGuidancePanel({
         </Notice>
       ) : null}
 
+      {editorialPairings.length ? <details className="wine-serving__explanation">
+        <summary>{t("Documentary food-pairing ideas")}</summary>
+        <p>{t("These are structural hypotheses, not confirmed tastings.")}</p>
+        <ul>{editorialPairings.map((item, index) => <li key={`${item.dishKey}-${index}`}>
+          <strong>{t(dishLabels[item.dishKey!] ?? item.dishKey!.replaceAll("_", " "))}</strong> · {item.text}
+          {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+            {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+          </li>)}</ul></details> : null}
+        </li>)}</ul>
+      </details> : null}
       {documentaryAdvice.length ? <details className="wine-serving__explanation">
         <summary>{t("Documentary serving and pairing context")}</summary>
         <p>{t("Documentation is for context only; it is not an approved recommendation.")}</p>
@@ -396,16 +414,28 @@ export function WinePersonalGuidancePanel({
                   {override ? t("Your serving guidance") : t("Serving estimate")}
                 </h3>
               </div>
-              {serving ? (
+              {serving || editorialService ? (
                 <span className="wine-serving__source">
                   {override
                     ? t("Owner-adjusted")
+                    : editorialService
+                      ? t("Documentary service estimate")
                     : t(`${model?.confidenceLabel ?? "Unknown"} confidence`)}
                 </span>
               ) : null}
             </div>
 
-            {serving ? (
+            {editorialService?.service ? <div>
+              <p>{t("Documentary service estimate")}</p>
+              <dl className="wine-serving__summary"><div><dt>{t("Temperature")}</dt>
+                <dd>{editorialService.service.temperatureMinC}–{editorialService.service.temperatureMaxC} °C</dd></div>
+                {editorialService.service.aerationMinMinutes !== null && editorialService.service.aerationMaxMinutes !== null ? <div>
+                  <dt>{t("Aeration for a young wine")}</dt><dd>{editorialService.service.aerationMinMinutes}–{editorialService.service.aerationMaxMinutes} min</dd></div> : null}
+              </dl>
+              {editorialService.sources.length ? <details><summary>{t("Sources")}</summary><ul>{editorialService.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+                {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+              </li>)}</ul></details> : null}
+            </div> : serving ? (
               <>
                 <dl className="wine-serving__summary">
                   <div>

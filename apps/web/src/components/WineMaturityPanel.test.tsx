@@ -101,6 +101,27 @@ describe("wine maturity manual window", () => {
     expect(container.textContent).toContain("Unapproved documentary drinking estimate")
   })
 
+  it("prefers the release estimate to a different regional fallback", async () => {
+    vi.mocked(getWineMaturity).mockResolvedValue({ ...maturity(null, false), effectiveSource: "unavailable", reference: null })
+    const item = { category: "drinking-window-candidate", text: "Estimate", language: "en", published: false, reviewed: false, sources: [] }
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" referenceKnowledge={[
+      { ...item, scope: "region", window: { firstTrialYear: 2024, bestStartYear: 2026, bestEndYear: 2030 } },
+      { ...item, scope: "release", window: { firstTrialYear: 2025, bestStartYear: 2028, bestEndYear: 2040 } },
+    ]} />))
+    expect([...container.querySelectorAll(".wine-maturity__window dd")].map((item) => item.textContent)).toEqual(["2025", "2028", "2040"])
+  })
+
+  it("bases placement on the documentary window without asserting a move", async () => {
+    vi.mocked(getWineMaturity).mockResolvedValue({ ...maturity(null, false), effectiveSource: "unavailable", reference: null })
+    const year = new Date().getFullYear()
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" bottleCount={2} referenceKnowledge={[{
+      scope: "appellation", category: "drinking-window-candidate", text: "Estimate", language: "en", published: false, reviewed: false,
+      window: { firstTrialYear: year + 1, bestStartYear: year + 2, bestEndYear: year + 5 }, sources: [],
+    }]} />))
+    expect(container.querySelector(".wine-maturity__storage")?.textContent).toContain("Aging")
+    expect(container.querySelector(".wine-maturity__storage")?.textContent).toContain("not a confirmed move")
+  })
+
   it("keeps published dates in force while showing an unapproved documentary alternative", async () => {
     vi.mocked(getWineMaturity).mockResolvedValue(maturity(null, false))
     await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" referenceKnowledge={[{
@@ -109,7 +130,7 @@ describe("wine maturity manual window", () => {
     }]} />))
     expect([...container.querySelectorAll(".wine-maturity__window dd")].map((item) => item.textContent)).toEqual(["2025", "2028", "2035"])
     expect(container.textContent).toContain("Unapproved documentary drinking estimate")
-    expect(container.textContent).toContain("does not replace the current or private dates")
+    expect(container.textContent).toContain("Private and published dates remain unchanged")
   })
 
   it("shows a repeated placement and move instruction only once", async () => {

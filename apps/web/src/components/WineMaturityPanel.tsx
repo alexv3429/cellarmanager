@@ -39,6 +39,7 @@ import { formatLocalizedDate } from "../i18n/formatting"
 
 interface WineMaturityPanelProps {
   canManageCellar?: boolean
+  bottleCount?: number
   referenceKnowledge?: WineKnowledgeItem[]
   householdId: string
   isOnline: boolean
@@ -183,6 +184,7 @@ function optionalYearInput(form: HTMLFormElement, name: string): number | null {
 
 export function WineMaturityPanel({
   canManageCellar = false,
+  bottleCount = 0,
   referenceKnowledge = [],
   householdId,
   isOnline,
@@ -554,7 +556,10 @@ export function WineMaturityPanel({
           ? "ready" : "assess-now"
     : null
   const displayedRecommendation = activePersonalizedModel ?? model
-  const documentaryWindows = referenceKnowledge.filter((item) => item.window && !item.provisionalIdentity)
+  const availableDocumentaryWindows = referenceKnowledge.filter((item) => item.window && !item.provisionalIdentity)
+  const scopeRank = { release: 0, product: 1, producer: 2, appellation: 3, region: 4 }
+  const bestDocumentaryRank = Math.min(...availableDocumentaryWindows.map((item) => scopeRank[item.scope]))
+  const documentaryWindows = availableDocumentaryWindows.filter((item) => scopeRank[item.scope] === bestDocumentaryRank)
   const distinctDocumentaryWindows = new Map(documentaryWindows.map((item) => [
     `${item.window!.firstTrialYear}-${item.window!.bestStartYear}-${item.window!.bestEndYear}`, item,
   ]))
@@ -701,7 +706,7 @@ export function WineMaturityPanel({
                 : activeProducerRule
                   ? t("Cellar-owner estimate")
                 : documentary
-                  ? t("Unapproved documentary drinking estimate")
+                  ? `${t("Unapproved documentary drinking estimate")} · ${t(documentary.scope === "release" ? "Vintage" : documentary.scope === "product" ? "Cuvée" : documentary.scope === "producer" ? "Producer" : documentary.scope === "appellation" ? "Appellation" : "Region")}`
                 : activeReference
                   ? `${t("Reviewed reference")} · v${activeReference.versionNumber}`
                   : t(`${model?.confidenceLabel[0]?.toUpperCase()}${model?.confidenceLabel.slice(1)} canonical confidence`)}
@@ -711,7 +716,7 @@ export function WineMaturityPanel({
           <MaturityTimeline years={displayedYears} />
           {largeDocumentaryDifference ? <Notice tone="warning">{t("The documentary estimate differs from the previous model by at least five years. Check the sources.")}</Notice> : null}
           {documentary ? <details className="wine-maturity__explanation"><summary>{t("Sources")}</summary>
-            <p>{t("Documentary estimate for this exact wine; it does not replace the current or private dates.")}</p>
+            <p>{t("Documentary estimate, not an approved reference. Private and published dates remain unchanged.")}</p>
             <ul>{documentary.sources.map((source) => <li key={`${source.name}-${source.url}`}>
               {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
             </li>)}</ul>
@@ -787,6 +792,12 @@ export function WineMaturityPanel({
               ) : null}
             </div>
           ) : null}
+          {documentary && bottleCount > 0 ? <div className="wine-maturity__storage">
+            <div><span>{t("Suggested placement")}</span><strong>{t(
+              currentYear < documentaryYears!.firstTrialYear ? "Aging" :
+                currentYear <= documentaryYears!.bestEndYear && bottleCount > 1 ? "Service + aging" : "Service (priority)")}</strong></div>
+            <p>{t("Placement is an estimate based on these documentary dates, not a confirmed move.")}</p>
+          </div> : null}
 
           <details className="wine-maturity__calibration">
             <summary id="maturity-calibration-heading">{t("Your timing preference")}</summary>
@@ -1098,7 +1109,7 @@ export function WineMaturityPanel({
         item.window.firstTrialYear !== displayedYears.firstTrialYear || item.window.bestStartYear !== displayedYears.bestStartYear ||
         item.window.bestEndYear !== displayedYears.bestEndYear)).map((item, index) => <details className="wine-maturity__explanation" key={`${item.text}-${index}`}>
         <summary>{t("Unapproved documentary drinking estimate")}: {item.window!.firstTrialYear} / {item.window!.bestStartYear}–{item.window!.bestEndYear}</summary>
-        <p>{t("Documentary estimate for this exact wine; it does not replace the current or private dates.")}</p>
+        <p>{t("Documentary estimate, not an approved reference. Private and published dates remain unchanged.")}</p>
         <p>{item.text}</p>
         {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
           {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}

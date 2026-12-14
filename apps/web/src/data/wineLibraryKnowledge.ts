@@ -15,6 +15,8 @@ export interface WineKnowledgeItem {
   reviewed: boolean
   provisionalIdentity?: boolean
   window?: { firstTrialYear: number; bestStartYear: number; bestEndYear: number }
+  service?: { temperatureMinC: number; temperatureMaxC: number; aerationMinMinutes: number | null; aerationMaxMinutes: number | null }
+  dishKey?: string
   sources: { name: string; url: string | null }[]
 }
 
@@ -58,7 +60,7 @@ async function uniquePlace(kind: "region" | "appellation", query: string | null,
 
 function profileItems(document: RecordValue, scope: "region" | "appellation", wine: WineCatalogEntry): WineKnowledgeItem[] {
   const language = valueText(document.language) || null
-  return records(document.facts).flatMap((entry) => {
+  const facts: WineKnowledgeItem[] = records(document.facts).flatMap((entry) => {
     // A geographic profile can contain observations with a narrower scope.
     // Do not attribute them to this wine without an explicit match.
     if (entry.vintage != null && entry.vintage !== wine.vintage) return []
@@ -69,6 +71,22 @@ function profileItems(document: RecordValue, scope: "region" | "appellation", wi
     if (!text || !["history", "style", "grapes", "terroir", "structure", "vinification", "acidity"].includes(category)) return []
     return [{ scope, category, text, language, published: false, reviewed: false, sources: sourcePointers(document, entry.source_ids) }]
   })
+  const placeName = valueText(object(document.place).name)
+  const applicable = records(document.ageing_groups).flatMap((group) => {
+    if (wine.format_ml !== 750 || !wine.vintage || normalized(valueText(group.color)) !== normalized(wine.color) ||
+      !records(group.members).some((member) => member.kind === "place" && normalized(valueText(member.name)) === normalized(placeName))) return []
+    return records(group.windows).filter((entry) => entry.vintage === wine.vintage).map((entry) => ({ entry, group }))
+  })
+  if (applicable.length === 1) {
+    const { entry } = applicable[0]
+    const first = entry.first_trial_year, start = entry.best_start_year, end = entry.best_end_year
+    if (entry.date_origin === "curator_model_estimate_not_source_fact" && typeof first === "number" && typeof start === "number" &&
+      typeof end === "number" && [first, start, end].every(Number.isInteger) && first >= (wine.vintage ?? 1800) && first <= start && start <= end && end <= 2200 && valueText(entry.rationale)) {
+      facts.push({ scope, category: "drinking-window-candidate", text: valueText(entry.rationale), language, published: false, reviewed: false,
+        window: { firstTrialYear: first, bestStartYear: start, bestEndYear: end }, sources: sourcePointers(document, entry.source_ids) })
+    }
+  }
+  return facts
 }
 
 function wineSpecificObservation(value: unknown, selected: RecordValue, cuvees: RecordValue[]): string {
@@ -123,11 +141,30 @@ function producerProfileItems(document: RecordValue, mappedCuvee: string | undef
   add("product", "style", cuvee.style_summary, cuvee.source_ids)
   add("product", "terroir", cuvee.site_description, cuvee.source_ids)
   add("product", "grapes", cuvee.grape, cuvee.source_ids)
+  if (!provisional) for (const pairing of records(document.pairing_profiles)) {
+    if (pairing.cuvee_id !== mappedCuvee || pairing.scope !== "general_cuvee_not_release" ||
+        pairing.hypothesis_basis !== "structural_inference_not_directly_tasted") continue
+    const service = object(pairing.service)
+    const temp = Array.isArray(service.temperature_c) ? service.temperature_c : []
+    const aeration = Array.isArray(service.young_aeration_minutes) ? service.young_aeration_minutes : []
+    if (temp.length === 2 && temp.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 40) && temp[0] <= temp[1]) {
+      const validAeration = aeration.length === 2 && aeration.every((value) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1440) && aeration[0] <= aeration[1]
+      items.push({ scope: "product", category: "editorial-service", text: `${temp[0]}–${temp[1]} °C`, language, published: false, reviewed: false,
+        service: { temperatureMinC: temp[0], temperatureMaxC: temp[1], aerationMinMinutes: validAeration ? aeration[0] : null,
+          aerationMaxMinutes: validAeration ? aeration[1] : null }, sources: sourcePointers(document, pairing.source_ids) })
+    }
+    for (const match of records(pairing.pairings)) {
+      if (match.evidence_basis !== "structural_inference_not_directly_tasted" || !/^[a-z][a-z0-9_]{1,60}$/.test(valueText(match.dish_key)) || !valueText(match.rationale)) continue
+      items.push({ scope: "product", category: "editorial-pairing", text: valueText(match.rationale), language, published: false, reviewed: false,
+        dishKey: valueText(match.dish_key), sources: sourcePointers(document, match.source_ids) })
+    }
+  }
   if (!provisional) for (const calibration of records(document.exact_release_calibrations)) {
     const proposal = object(calibration.proposal)
     const existence = object(calibration.release_existence)
     const first = proposal.first_trial_year, start = proposal.best_start_year, end = proposal.best_end_year
     if (calibration.cuvee_id !== mappedCuvee || calibration.vintage !== wine.vintage || calibration.format_ml !== wine.format_ml ||
+        proposal.date_origin !== "curator_model_estimate_not_source_fact" ||
         valueText(existence.status) !== "confirmed_by_named_vintage_source" ||
         typeof first !== "number" || typeof start !== "number" || typeof end !== "number" ||
         ![first, start, end].every(Number.isInteger) || first < (wine.vintage ?? 1800) || first > start || start > end || end > 2200) continue
@@ -240,7 +277,7 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
   })(), [])))
   const unique = new Map<string, WineKnowledgeItem>()
   for (const item of [...items, ...documents.flat(), ...producerDocuments.flat()]) {
-    const key = `${item.scope}|${normalized(item.text)}|${item.window ? `${item.window.firstTrialYear}-${item.window.bestStartYear}-${item.window.bestEndYear}` : ""}`
+    const key = `${item.scope}|${item.category}|${item.dishKey ?? ""}|${normalized(item.text)}|${item.service ? JSON.stringify(item.service) : ""}|${item.window ? `${item.window.firstTrialYear}-${item.window.bestStartYear}-${item.window.bestEndYear}` : ""}`
     const old = unique.get(key)
     if (!old || (!old.published && item.published)) unique.set(key, item)
     else if (!old.published && !item.published) {
