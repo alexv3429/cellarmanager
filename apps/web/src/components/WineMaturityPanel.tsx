@@ -558,9 +558,9 @@ export function WineMaturityPanel({
   const distinctDocumentaryWindows = new Map(documentaryWindows.map((item) => [
     `${item.window!.firstTrialYear}-${item.window!.bestStartYear}-${item.window!.bestEndYear}`, item,
   ]))
-  // Never resolve an identity conflict or override a private or existing model
-  // result with an unpublished document. Conflicting documents remain visible.
-  const documentary = result && !override && !activeProducerRule && !activeReference && !model && !result.referenceStatus &&
+  // Never resolve an identity conflict or override a private or published
+  // reference. Conflicting documentary estimates remain visible for review.
+  const documentary = result && !override && !activeProducerRule && !activeReference && !result.referenceStatus &&
     distinctDocumentaryWindows.size === 1 ? [...distinctDocumentaryWindows.values()][0] : null
   const documentaryShift = calibration?.yearShift ?? 0
   const documentaryYears = documentary?.window ? {
@@ -568,7 +568,11 @@ export function WineMaturityPanel({
     bestStartYear: documentary.window.bestStartYear + documentaryShift,
     bestEndYear: documentary.window.bestEndYear + documentaryShift,
   } : null
-  const displayedYears = override ?? activeProducerRule ?? effectiveReference ?? displayedRecommendation ?? documentaryYears
+  const displayedYears = override ?? activeProducerRule ?? effectiveReference ?? documentaryYears ?? displayedRecommendation
+  const largeDocumentaryDifference = Boolean(documentary?.window && model &&
+    Math.max(Math.abs(documentary.window.firstTrialYear - model.firstTrialYear),
+      Math.abs(documentary.window.bestStartYear - model.bestStartYear),
+      Math.abs(documentary.window.bestEndYear - model.bestEndYear)) >= 5)
   const currentYear = new Date().getFullYear()
   const currentWindowStatus = displayedYears
     ? currentYear < displayedYears.firstTrialYear
@@ -579,8 +583,11 @@ export function WineMaturityPanel({
           ? "In its probable optimal period"
           : "Past its probable optimum — taste and reassess"
     : null
+  const documentaryState = documentaryYears ? currentYear < documentaryYears.firstTrialYear ? "hold"
+    : currentYear < documentaryYears.bestStartYear ? "assess"
+    : currentYear <= documentaryYears.bestEndYear ? "ready" : "assess-now" : null
   // A cellar-wide rule must never silently inherit this member's personal shift.
-  const producerRuleSuggestedYears = result?.producerRules?.selected ?? override ?? activeReference ?? model
+  const producerRuleSuggestedYears = result?.producerRules?.selected ?? override ?? activeReference ?? documentary?.window ?? model
   const inlineProfileIds = new Set(
     model?.contributions.flatMap((contribution) =>
       contribution.profileId ? [contribution.profileId] : [],
@@ -658,7 +665,7 @@ export function WineMaturityPanel({
 
       {displayedYears && (override || activeProducerRule || activeReference || (projection && model) || documentary) && (result?.effectiveSource !== "unavailable" || documentary) ? (
         <>
-          <div className={`wine-maturity__summary wine-maturity__summary--${producerRuleState ?? referenceState ?? displayedRecommendation?.state ?? model?.state ?? "assess"}`}>
+          <div className={`wine-maturity__summary wine-maturity__summary--${producerRuleState ?? referenceState ?? documentaryState ?? displayedRecommendation?.state ?? model?.state ?? "assess"}`}>
             <div>
               <span className="wine-maturity__badge">
                 {override
@@ -702,6 +709,7 @@ export function WineMaturityPanel({
           </div>
 
           <MaturityTimeline years={displayedYears} />
+          {largeDocumentaryDifference ? <Notice tone="warning">{t("The documentary estimate differs from the previous model by at least five years. Check the sources.")}</Notice> : null}
           {documentary ? <details className="wine-maturity__explanation"><summary>{t("Sources")}</summary>
             <p>{t("Documentary estimate for this exact wine; it does not replace the current or private dates.")}</p>
             <ul>{documentary.sources.map((source) => <li key={`${source.name}-${source.url}`}>
@@ -709,7 +717,7 @@ export function WineMaturityPanel({
             </li>)}</ul>
           </details> : null}
 
-          {!override && !activeProducerRule && !activeReference && displayedRecommendation ? (
+          {!override && !activeProducerRule && !activeReference && !documentary && displayedRecommendation ? (
             <p className="wine-maturity__confidence">
               {t("Existing model drink-by estimate")}: {displayedRecommendation.drinkByYear}. {t("This is not an expiry date.")}
             </p>
@@ -751,7 +759,7 @@ export function WineMaturityPanel({
             {" "}{t("These dates belong to this cellar; personal timing is not added again.")}
           </p> : null}
 
-          {projection?.storage ? (
+          {projection?.storage && !documentary ? (
             <div className="wine-maturity__storage">
               <div>
                 <span>{t("Suggested placement")}</span>
@@ -786,6 +794,8 @@ export function WineMaturityPanel({
               <div>
                 <p>{activeProducerRule
                   ? t("Your cellar’s explicit dates take priority; your personal timing is not applied a second time.")
+                  : documentary
+                    ? t("Shift the documentary estimate for your account only. The source remains unchanged.")
                   : activeReference
                     ? t("Shift all three reviewed dates for your account only. The shared reference and other members remain unchanged.")
                   : t("Shift every canonical drinking window for your account only. Shared profiles and other members remain unchanged.")}</p>
@@ -795,7 +805,7 @@ export function WineMaturityPanel({
               </span>
             </header>
 
-            {calibration && personalizedModel && model && !activeReference && !activeProducerRule && !override ? (
+            {calibration && personalizedModel && model && !activeReference && !activeProducerRule && !override && !documentary ? (
               <div className="wine-maturity__calibration-comparison">
                 <MaturityComparisonColumn
                   label={t("Canonical guidance")}
@@ -860,7 +870,7 @@ export function WineMaturityPanel({
             </form>
           </details>
 
-          {!activeReference && !activeProducerRule && projection && model ? <details className="wine-maturity__explanation">
+          {!activeReference && !activeProducerRule && !documentary && projection && model ? <details className="wine-maturity__explanation">
             <summary>{t("Why this estimate?")}</summary>
             <p>{t("Model specificity:")}{t(projection.specificity.replaceAll("-", " "))}{t(". Calculated")}{formatLocalizedDate(projection.calculatedAt, language)}.
             </p>
@@ -969,7 +979,7 @@ export function WineMaturityPanel({
             ) : null}
           </details> : null}
 
-          {!activeReference && !activeProducerRule && projection ? <div className="wine-maturity__feedback">
+          {!activeReference && !activeProducerRule && !documentary && projection ? <div className="wine-maturity__feedback">
             <span>{t("Is this model result credible?")}</span>
             <div>
               {(["useful", "questionable", "wrong"] as const).map(
