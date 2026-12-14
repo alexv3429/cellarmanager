@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react"
+import { type FormEvent, type ReactNode, useEffect, useState } from "react"
 
 import {
   getWineFactSuggestions,
@@ -18,6 +18,7 @@ import { formatLocalizedNumber } from "../i18n/formatting"
 interface WineFactsPanelProps {
   canManageCellar?: boolean
   isOnline: boolean
+  knowledge?: ReactNode
   wine: WineFactsSource & {
     id: string
     wine_reference_id?: string | null
@@ -39,6 +40,7 @@ function alcoholLabel(value: number, language: "en" | "fr"): string {
 export function WineFactsPanel({
   canManageCellar = false,
   isOnline,
+  knowledge,
   wine,
 }: WineFactsPanelProps) {
   const { language, t } = useLanguage()
@@ -590,6 +592,7 @@ export function WineFactsPanel({
           <small>{t("Add only what you know; missing values stay unknown rather than being guessed.")}</small>
         </div>
       ) : null}
+      {knowledge}
     </section>
   )
 }

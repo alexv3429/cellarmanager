@@ -40,6 +40,7 @@ import { Notice } from "./Notice"
 import { WineAcquisitionsPanel } from "./WineAcquisitionsPanel"
 import { WineAgeingGroupReviewPanel } from "./WineAgeingGroupReviewPanel"
 import { WineFactsPanel } from "./WineFactsPanel"
+import { WineLibraryKnowledge } from "./WineLibraryKnowledge"
 import { WineIdentityReviewPanel } from "./WineIdentityReviewPanel"
 import { WineReferenceMatchReview } from "./WineReferenceMatchReview"
 import { WineMaturityPanel } from "./WineMaturityPanel"
@@ -50,6 +51,7 @@ import { formatLocalizedNumber } from "../i18n/formatting"
 
 interface WineDetailViewProps {
   canManageCellar: boolean
+  canCurateSharedReference?: boolean
   deviceRegistration: RegisteredDevicesState
   householdId: string
   isOnline: boolean
@@ -184,6 +186,7 @@ function returnViewLabel(view: AppView): string {
 
 export function WineDetailView({
   canManageCellar,
+  canCurateSharedReference = false,
   deviceRegistration,
   householdId,
   isOnline,
@@ -1022,7 +1025,7 @@ export function WineDetailView({
         )}
 
         {canManageCellar && !isEditing ? (
-          <><WineReferenceMatchReview
+          <details className="wine-detail-identity-tools"><summary>{t("Identity and ageing group")}</summary><WineReferenceMatchReview
             isOnline={isOnline}
             key={`${wine.id}:${identityRevision}`}
             wine={wine}
@@ -1041,11 +1044,12 @@ export function WineDetailView({
             onChanged={() => setIdentityRevision((current) => current + 1)}
             revision={identityRevision}
             wineId={wine.id}
-          /></>
+          /></details>
         ) : null}
       </section>
 
-      <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} />
+      <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine}
+        knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} />} />
 
       {canManageCellar ? <WineAcquisitionsPanel householdId={householdId} isOnline={isOnline} key={wine.id} wineId={wine.id} /> : null}
 

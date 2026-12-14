@@ -2,6 +2,18 @@ import { frenchTextExtended } from "./frenchTextExtended"
 
 /** French interface copy keyed by its English source. User and wine data are not translated. */
 export const frenchText: Readonly<Record<string, string>> = {
+  "About this wine": "À propos de ce vin",
+  "Identity and ageing group": "Identité et groupe de garde",
+  "Connect to see shared wine knowledge.": "Connectez-vous pour consulter les informations de la bibliothèque commune.",
+  "Loading shared wine knowledge…": "Chargement des informations de la bibliothèque commune…",
+  "Shared wine knowledge is temporarily unavailable.": "Les informations de la bibliothèque commune sont momentanément indisponibles.",
+  "Some shared wine knowledge could not be loaded.": "Certaines informations de la bibliothèque commune n’ont pas pu être chargées.",
+  "Unreviewed documentation": "Documentation non vérifiée",
+  "Reviewed, not published": "Information vérifiée, non publiée",
+  "Documentation is for context only; it is not an approved recommendation.": "Ces informations documentaires donnent du contexte ; elles ne constituent pas une recommandation validée.",
+  "Source references and reuse rights may not yet be verified.": "Les références et leurs droits de réutilisation ne sont pas nécessairement vérifiés.",
+  "Sources": "Sources",
+  "More information": "Plus d’informations",
   "This explanation may contain temporary review wording. Check it before publication; the decision status is shown separately.": "Cette explication peut contenir une indication temporaire de révision. Vérifiez-la avant publication ; l’état de la décision est présenté séparément.",
   "Evidence links: {count}. The number of independent sources has not been established.": "Liens de preuve : {count}. Le nombre de sources indépendantes n’a pas été établi.",
   "This recorded explanation may describe a past review step. The current reference status is shown separately.": "Cette explication enregistrée peut évoquer une ancienne étape de révision. L’état actuel de la référence est présenté séparément.",

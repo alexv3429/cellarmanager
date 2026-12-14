@@ -84,6 +84,22 @@ export async function getCommonSubjectFacts(kind: CommonSubjectKind, id: string,
   return { items: page.items.map(fact), hasMore: page.has_more }
 }
 
+/** Public reader exposes only facts in the active, rights-checked reference. */
+export async function getPublishedCommonSubjectFacts(kind: CommonSubjectKind, id: string, offset = 0, options: Options = {}): Promise<CommonPage<CommonFact>> {
+  let rpc = options.rpc
+  if (!rpc) { const { supabase } = await import("./supabase"); rpc = supabase.rpc.bind(supabase) }
+  const result = await rpc("get_published_common_library_facts", { p_kind: kind, p_subject_id: id, p_limit: 50, p_offset: offset })
+  if (result.error) throw new Error(result.error.message)
+  const page = object(result.data)
+  if (!Array.isArray(page.items) || typeof page.has_more !== "boolean") throw new Error("Invalid common fact response")
+  return { items: page.items.map((entry) => {
+    const row = object(entry)
+    if (!Array.isArray(row.sources)) throw new Error("Invalid common fact response")
+    return fact({ ...row, status: "reviewed", published: true, predecessor_id: null,
+      sources: row.sources.map((entry) => ({ ...object(entry), review_status: "reviewed", reuse_right: "allowed" })) })
+  }), hasMore: page.has_more }
+}
+
 export type FactOrigin = "documented_fact" | "producer_statement" | "editorial_estimate" | "recommendation"
 export type NarrativeCategory = "history" | "terroir" | "vinification" | "ageing" | "service" | "pairing" | "style"
 export interface NarrativeDraft {

@@ -91,6 +91,10 @@ export interface HouseholdProducerWindowRule {
 export interface HouseholdProducerWindowRules {
   status: string
   context: {
+    producerId?: string | null
+    productId?: string | null
+    appellationId?: string | null
+    regionId?: string | null
     producerName?: string
     productName?: string | null
     appellationName?: string | null
@@ -331,6 +335,10 @@ function parseHouseholdProducerWindowRules(value: unknown): HouseholdProducerWin
   return {
     status: text(item.status, "producer rule status"),
     context: {
+      ...(rawContext.producer_id === undefined ? {} : { producerId: optionalText(rawContext.producer_id, "producer id") }),
+      ...(rawContext.product_id === undefined ? {} : { productId: optionalText(rawContext.product_id, "product id") }),
+      ...(rawContext.appellation_id === undefined ? {} : { appellationId: optionalText(rawContext.appellation_id, "appellation id") }),
+      ...(rawContext.region_id === undefined ? {} : { regionId: optionalText(rawContext.region_id, "region id") }),
       producerName: rawContext.producer_name === undefined ? undefined : text(rawContext.producer_name, "producer name"),
       productName: rawContext.product_name === undefined ? undefined : optionalText(rawContext.product_name, "product name"),
       appellationName: rawContext.appellation_name === undefined ? undefined : optionalText(rawContext.appellation_name, "appellation name"),

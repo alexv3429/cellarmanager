@@ -1,0 +1,91 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { getWineLibraryKnowledge } from "./wineLibraryKnowledge"
+import { getCommonSubjectFacts, getPublishedCommonSubjectFacts } from "./commonLibraryFacts"
+import { getCommonLibrarySubject, searchCommonLibrary } from "./commonLibrary"
+import { exportFullProfileExchange, getReviewedProfileMappings, listFullProfileExchanges } from "./drinkingWindowProfileExchange"
+import { getWineMaturity } from "./wineMaturity"
+import type { WineCatalogEntry } from "./wineCatalog"
+
+vi.mock("./commonLibraryFacts", () => ({ getCommonSubjectFacts: vi.fn(), getPublishedCommonSubjectFacts: vi.fn() }))
+vi.mock("./commonLibrary", () => ({ getCommonLibrarySubject: vi.fn(), searchCommonLibrary: vi.fn() }))
+vi.mock("./drinkingWindowProfileExchange", () => ({ exportFullProfileExchange: vi.fn(), getReviewedProfileMappings: vi.fn(), listFullProfileExchanges: vi.fn() }))
+vi.mock("./wineMaturity", () => ({ getWineMaturity: vi.fn() }))
+
+const wine: WineCatalogEntry = { id: "wine", household_id: "household", producer: "Example", cuvee: "Hill",
+  vintage: 2022, color: "red", appellation: "Example appellation", area: "Example region", format_ml: 750,
+  wine_reference_id: "release", wine_reference_type: "release" }
+const profile = { id: "producer-profile", kind: "producer" as const, name: "Domaine Example", documentSha256: "x",
+  schemaVersion: "1.1.0", datasetVersion: "1.0.0", releaseCount: 1, submittedAt: "" }
+const empty = { items: [], hasMore: false }
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(getWineMaturity).mockResolvedValue({ producerRules: { status: "ok", applicable: [], selected: null,
+    context: { producerId: "producer", producerName: "Example", productId: "product", productName: "Hill",
+      regionId: "region", regionName: "Example region", appellationId: "appellation", appellationName: "Example appellation" } } } as never)
+  vi.mocked(getPublishedCommonSubjectFacts).mockResolvedValue(empty)
+  vi.mocked(getCommonSubjectFacts).mockResolvedValue(empty)
+  vi.mocked(searchCommonLibrary).mockImplementation(async (kind) => ({ hasMore: false, items: [{
+    id: kind === "region" ? "region" : "appellation", kind: kind as "region" | "appellation",
+    name: kind === "region" ? "Example region" : "Example appellation", detail: null, parentId: null,
+  }] }))
+  vi.mocked(listFullProfileExchanges).mockResolvedValue([profile])
+  vi.mocked(getReviewedProfileMappings).mockResolvedValue({ producer_id: "producer", cuvees: { hill: "product" } })
+  vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", producer: { general_style: "Producer style", source_ids: ["source"] },
+    cuvees: [{ id: "hill", style_summary: "Cuvée style", site_description: "Hill terroir", grape: "Gamay", source_ids: ["source"] }],
+    vintage_effects: [
+      { vintage: 2022, color: "red", applies_to_cuvee_ids: ["hill"], producer_specific_observation: "2022 context", source_ids: ["source"] },
+      { vintage: 2021, color: "red", applies_to_cuvee_ids: ["hill"], producer_specific_observation: "Wrong vintage" },
+      { vintage: 2022, color: "white", applies_to_cuvee_ids: ["hill"], producer_specific_observation: "Wrong color" },
+    ], sources: [{ id: "source", title: "Source", url: "https://example.test/" }] })
+})
+
+describe("wine library knowledge", () => {
+  it("uses only published readers for a non-curator", async () => {
+    await getWineLibraryKnowledge(wine, false)
+    expect(getPublishedCommonSubjectFacts).toHaveBeenCalledTimes(5)
+    expect(getCommonSubjectFacts).not.toHaveBeenCalled()
+    expect(listFullProfileExchanges).not.toHaveBeenCalled()
+    expect(exportFullProfileExchange).not.toHaveBeenCalled()
+  })
+
+  it("uses reviewed producer and cuvée mappings and only the matching vintage and color", async () => {
+    const { items } = await getWineLibraryKnowledge(wine, true)
+    expect(items.map((item) => item.text)).toEqual(expect.arrayContaining(["Producer style", "Cuvée style", "Hill terroir", "Gamay", "2022 context"]))
+    expect(items.map((item) => item.text)).not.toContain("Wrong vintage")
+    expect(items.map((item) => item.text)).not.toContain("Wrong color")
+    expect(items.every((item) => !item.published)).toBe(true)
+    expect(items[0].sources).toEqual([{ name: "Source", url: "https://example.test/" }])
+  })
+
+  it("does not infer a producer or cuvée when the reviewed mapping disagrees", async () => {
+    vi.mocked(getReviewedProfileMappings).mockResolvedValue({ producer_id: "other", cuvees: { hill: "product" } })
+    expect((await getWineLibraryKnowledge(wine, true)).items).toEqual([])
+    expect(exportFullProfileExchange).not.toHaveBeenCalled()
+    vi.mocked(getReviewedProfileMappings).mockResolvedValue({ producer_id: "producer", cuvees: { hill: "other" } })
+    const { items } = await getWineLibraryKnowledge(wine, true)
+    expect(items.map((item) => item.text)).toEqual(["Producer style"])
+  })
+
+  it("rejects unsafe source links", async () => {
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", producer: { general_style: "Style", source_ids: ["s"] },
+      sources: [{ id: "s", title: "Source", url: "javascript:alert(1)" }] })
+    expect((await getWineLibraryKnowledge(wine, true)).items[0].sources).toEqual([{ name: "Source", url: null }])
+  })
+
+  it("keeps available information when an unrelated profile fails", async () => {
+    vi.mocked(getCommonSubjectFacts).mockRejectedValueOnce(new Error("unavailable"))
+    const result = await getWineLibraryKnowledge(wine, true)
+    expect(result.partial).toBe(true)
+    expect(result.items.map((item) => item.text)).toContain("Cuvée style")
+  })
+
+  it("uses an already linked product even when the maturity identity is incomplete", async () => {
+    vi.mocked(getWineMaturity).mockResolvedValue({ producerRules: { status: "region_not_confirmed", context: null, applicable: [], selected: null } } as never)
+    vi.mocked(getCommonLibrarySubject).mockImplementation(async (kind, id) => ({ subject: {
+      kind, id, name: kind === "producer" ? "Example" : "Hill", parentId: kind === "release" ? "product" : kind === "product" ? "producer" : null,
+      detail: null }, aliases: [], children: empty, windows: { ...empty, publishedCount: 0, draftCount: 0 } }))
+    const result = await getWineLibraryKnowledge(wine, true)
+    expect(result.items.map((item) => item.text)).toContain("Cuvée style")
+  })
+})

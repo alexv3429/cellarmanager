@@ -2754,3 +2754,12 @@ journal. It never uses a service-role key and does not approve or publish.
 Its production execution and the proposed migration are not authorized yet.
 The [procedure](knowledge-library-archive-import.md) documents the commands,
 the partial-import recovery path and the fresh isolated rehearsal.
+
+## Wine-card access to common knowledge
+
+This frontend follow-up reuses the maturity identity context to display existing
+published knowledge on wine cards. Curators can also see clearly labelled,
+unreviewed contributions where identities are established. It does not change
+window selection, publish any reference, change private dates or require a
+database migration. Knowledge without a safe identity match remains hidden;
+translations unavailable in the imported content are identified as such.

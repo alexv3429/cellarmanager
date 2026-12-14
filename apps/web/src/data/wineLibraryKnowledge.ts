@@ -1,0 +1,193 @@
+import { getCommonSubjectFacts, getPublishedCommonSubjectFacts, type CommonFact } from "./commonLibraryFacts"
+import { getCommonLibrarySubject, searchCommonLibrary, type CommonSubjectKind } from "./commonLibrary"
+import { exportFullProfileExchange, getReviewedProfileMappings, listFullProfileExchanges } from "./drinkingWindowProfileExchange"
+import { getWineMaturity } from "./wineMaturity"
+import type { WineCatalogEntry } from "./wineCatalog"
+
+export type KnowledgeScope = "region" | "appellation" | "producer" | "product" | "release"
+export interface WineKnowledgeItem {
+  scope: KnowledgeScope
+  category: string
+  text: string
+  language: string | null
+  published: boolean
+  reviewed: boolean
+  sources: { name: string; url: string | null }[]
+}
+
+type Subject = { kind: CommonSubjectKind; id: string; name: string }
+type RecordValue = Record<string, unknown>
+const object = (value: unknown): RecordValue => value && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {}
+const records = (value: unknown): RecordValue[] => Array.isArray(value) ? value.map(object) : []
+const valueText = (value: unknown): string => typeof value === "string" ? value.trim() : ""
+const normalized = (value: string): string => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+
+function safeUrl(value: unknown): string | null {
+  try { const url = new URL(valueText(value)); return url.protocol === "https:" ? url.href : null } catch { return null }
+}
+
+function sourcePointers(document: RecordValue, ids: unknown): WineKnowledgeItem["sources"] {
+  if (!Array.isArray(ids)) return []
+  const wanted = new Set(ids.filter((id): id is string => typeof id === "string"))
+  return records(document.sources).filter((source) => wanted.has(valueText(source.id))).map((source) => ({
+    name: valueText(source.title) || valueText(source.name) || valueText(source.id), url: safeUrl(source.url),
+  })).filter((source) => source.name)
+}
+
+function factItems(subject: Subject, fact: CommonFact, wine: WineCatalogEntry): WineKnowledgeItem[] {
+  if (fact.status === "rejected" || (fact.color && normalized(fact.color) !== normalized(wine.color))) return []
+  if ((fact.firstVintage !== null || fact.lastVintage !== null) && (wine.vintage === null ||
+      (fact.firstVintage !== null && wine.vintage < fact.firstVintage) ||
+      (fact.lastVintage !== null && wine.vintage > fact.lastVintage))) return []
+  if (subject.kind === "package") return []
+  return fact.values.map((value) => ({ scope: subject.kind as KnowledgeScope, category: value.label,
+    text: value.value, language: fact.language ?? null, published: fact.published, reviewed: fact.status === "reviewed",
+    sources: fact.sources.map((source) => ({ name: source.name, url: safeUrl(source.url) })) }))
+}
+
+async function uniquePlace(kind: "region" | "appellation", query: string | null, parentId: string | null): Promise<Subject | null> {
+  if (!query) return null
+  const page = await searchCommonLibrary(kind, query, parentId)
+  if (page.hasMore) return null
+  const matches = page.items.filter((item) => normalized(item.name) === normalized(query))
+  return matches.length === 1 ? matches[0] : null
+}
+
+function profileItems(document: RecordValue, scope: "region" | "appellation", wine: WineCatalogEntry): WineKnowledgeItem[] {
+  const language = valueText(document.language) || null
+  return records(document.facts).flatMap((entry) => {
+    // A geographic profile can contain observations with a narrower scope.
+    // Do not attribute them to this wine without an explicit match.
+    if (entry.vintage != null && entry.vintage !== wine.vintage) return []
+    if (entry.color != null && normalized(valueText(entry.color)) !== normalized(wine.color)) return []
+    if (["cuvee_id", "product_id", "producer_id", "lieu_dit"].some((key) => entry[key] != null)) return []
+    const category = valueText(entry.kind)
+    const text = valueText(entry.text)
+    if (!text || !["history", "style", "grapes", "terroir", "structure", "vinification", "acidity"].includes(category)) return []
+    return [{ scope, category, text, language, published: false, reviewed: false, sources: sourcePointers(document, entry.source_ids) }]
+  })
+}
+
+function producerProfileItems(document: RecordValue, mappedCuvee: string | undefined, wine: WineCatalogEntry): WineKnowledgeItem[] {
+  const language = valueText(document.language) || null
+  const producer = object(document.producer)
+  const items: WineKnowledgeItem[] = []
+  const add = (scope: KnowledgeScope, category: string, value: unknown, ids: unknown) => {
+    const text = valueText(value)
+    if (text) items.push({ scope, category, text, language, published: false, reviewed: false, sources: sourcePointers(document, ids) })
+  }
+  add("producer", "style", producer.general_style, producer.source_ids)
+  const cuvees = records(document.cuvees).filter((entry) => valueText(entry.id) === mappedCuvee)
+  if (cuvees.length !== 1) return items
+  const cuvee = cuvees[0]
+  // A reviewed product mapping is necessary; never infer a cuvée from a fuzzy name.
+  add("product", "style", cuvee.style_summary, cuvee.source_ids)
+  add("product", "terroir", cuvee.site_description, cuvee.source_ids)
+  add("product", "grapes", cuvee.grape, cuvee.source_ids)
+  for (const effect of records(document.vintage_effects)) {
+    if (!Number.isInteger(wine.vintage) || effect.vintage !== wine.vintage || normalized(valueText(effect.color)) !== normalized(wine.color) ||
+        !Array.isArray(effect.applies_to_cuvee_ids) || !effect.applies_to_cuvee_ids.includes(mappedCuvee)) continue
+    add("release", "vintage", effect.producer_specific_observation, effect.source_ids)
+  }
+  return items
+}
+
+/** Read only: private drafts are requested only for a curator, never published or applied. */
+export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate: boolean): Promise<{ items: WineKnowledgeItem[]; partial: boolean }> {
+  let partial = false
+  const attempt = async <T>(request: Promise<T>, fallback: T): Promise<T> => {
+    try { return await request } catch { partial = true; return fallback }
+  }
+  const maturity = await attempt(getWineMaturity(wine.id), null)
+  const context = maturity?.producerRules?.context
+  const subjects: Subject[] = []
+  const add = (kind: CommonSubjectKind, id: string | null | undefined, name: string | null | undefined) => {
+    if (id) subjects.push({ kind, id, name: name ?? "" })
+  }
+  add("region", context?.regionId, context?.regionName)
+  add("appellation", context?.appellationId, context?.appellationName)
+  add("producer", context?.producerId, context?.producerName)
+  add("product", context?.productId, context?.productName)
+  if (wine.wine_reference_type === "release" && context?.productId && wine.wine_reference_id) add("release", wine.wine_reference_id, String(wine.vintage ?? ""))
+
+  // The maturity resolver requires a complete identity. A linked product can
+  // still be described independently when a place or vintage is missing.
+  if (canCurate && !context?.producerId && wine.wine_reference_id &&
+      (wine.wine_reference_type === "product" || wine.wine_reference_type === "release")) {
+    const linked = await attempt(getCommonLibrarySubject(wine.wine_reference_type, wine.wine_reference_id), null)
+    const productId = wine.wine_reference_type === "product" ? linked?.subject.id : linked?.subject.parentId
+    const product = productId ? await attempt(getCommonLibrarySubject("product", productId), null) : null
+    const producer = product?.subject.parentId ? await attempt(getCommonLibrarySubject("producer", product.subject.parentId), null) : null
+    if (product && producer) {
+      add("producer", producer.subject.id, producer.subject.name)
+      add("product", product.subject.id, product.subject.name)
+    }
+  }
+
+  // For a curator, an unlinked wine can still use uniquely identified place context.
+  if (canCurate && !subjects.some((item) => item.kind === "region")) {
+    const region = await attempt(uniquePlace("region", wine.area, null), null)
+    if (region) subjects.push(region)
+  }
+  if (canCurate && !subjects.some((item) => item.kind === "appellation")) {
+    const region = subjects.find((item) => item.kind === "region")
+    if (region) { const appellation = await attempt(uniquePlace("appellation", wine.appellation, region.id), null); if (appellation) subjects.push(appellation) }
+  }
+
+  // The curator reader can also return published rows whose rights have since
+  // expired. Only the public reader determines what may be called published.
+  const emptyPage = { items: [], hasMore: false }
+  const pages = await Promise.all(subjects.map((subject) => attempt(getPublishedCommonSubjectFacts(subject.kind, subject.id), emptyPage)))
+  if (pages.some((page) => page.hasMore)) partial = true
+  const items = pages.flatMap((page, index) => page.items.flatMap((fact) => factItems(subjects[index], fact, wine)))
+  if (!canCurate) return { items, partial }
+
+  const draftPages = await Promise.all(subjects.map((subject) => attempt(getCommonSubjectFacts(subject.kind, subject.id), emptyPage)))
+  if (draftPages.some((page) => page.hasMore)) partial = true
+  items.push(...draftPages.flatMap((page, index) => page.items.filter((fact) => !fact.published)
+    .flatMap((fact) => factItems(subjects[index], fact, wine))))
+
+  const profiles = await attempt(listFullProfileExchanges(), [])
+  const placeSubjects = subjects.filter((item) => item.kind === "region" || item.kind === "appellation")
+  const placeProfiles = profiles.filter((profile) => placeSubjects.some((subject) => subject.kind === profile.kind &&
+    normalized(subject.name) === normalized(profile.name)))
+  const regionSubject = subjects.find((item) => item.kind === "region")
+  const appellationSubject = subjects.find((item) => item.kind === "appellation")
+  const [verifiedRegion, verifiedAppellation] = await Promise.all([
+    attempt(uniquePlace("region", regionSubject?.name ?? null, null), null),
+    regionSubject ? attempt(uniquePlace("appellation", appellationSubject?.name ?? null, regionSubject.id), null) : Promise.resolve(null),
+  ])
+  const producer = subjects.find((item) => item.kind === "producer")
+  const product = subjects.find((item) => item.kind === "product")
+  // The persisted mapping, not a spelling heuristic, is the source of truth.
+  const producerProfiles = producer ? profiles.filter((profile) => profile.kind === "producer") : []
+  const documents = await Promise.all(placeProfiles.map((profile) => attempt((async () => {
+    const doc = await exportFullProfileExchange(profile.id)
+    const place = object(doc.place)
+    const region = subjects.find((item) => item.kind === "region")
+    const subject = placeSubjects.find((item) => item.kind === profile.kind)
+    if (!subject || (profile.kind === "region" ? verifiedRegion?.id !== subject.id : verifiedAppellation?.id !== subject.id)) return []
+    // The parent must agree; the same appellation name may exist elsewhere.
+    if (profile.kind === "appellation" && (!region || normalized(valueText(place.region)) !== normalized(region.name))) return []
+    if (normalized(valueText(place.name)) !== normalized(profile.name)) return []
+    return profileItems(doc, profile.kind as "region" | "appellation", wine)
+  })(), [])))
+  const producerDocuments = await Promise.all(producerProfiles.map((profile) => attempt((async () => {
+    const mapping = await getReviewedProfileMappings(profile)
+    if (!producer || mapping.producer_id !== producer.id) return []
+    const mapped = Object.entries(mapping.cuvees ?? {}).filter(([, id]) => id === product?.id)
+    const doc = await exportFullProfileExchange(profile.id)
+    return producerProfileItems(doc, mapped.length === 1 ? mapped[0][0] : undefined, wine)
+  })(), [])))
+  const unique = new Map<string, WineKnowledgeItem>()
+  for (const item of [...items, ...documents.flat(), ...producerDocuments.flat()]) {
+    const key = `${item.scope}|${normalized(item.text)}`
+    const old = unique.get(key)
+    if (!old || (!old.published && item.published)) unique.set(key, item)
+    else if (!old.published && !item.published) {
+      const sources = new Map([...old.sources, ...item.sources].map((source) => [`${source.name}|${source.url}`, source]))
+      unique.set(key, { ...old, reviewed: old.reviewed || item.reviewed, sources: [...sources.values()] })
+    }
+  }
+  return { items: [...unique.values()], partial }
+}

@@ -421,6 +421,7 @@ function ReadyAuthenticatedApp({
       {route.view === "wine" ? (
         <WineDetailView
           canManageCellar={permissions.canManageInventory}
+          canCurateSharedReference={canCurateSharedReference}
           key={`${activeHouseholdId}:${activeHouseholdRole}:${route.wineId}`}
           deviceRegistration={deviceRegistration}
           householdId={activeHouseholdId}

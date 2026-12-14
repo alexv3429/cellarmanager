@@ -4259,6 +4259,22 @@
   gap: 16px;
 }
 
+.wine-library-knowledge {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--accent-border);
+}
+
+.wine-library-knowledge__items {
+  display: grid;
+  gap: 12px;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.wine-library-knowledge__items p { margin: 4px 0; }
+.wine-library-knowledge__note { margin-top: 12px; }
+
 .wine-facts__suggestions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
