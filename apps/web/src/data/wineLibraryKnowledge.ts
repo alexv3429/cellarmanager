@@ -240,7 +240,7 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
   })(), [])))
   const unique = new Map<string, WineKnowledgeItem>()
   for (const item of [...items, ...documents.flat(), ...producerDocuments.flat()]) {
-    const key = `${item.scope}|${normalized(item.text)}`
+    const key = `${item.scope}|${normalized(item.text)}|${item.window ? `${item.window.firstTrialYear}-${item.window.bestStartYear}-${item.window.bestEndYear}` : ""}`
     const old = unique.get(key)
     if (!old || (!old.published && item.published)) unique.set(key, item)
     else if (!old.published && !item.published) {
