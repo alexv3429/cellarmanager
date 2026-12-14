@@ -26,7 +26,7 @@ describe("wine card shared knowledge", () => {
     await act(async () => root.render(<LanguageContext.Provider value={{ language: "fr", preference: "fr",
       setSavedPreference: () => undefined, t: (key, values) => translate("fr", key, values) }}>
       <WineLibraryKnowledge wine={wine} isOnline canCurate /></LanguageContext.Provider>))
-    expect(container.textContent).toContain("Documentation non vérifiée")
+    expect(container.textContent).toContain("Documentation non publiée")
     expect(container.textContent).toContain("ne constituent pas une recommandation validée")
     expect(container.textContent).toContain("Schistes")
     expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.test/")
@@ -37,7 +37,7 @@ describe("wine card shared knowledge", () => {
     vi.mocked(getWineLibraryKnowledge).mockResolvedValue({ items: [{ scope: "region", category: "history", text: "Histoire française",
       language: "fr", published: false, reviewed: false, sources: [] }], partial: false })
     await act(async () => root.render(<WineLibraryKnowledge wine={wine} isOnline canCurate />))
-    expect(container.textContent).toContain("No translation is available in your language. The original is shown.")
+    expect(container.textContent).toContain("Some information is shown in its original language because no translation is available.")
     expect(container.textContent).toContain("Histoire française")
   })
 
@@ -45,5 +45,17 @@ describe("wine card shared knowledge", () => {
     await act(async () => root.render(<WineLibraryKnowledge wine={wine} isOnline={false} canCurate />))
     expect(getWineLibraryKnowledge).not.toHaveBeenCalled()
     expect(container.textContent).toContain("Connect to see shared wine knowledge.")
+  })
+
+  it("keeps documented serving and pairing visible without repeating the warning", async () => {
+    vi.mocked(getWineLibraryKnowledge).mockResolvedValue({ items: [
+      { scope: "appellation", category: "Serving", text: "15–17 °C", language: "en", published: false, reviewed: false, sources: [] },
+      { scope: "appellation", category: "Pairing advice", text: "Roast meat", language: "en", published: false, reviewed: false, sources: [] },
+    ], partial: false })
+    await act(async () => root.render(<WineLibraryKnowledge wine={wine} isOnline canCurate />))
+    expect(container.textContent).toContain("Serving and food pairing")
+    expect(container.textContent).toContain("15–17 °C")
+    expect(container.textContent).toContain("Roast meat")
+    expect(container.textContent?.match(/not an approved recommendation/g)).toHaveLength(1)
   })
 })

@@ -3,9 +3,9 @@ import { getWineLibraryKnowledge, type KnowledgeScope, type WineKnowledgeItem } 
 import type { WineCatalogEntry } from "../data/wineCatalog"
 import { useLanguage } from "../i18n/useLanguage"
 
-interface Props { wine: WineCatalogEntry; isOnline: boolean; canCurate: boolean }
+interface Props { wine: WineCatalogEntry; isOnline: boolean; canCurate: boolean; onItems?: (items: WineKnowledgeItem[]) => void }
 
-export function WineLibraryKnowledge({ wine, isOnline, canCurate }: Props) {
+export function WineLibraryKnowledge({ wine, isOnline, canCurate, onItems }: Props) {
   const { language, t } = useLanguage()
   const [items, setItems] = useState<WineKnowledgeItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -13,15 +13,15 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate }: Props) {
   const [partial, setPartial] = useState(false)
 
   useEffect(() => {
-    setItems([]); setFailed(false); setPartial(false)
+    setItems([]); setFailed(false); setPartial(false); onItems?.([])
     if (!isOnline) { setLoading(false); return }
     let cancelled = false
     setLoading(true)
     void getWineLibraryKnowledge(wine, canCurate).then((result) => {
-      if (!cancelled) { setItems(result.items); setPartial(result.partial) }
+      if (!cancelled) { setItems(result.items); setPartial(result.partial); onItems?.(result.items) }
     }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [wine, isOnline, canCurate])
+  }, [wine, isOnline, canCurate, onItems])
 
   function scopeLabel(scope: KnowledgeScope): string {
     switch (scope) {
@@ -42,29 +42,46 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate }: Props) {
   if (loading) return <p role="status">{t("Loading shared wine knowledge…")}</p>
   if (failed) return <p role="status">{t("Shared wine knowledge is temporarily unavailable.")}</p>
   if (!items.length) return partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null
-  const ordered = [...items].sort((a, b) => {
+  const ordered = items.filter((item) => item.category !== "Grape" &&
+    !(item.category === "grapes" && (item.scope === "product" || item.scope === "release"))).sort((a, b) => {
     const rank = { release: 0, product: 1, producer: 2, appellation: 3, region: 4 }
     return Number(b.published) - Number(a.published) || rank[a.scope] - rank[b.scope]
   })
+  if (!ordered.length) return partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null
   const render = (item: WineKnowledgeItem, index: number) => <li key={`${item.scope}-${item.category}-${index}`}>
-    <strong>{scopeLabel(item.scope)} · {categoryLabel(item.category)}</strong>{" · "}
-    <span>{item.published ? t("Published reference") : item.reviewed ? t("Reviewed, not published") : t("Unreviewed documentation")}</span>
+    <strong>{scopeLabel(item.scope)} · {categoryLabel(item.category)}</strong>
+    {!item.published && item.reviewed ? <> · <span>{t("Reviewed, not published")}</span></> : null}
     <p>{item.text}</p>
-    {item.language && item.language.toLowerCase().split("-")[0] !== language ?
-      <small>{t("No translation is available in your language. The original is shown.")}</small> : null}
     {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>
       {item.sources.map((source, sourceIndex) => <li key={`${source.name}-${sourceIndex}`}>
         {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
       </li>)}
-    </ul>{!item.published ? <small>{t("Source references and reuse rights may not yet be verified.")}</small> : null}</details> : null}
+    </ul></details> : null}
   </li>
+  const isServiceOrPairing = (item: WineKnowledgeItem) => ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase())
+  const published = ordered.filter((item) => item.published && !isServiceOrPairing(item))
+  const documentation = ordered.filter((item) => !item.published && !isServiceOrPairing(item))
+  const publishedAdvice = ordered.filter((item) => item.published && isServiceOrPairing(item))
+  const documentedAdvice = ordered.filter((item) => !item.published && isServiceOrPairing(item))
+  const group = (title: string, entries: WineKnowledgeItem[]) => entries.length ? <div>
+    <h4>{t(title)}</h4>
+    <ul className="wine-library-knowledge__items">{entries.slice(0, 4).map(render)}</ul>
+    {entries.length > 4 ? <details><summary>{t("More information")}</summary>
+      <ul className="wine-library-knowledge__items">{entries.slice(4).map(render)}</ul>
+    </details> : null}
+  </div> : null
   return <div className="wine-library-knowledge">
     <h3>{t("About this wine")}</h3>
     {partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null}
-    {ordered.some((item) => !item.published) ? <p>{t("Documentation is for context only; it is not an approved recommendation.")}</p> : null}
-    <ul className="wine-library-knowledge__items">{ordered.slice(0, 6).map(render)}</ul>
-    {ordered.length > 6 ? <details><summary>{t("More information")}</summary>
-      <ul className="wine-library-knowledge__items">{ordered.slice(6).map(render)}</ul>
-    </details> : null}
+    {ordered.some((item) => item.language && item.language.toLowerCase().split("-")[0] !== language) ?
+      <p>{t("Some information is shown in its original language because no translation is available.")}</p> : null}
+    {group("Published reference", published)}
+    {documentation.length || documentedAdvice.length ? <p>{t("Documentation is for context only; it is not an approved recommendation.")}</p> : null}
+    {group("Unpublished documentation", documentation)}
+    {publishedAdvice.length || documentedAdvice.length ? <div>
+      <h4>{t("Serving and food pairing")}</h4>
+      {group("Published reference", publishedAdvice)}
+      {group("Unpublished documentation", documentedAdvice)}
+    </div> : null}
   </div>
 }

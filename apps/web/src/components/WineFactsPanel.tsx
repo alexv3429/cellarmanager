@@ -14,11 +14,13 @@ import {
 import { Notice } from "./Notice"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedNumber } from "../i18n/formatting"
+import type { WineKnowledgeItem } from "../data/wineLibraryKnowledge"
 
 interface WineFactsPanelProps {
   canManageCellar?: boolean
   isOnline: boolean
   knowledge?: ReactNode
+  referenceKnowledge?: WineKnowledgeItem[]
   wine: WineFactsSource & {
     id: string
     wine_reference_id?: string | null
@@ -41,6 +43,7 @@ export function WineFactsPanel({
   canManageCellar = false,
   isOnline,
   knowledge,
+  referenceKnowledge = [],
   wine,
 }: WineFactsPanelProps) {
   const { language, t } = useLanguage()
@@ -223,6 +226,12 @@ export function WineFactsPanel({
   }
 
   const facts = parsed.facts
+  const grapeKnowledge = referenceKnowledge.filter((item) => item.category === "Grape" ||
+    (item.category === "grapes" && (item.scope === "product" || item.scope === "release")))
+  const grapeScopeRank = { release: 0, product: 1, producer: 2, appellation: 3, region: 4 }
+  const bestGrapeRank = Math.min(...grapeKnowledge.map((item) => grapeScopeRank[item.scope]))
+  const referenceGrapes = grapeKnowledge.filter((item) => grapeScopeRank[item.scope] === bestGrapeRank)
+    .filter((item, index, list) => list.findIndex((other) => other.text.toLowerCase() === item.text.toLowerCase()) === index)
   const hasFacts =
     facts !== null &&
     (facts.country !== null ||
@@ -232,7 +241,7 @@ export function WineFactsPanel({
       facts.grapeComposition.length > 0 ||
       facts.sweetnessCategory !== null ||
       facts.alcoholPercent !== null ||
-      facts.certifications.length > 0)
+      facts.certifications.length > 0 || referenceGrapes.length > 0)
 
   return (
     <section
@@ -312,7 +321,7 @@ export function WineFactsPanel({
             {suggestions.values.grapeNote ? (
               <small>{suggestions.values.grapeNote}</small>
             ) : null}
-            <ul className="wine-facts__suggestion-sources">
+            <details><summary>{t("Sources")}</summary><ul className="wine-facts__suggestion-sources">
               {suggestions.sources.map((source) => (
                 <li key={`${source.kind}-${source.name}`}>
                   {source.url ? (
@@ -331,7 +340,7 @@ export function WineFactsPanel({
                     : ""}
                 </li>
               ))}
-            </ul>
+            </ul></details>
             <small>{t("Nothing is applied until you review and save it.")}</small>
           </div>
 
@@ -517,42 +526,34 @@ export function WineFactsPanel({
       ) : facts && hasFacts ? (
         <div className="wine-facts__content">
           <dl className="wine-facts__metadata">
-            <div>
+            {facts.country !== null ? <div>
               <dt>{t("Country")}</dt>
-              <dd>{facts.country ?? "—"}</dd>
-            </div>
-            <div>
+              <dd>{facts.country}</dd>
+            </div> : null}
+            {facts.region !== null ? <div>
               <dt>{t("Region")}</dt>
-              <dd>{facts.region ?? "—"}</dd>
-            </div>
-            <div>
+              <dd>{facts.region}</dd>
+            </div> : null}
+            {facts.classification !== null ? <div>
               <dt>{t("Classification")}</dt>
-              <dd>{facts.classification ?? "—"}</dd>
-            </div>
-            <div>
+              <dd>{facts.classification}</dd>
+            </div> : null}
+            {facts.vineyard !== null ? <div>
               <dt>{t("Vineyard / site")}</dt>
-              <dd>{facts.vineyard ?? "—"}</dd>
-            </div>
-            <div>
+              <dd>{facts.vineyard}</dd>
+            </div> : null}
+            {facts.sweetnessCategory !== null ? <div>
               <dt>{t("Sweetness")}</dt>
-              <dd>
-                {facts.sweetnessCategory
-                  ? sweetnessLabel(facts.sweetnessCategory)
-                  : "—"}
-              </dd>
-            </div>
-            <div>
+              <dd>{sweetnessLabel(facts.sweetnessCategory)}</dd>
+            </div> : null}
+            {facts.alcoholPercent !== null ? <div>
               <dt>{t("Alcohol")}</dt>
-              <dd>
-                {facts.alcoholPercent === null
-                  ? "—"
-                  : alcoholLabel(facts.alcoholPercent, language)}
-              </dd>
-            </div>
+              <dd>{alcoholLabel(facts.alcoholPercent, language)}</dd>
+            </div> : null}
           </dl>
 
           <div className="wine-facts__lists">
-            <div>
+            {facts.grapeComposition.length > 0 || referenceGrapes.length > 0 ? <div>
               <h3>{t("Grapes")}</h3>
               {facts.grapeComposition.length > 0 ? (
                 <ul className="wine-facts__tags">
@@ -565,12 +566,19 @@ export function WineFactsPanel({
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p>{t("Not set")}</p>
-              )}
-            </div>
+              ) : null}
+              {referenceGrapes.length > 0 ? <div>
+                <small>{t("Grapes from shared knowledge")}</small>
+                <ul className="wine-facts__tags">{referenceGrapes.map((item) => <li key={`${item.scope}-${item.text}`}>
+                  {item.text} · {item.published ? t("Published reference") : item.reviewed ? t("Reviewed, not published") : t("Unreviewed documentation")}
+                  {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+                    {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+                  </li>)}</ul></details> : null}
+                </li>)}</ul>
+              </div> : null}
+            </div> : null}
 
-            <div>
+            {facts.certifications.length > 0 ? <div>
               <h3>{t("Certifications")}</h3>
               {facts.certifications.length > 0 ? (
                 <ul className="wine-facts__tags">
@@ -583,7 +591,7 @@ export function WineFactsPanel({
               ) : (
                 <p>{t("Not set")}</p>
               )}
-            </div>
+            </div> : null}
           </div>
         </div>
       ) : facts ? (

@@ -4,6 +4,11 @@ import { frenchTextExtended } from "./frenchTextExtended"
 export const frenchText: Readonly<Record<string, string>> = {
   "About this wine": "À propos de ce vin",
   "Identity and ageing group": "Identité et groupe de garde",
+  "Detailed information and changes": "Informations détaillées et modifications",
+  "Grapes from shared knowledge": "Cépage issu de la bibliothèque commune",
+  "Unpublished documentation": "Documentation non publiée",
+  "Some information is shown in its original language because no translation is available.": "Certaines informations sont affichées dans leur langue d’origine faute de traduction.",
+  "Serving and food pairing": "Service et accords mets-vins",
   "Connect to see shared wine knowledge.": "Connectez-vous pour consulter les informations de la bibliothèque commune.",
   "Loading shared wine knowledge…": "Chargement des informations de la bibliothèque commune…",
   "Shared wine knowledge is temporarily unavailable.": "Les informations de la bibliothèque commune sont momentanément indisponibles.",

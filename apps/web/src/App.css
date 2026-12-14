@@ -3540,6 +3540,14 @@
   align-items: stretch;
 }
 
+.wine-detail-advanced {
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  padding: .8rem 1rem;
+}
+.wine-detail-advanced > summary { cursor: pointer; font-weight: 650; padding: .3rem 0; }
+.wine-detail-advanced[open] > section { margin-top: 1rem; }
+
 .wine-acquisitions > h2,
 .wine-acquisitions > p { margin: 0; }
 .wine-acquisitions__list { display: grid; gap: .7rem; list-style: none; margin: 0; padding: 0; }

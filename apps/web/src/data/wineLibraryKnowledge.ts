@@ -68,6 +68,21 @@ function profileItems(document: RecordValue, scope: "region" | "appellation", wi
   })
 }
 
+function wineSpecificObservation(value: unknown, selected: RecordValue, cuvees: RecordValue[]): string {
+  const selectedNames = [selected.name, ...((Array.isArray(selected.aliases) ? selected.aliases : []))]
+    .map(valueText).map(normalized).filter(Boolean)
+  const otherNames = cuvees.filter((entry) => entry !== selected).flatMap((entry) =>
+    [entry.name, ...((Array.isArray(entry.aliases) ? entry.aliases : []))])
+    .map(valueText).map(normalized).filter((name) => name.length >= 4 &&
+      !selectedNames.some((own) => own === name || own.includes(name)))
+  // Profiles sometimes combine several cuvées in one observation. Keep only
+  // clauses that do not explicitly name a different cuvée.
+  return valueText(value).split(";").map((part) => part.trim()).filter((part) => {
+    const text = ` ${normalized(part)} `
+    return !otherNames.some((name) => text.includes(` ${name} `))
+  }).join(" ; ")
+}
+
 function producerProfileItems(document: RecordValue, mappedCuvee: string | undefined, wine: WineCatalogEntry): WineKnowledgeItem[] {
   const language = valueText(document.language) || null
   const producer = object(document.producer)
@@ -77,9 +92,12 @@ function producerProfileItems(document: RecordValue, mappedCuvee: string | undef
     if (text) items.push({ scope, category, text, language, published: false, reviewed: false, sources: sourcePointers(document, ids) })
   }
   add("producer", "style", producer.general_style, producer.source_ids)
-  const cuvees = records(document.cuvees).filter((entry) => valueText(entry.id) === mappedCuvee)
+  const allCuvees = records(document.cuvees)
+  const cuvees = allCuvees.filter((entry) => valueText(entry.id) === mappedCuvee)
   if (cuvees.length !== 1) return items
   const cuvee = cuvees[0]
+  if ((cuvee.color && normalized(valueText(cuvee.color)) !== normalized(wine.color)) ||
+      (typeof cuvee.format_constraint_ml === "number" && cuvee.format_constraint_ml !== wine.format_ml)) return items
   // A reviewed product mapping is necessary; never infer a cuvée from a fuzzy name.
   add("product", "style", cuvee.style_summary, cuvee.source_ids)
   add("product", "terroir", cuvee.site_description, cuvee.source_ids)
@@ -87,7 +105,7 @@ function producerProfileItems(document: RecordValue, mappedCuvee: string | undef
   for (const effect of records(document.vintage_effects)) {
     if (!Number.isInteger(wine.vintage) || effect.vintage !== wine.vintage || normalized(valueText(effect.color)) !== normalized(wine.color) ||
         !Array.isArray(effect.applies_to_cuvee_ids) || !effect.applies_to_cuvee_ids.includes(mappedCuvee)) continue
-    add("release", "vintage", effect.producer_specific_observation, effect.source_ids)
+    add("release", "vintage", wineSpecificObservation(effect.producer_specific_observation, cuvee, allCuvees), effect.source_ids)
   }
   return items
 }

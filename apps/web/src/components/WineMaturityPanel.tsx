@@ -736,6 +736,35 @@ export function WineMaturityPanel({
             {" "}{t("These dates belong to this cellar; personal timing is not added again.")}
           </p> : null}
 
+          {projection?.storage ? (
+            <div className="wine-maturity__storage">
+              <div>
+                <span>{t("Suggested placement")}</span>
+                <strong>
+                  {override?.storagePurpose
+                    ? t(getLocationStoragePurposeLabel(override.storagePurpose))
+                    : t(storagePurposeLabel(projection.storage.purpose))}
+                </strong>
+              </div>
+              <p>
+                {override?.storagePurpose
+                  ? t("Your location preference overrides the model purpose.")
+                  : t(projection.storage.message)}
+              </p>
+              {activePersonalizedModel ? (
+                <small>{t("Storage guidance remains canonical; your private timing preference changes drinking dates and catalog urgency only.")}</small>
+              ) : null}
+              {projection.storage.move.needed && !override?.storagePurpose &&
+                projection.storage.move.message !== projection.storage.message ? (
+                <span
+                  className={`wine-maturity__move wine-maturity__move--${projection.storage.move.possible ? "possible" : "blocked"}`}
+                >
+                  {t(projection.storage.move.message)}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
           <details className="wine-maturity__calibration">
             <summary id="maturity-calibration-heading">{t("Your timing preference")}</summary>
             <header>
@@ -815,34 +844,6 @@ export function WineMaturityPanel({
               </div>
             </form>
           </details>
-
-          {projection?.storage ? (
-            <div className="wine-maturity__storage">
-              <div>
-                <span>{t("Suggested placement")}</span>
-                <strong>
-                  {override?.storagePurpose
-                    ? t(getLocationStoragePurposeLabel(override.storagePurpose))
-                    : t(storagePurposeLabel(projection.storage.purpose))}
-                </strong>
-              </div>
-              <p>
-                {override?.storagePurpose
-                  ? t("Your location preference overrides the model purpose.")
-                  : t(projection.storage.message)}
-              </p>
-              {activePersonalizedModel ? (
-                <small>{t("Storage guidance remains canonical; your private timing preference changes drinking dates and catalog urgency only.")}</small>
-              ) : null}
-              {projection.storage.move.needed && !override?.storagePurpose ? (
-                <span
-                  className={`wine-maturity__move wine-maturity__move--${projection.storage.move.possible ? "possible" : "blocked"}`}
-                >
-                  {t(projection.storage.move.message)}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
 
           {!activeReference && !activeProducerRule && projection && model ? <details className="wine-maturity__explanation">
             <summary>{t("Why this estimate?")}</summary>

@@ -530,12 +530,8 @@ export function WinePersonalGuidancePanel({
             </details> : null}
           </div>
 
-          <div className="wine-observations">
+          <details className="wine-observations"><summary>{t("Your observations")}</summary>
             <div className="wine-observations__heading">
-              <div>
-                <span className="wine-personal-guidance__eyebrow">{t("Experience")}</span>
-                <h3>{t("Your observations")}</h3>
-              </div>
               {!observationFormOpen ? (
                 <button onClick={() => beginObservation(null)} type="button">{t("Add observation")}</button>
               ) : null}
@@ -751,7 +747,7 @@ export function WinePersonalGuidancePanel({
             ) : !observationFormOpen ? (
               <p className="wine-observations__empty">{t("No observations yet. Add a tasting note or record producer guidance when you learn something useful about this wine.")}</p>
             ) : null}
-          </div>
+          </details>
         </>
       ) : null}
     </section>

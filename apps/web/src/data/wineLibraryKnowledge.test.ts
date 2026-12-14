@@ -88,4 +88,23 @@ describe("wine library knowledge", () => {
     const result = await getWineLibraryKnowledge(wine, true)
     expect(result.items.map((item) => item.text)).toContain("Cuvée style")
   })
+
+  it("keeps vintage context for the matched cuvée without attributing another cuvée's details", async () => {
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ language: "fr", producer: { general_style: "Style" },
+      cuvees: [{ id: "hill", name: "Côte du Py", aliases: ["Py"], color: "red", grape: "Gamay" },
+        { id: "james", name: "Côte du Py James", aliases: ["James"], color: "red" }],
+      vintage_effects: [{ vintage: 2022, color: "red", applies_to_cuvee_ids: ["hill", "james"],
+        producer_specific_observation: "Année chaude ; Côte du Py dense ; James a subi la grêle." }] })
+    const result = await getWineLibraryKnowledge(wine, true)
+    expect(result.items.map((item) => item.text)).toContain("Gamay")
+    expect(result.items.map((item) => item.text)).toContain("Année chaude ; Côte du Py dense")
+    expect(result.items.map((item) => item.text).join(" ")).not.toContain("James")
+  })
+
+  it("does not attribute a format-specific cuvée to another format", async () => {
+    vi.mocked(exportFullProfileExchange).mockResolvedValue({ producer: { general_style: "Style" },
+      cuvees: [{ id: "hill", grape: "Gamay", color: "red", format_constraint_ml: 1500 }] })
+    const result = await getWineLibraryKnowledge(wine, true)
+    expect(result.items.map((item) => item.text)).toEqual(["Style"])
+  })
 })

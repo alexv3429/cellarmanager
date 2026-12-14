@@ -75,6 +75,15 @@ afterEach(async () => {
 })
 
 describe("wine maturity manual window", () => {
+  it("shows a repeated placement and move instruction only once", async () => {
+    const reviewed = maturity(null, false)
+    reviewed.projection = { maturity: null, storage: { purpose: "aging", message: "Move 1 bottle to aging storage.",
+      move: { needed: true, possible: true, message: "Move 1 bottle to aging storage." } } } as never
+    vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" />))
+    expect(container.querySelector(".wine-maturity__storage")?.textContent?.match(/Move 1 bottle to aging storage\./g)).toHaveLength(1)
+  })
+
   it("shows three required milestones without inventing a fourth date", async () => {
     vi.mocked(getWineMaturity).mockResolvedValue(maturity(null, false))
     await act(async () => root.render(<WineMaturityPanel canManageCellar householdId="household-1" isOnline wineId="wine-1" />))
