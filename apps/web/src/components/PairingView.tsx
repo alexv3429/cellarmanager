@@ -751,6 +751,21 @@ export function PairingView({
                           <li key={reason}>{reason}</li>
                         ))}
                       </ul>
+                      {suggestion.libraryStructure ? <p>
+                        {t(suggestion.libraryStructure.published
+                          ? "Pairing score uses a published shared structure."
+                          : "Pairing score uses a shared editorial structure estimate.")}
+                        {suggestion.libraryStructure.sourceProfiles.length
+                          ? <small> · {t("Sources")}: {suggestion.libraryStructure.sourceProfiles.join(", ")}</small> : null}
+                        {suggestion.libraryStructure.conflictingFields.length
+                          ? <small> · {t("Some shared traits conflict; fallback values were used.")}</small> : null}
+                      </p> : null}
+                      {(suggestion.editorialPairing ?? []).map((advice, index) => <p key={`${advice.scope}-${index}`}>
+                        <strong>{t(advice.published ? "Published reference" : "General shared editorial pairing advice")}: </strong>{advice.text}
+                        {advice.language && !advice.language.toLowerCase().startsWith(language.toLowerCase())
+                          ? ` ${t("No translation is available in your language. The original is shown.")}` : null}
+                        {advice.sources.length ? <small> · {t("Sources")}: {advice.sources.join(", ")}</small> : null}
+                      </p>)}
                     </div>
                     {suggestion.cautions.length > 0 ? (
                       <div>

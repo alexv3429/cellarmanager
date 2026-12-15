@@ -77,6 +77,8 @@ it("parses in-stock suggestions and their locations", () => {
         projection_id: "projection-1",
         quantity: 2,
         reasons: ["Its acidity can stand up to the dish."],
+        editorial_pairing: [{ scope: "producer", language: "fr", text: "Avec des champignons." }],
+        library_structure: { scope: "product", status: "editorial_estimate", source_profiles: ["Domaine Test"] },
         score_label: "Strong match",
         vintage: 2020,
         wine_id: "wine-1",
@@ -89,6 +91,8 @@ it("parses in-stock suggestions and their locations", () => {
     expect.objectContaining({
       projectionId: "projection-1",
       quantity: 2,
+      editorialPairing: [{ scope: "producer", language: "fr", text: "Avec des champignons.", published: false, sources: [] }],
+      libraryStructure: { scope: "product", published: false, sourceProfiles: ["Domaine Test"], conflictingFields: [] },
       locations: [
         { cellar: "Service", location: "A2", quantity: 1 },
       ],

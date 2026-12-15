@@ -18,9 +18,11 @@ import { Notice } from "./Notice"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLegacyGuidanceNote } from "../i18n/legacyGuidanceNote"
 import { formatLocalizedDate } from "../i18n/formatting"
+import type { WineKnowledgeItem } from "../data/wineLibraryKnowledge"
 
 interface WinePersonalGuidancePanelProps {
   canManageCellar?: boolean
+  referenceKnowledge?: WineKnowledgeItem[]
   isOnline: boolean
   wineId: string
 }
@@ -127,6 +129,7 @@ function ratingSummary(observation: WineObservation): string[] {
 
 export function WinePersonalGuidancePanel({
   canManageCellar = false,
+  referenceKnowledge = [],
   isOnline,
   wineId,
 }: WinePersonalGuidancePanelProps) {
@@ -341,6 +344,19 @@ export function WinePersonalGuidancePanel({
   const model = result?.serving.model ?? null
   const override = result?.serving.override ?? null
   const serving = override ?? model
+  const serviceCandidates = referenceKnowledge.filter((item) => item.service && !item.provisionalIdentity)
+  const uniqueServices = new Map(serviceCandidates.map((item) => [JSON.stringify(item.service), item]))
+  const editorialService = !override && uniqueServices.size === 1 ? [...uniqueServices.values()][0] : null
+  const editorialPairings = referenceKnowledge.filter((item) => item.dishKey && !item.provisionalIdentity)
+  const sharedService = !override ? result?.editorialGuidance?.service ?? [] : []
+  const sharedPairing = result?.editorialGuidance?.pairing ?? []
+  const dishLabels: Record<string, string> = { aperitif: "Aperitif", beef_roast: "Roast beef", beef_stew: "Beef stew",
+    charcuterie: "Charcuterie", duck_breast: "Duck breast", game_roast: "Roast game", grilled_vegetables: "Grilled vegetables",
+    hard_cheese: "Hard cheese", lamb_herbs: "Lamb with herbs", mushroom_dish: "Mushrooms", pork_roast: "Roast pork",
+    poultry_roast: "Roast poultry", veal_roast: "Roast veal", white_fish_butter: "White fish with butter" }
+  const documentaryAdvice = referenceKnowledge.filter((item) =>
+    ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase()) &&
+    ![...sharedService, ...sharedPairing].some((advice) => advice.text === item.text))
   const observationFormOpen = isAddingObservation || editingObservation !== null
 
   return (
@@ -370,6 +386,36 @@ export function WinePersonalGuidancePanel({
         </Notice>
       ) : null}
 
+      {sharedPairing.length ? <details className="wine-serving__explanation">
+        <summary>{t("Documentary food-pairing ideas")}</summary>
+        <ul>{sharedPairing.map((advice, index) => <li key={`${advice.scope}-${index}`}>
+          <strong>{t(advice.published ? "Published reference" : "Shared editorial estimate")}</strong> · {advice.text}
+          {advice.language && !advice.language.toLowerCase().startsWith(language.toLowerCase())
+            ? ` ${t("No translation is available in your language. The original is shown.")}` : null}
+          {advice.sources.length ? <small> · {t("Sources")}: {advice.sources.join(", ")}</small> : null}
+        </li>)}</ul>
+      </details> : null}
+      {editorialPairings.length ? <details className="wine-serving__explanation">
+        <summary>{t("Documentary food-pairing ideas")}</summary>
+        <p>{t("These are structural hypotheses, not confirmed tastings.")}</p>
+        <ul>{editorialPairings.map((item, index) => <li key={`${item.dishKey}-${index}`}>
+          <strong>{t(dishLabels[item.dishKey!] ?? item.dishKey!.replaceAll("_", " "))}</strong> · {item.text}
+          {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+            {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+          </li>)}</ul></details> : null}
+        </li>)}</ul>
+      </details> : null}
+      {documentaryAdvice.length ? <details className="wine-serving__explanation">
+        <summary>{t("Documentary serving and pairing context")}</summary>
+        <p>{t("Documentation is for context only; it is not an approved recommendation.")}</p>
+        <ul>{documentaryAdvice.map((item, index) => <li key={`${item.scope}-${index}`}>
+          <strong>{t(item.published ? "Published reference" : item.editorialShared ? "Shared editorial estimate" : "Unpublished documentation")}</strong> · {item.text}
+          {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+            {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+          </li>)}</ul></details> : null}
+        </li>)}</ul>
+      </details> : null}
+
       {result ? (
         <>
           <div className="wine-serving">
@@ -380,16 +426,34 @@ export function WinePersonalGuidancePanel({
                   {override ? t("Your serving guidance") : t("Serving estimate")}
                 </h3>
               </div>
-              {serving ? (
+              {serving || editorialService || sharedService.length ? (
                 <span className="wine-serving__source">
                   {override
                     ? t("Owner-adjusted")
+                    : sharedService.length
+                      ? t(sharedService[0].published ? "Published reference" : "Shared editorial estimate")
+                    : editorialService
+                      ? t("Documentary service estimate")
                     : t(`${model?.confidenceLabel ?? "Unknown"} confidence`)}
                 </span>
               ) : null}
             </div>
 
-            {serving ? (
+            {sharedService.length ? <div>{sharedService.map((advice, index) => <p key={`${advice.scope}-${index}`}>
+              {advice.text}{advice.language && !advice.language.toLowerCase().startsWith(language.toLowerCase())
+                ? ` ${t("No translation is available in your language. The original is shown.")}` : null}
+              {advice.sources.length ? <small> · {t("Sources")}: {advice.sources.join(", ")}</small> : null}
+            </p>)}</div> : editorialService?.service ? <div>
+              <p>{t("Documentary service estimate")}</p>
+              <dl className="wine-serving__summary"><div><dt>{t("Temperature")}</dt>
+                <dd>{editorialService.service.temperatureMinC}–{editorialService.service.temperatureMaxC} °C</dd></div>
+                {editorialService.service.aerationMinMinutes !== null && editorialService.service.aerationMaxMinutes !== null ? <div>
+                  <dt>{t("Aeration for a young wine")}</dt><dd>{editorialService.service.aerationMinMinutes}–{editorialService.service.aerationMaxMinutes} min</dd></div> : null}
+              </dl>
+              {editorialService.sources.length ? <details><summary>{t("Sources")}</summary><ul>{editorialService.sources.map((source) => <li key={`${source.name}-${source.url}`}>
+                {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
+              </li>)}</ul></details> : null}
+            </div> : serving ? (
               <>
                 <dl className="wine-serving__summary">
                   <div>
@@ -530,12 +594,8 @@ export function WinePersonalGuidancePanel({
             </details> : null}
           </div>
 
-          <div className="wine-observations">
+          <details className="wine-observations"><summary>{t("Your observations")}</summary>
             <div className="wine-observations__heading">
-              <div>
-                <span className="wine-personal-guidance__eyebrow">{t("Experience")}</span>
-                <h3>{t("Your observations")}</h3>
-              </div>
               {!observationFormOpen ? (
                 <button onClick={() => beginObservation(null)} type="button">{t("Add observation")}</button>
               ) : null}
@@ -751,7 +811,7 @@ export function WinePersonalGuidancePanel({
             ) : !observationFormOpen ? (
               <p className="wine-observations__empty">{t("No observations yet. Add a tasting note or record producer guidance when you learn something useful about this wine.")}</p>
             ) : null}
-          </div>
+          </details>
         </>
       ) : null}
     </section>

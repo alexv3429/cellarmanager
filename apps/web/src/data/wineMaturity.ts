@@ -53,6 +53,7 @@ export type DrinkingWindowSource =
   | "manual"
   | "cellar_producer"
   | "reviewed_reference"
+  | "editorial_estimate"
   | "model_estimate"
   | "unavailable"
 
@@ -73,6 +74,20 @@ export interface WineMaturityReference {
   effectiveFirstTrialYear?: number
 }
 
+export interface WineEditorialWindow {
+  firstTrialYear: number
+  bestStartYear: number
+  bestEndYear: number
+  matchedScope: string
+  referenceRowId: string
+  personalYearShift: number
+  effectiveFirstTrialYear: number
+  effectiveBestStartYear: number
+  effectiveBestEndYear: number
+  largeModelDifference: boolean
+  sourceProfiles: { name: string; documentSha256Prefix: string }[]
+}
+
 export type HouseholdProducerWindowScope =
   | "product"
   | "producer_appellation"
@@ -91,6 +106,10 @@ export interface HouseholdProducerWindowRule {
 export interface HouseholdProducerWindowRules {
   status: string
   context: {
+    producerId?: string | null
+    productId?: string | null
+    appellationId?: string | null
+    regionId?: string | null
     producerName?: string
     productName?: string | null
     appellationName?: string | null
@@ -188,6 +207,8 @@ export interface WineMaturity {
   wineId: string
   effectiveSource?: DrinkingWindowSource
   reference?: WineMaturityReference | null
+  editorialReference?: WineEditorialWindow | null
+  effectiveStorage?: StorageRecommendation | null
   referenceStatus?: { reason: string; status: string } | null
   producerRules?: HouseholdProducerWindowRules | null
 }
@@ -296,6 +317,7 @@ function parseDrinkingWindowSource(value: unknown): DrinkingWindowSource {
     value !== "manual" &&
     value !== "cellar_producer" &&
     value !== "reviewed_reference" &&
+    value !== "editorial_estimate" &&
     value !== "model_estimate" &&
     value !== "unavailable"
   ) {
@@ -331,6 +353,10 @@ function parseHouseholdProducerWindowRules(value: unknown): HouseholdProducerWin
   return {
     status: text(item.status, "producer rule status"),
     context: {
+      ...(rawContext.producer_id === undefined ? {} : { producerId: optionalText(rawContext.producer_id, "producer id") }),
+      ...(rawContext.product_id === undefined ? {} : { productId: optionalText(rawContext.product_id, "product id") }),
+      ...(rawContext.appellation_id === undefined ? {} : { appellationId: optionalText(rawContext.appellation_id, "appellation id") }),
+      ...(rawContext.region_id === undefined ? {} : { regionId: optionalText(rawContext.region_id, "region id") }),
       producerName: rawContext.producer_name === undefined ? undefined : text(rawContext.producer_name, "producer name"),
       productName: rawContext.product_name === undefined ? undefined : optionalText(rawContext.product_name, "product name"),
       appellationName: rawContext.appellation_name === undefined ? undefined : optionalText(rawContext.appellation_name, "appellation name"),
@@ -646,6 +672,28 @@ export function parseWineMaturity(value: unknown): WineMaturity {
     }
   }
 
+  let editorialReference: WineEditorialWindow | null = null
+  if (item.editorial_reference != null) {
+    const parsed = record(item.editorial_reference, "editorial reference")
+    editorialReference = {
+      firstTrialYear: integer(parsed.first_trial_year, "editorial first year"),
+      bestStartYear: integer(parsed.best_start_year, "editorial best start year"),
+      bestEndYear: integer(parsed.best_end_year, "editorial best end year"),
+      matchedScope: text(parsed.matched_scope, "editorial scope"),
+      referenceRowId: text(parsed.reference_row_id, "editorial row ID"),
+      personalYearShift: integer(parsed.personal_year_shift, "editorial personal shift"),
+      effectiveFirstTrialYear: integer(parsed.effective_first_trial_year, "editorial effective first year"),
+      effectiveBestStartYear: integer(parsed.effective_best_start_year, "editorial effective best start"),
+      effectiveBestEndYear: integer(parsed.effective_best_end_year, "editorial effective best end"),
+      largeModelDifference: parsed.large_model_difference === true,
+      sourceProfiles: Array.isArray(parsed.source_profiles) ? parsed.source_profiles.map((source) => {
+        const item = record(source, "editorial profile")
+        return { name: text(item.name, "editorial profile name"),
+          documentSha256Prefix: text(item.document_sha256_prefix, "editorial profile fingerprint") }
+      }) : [],
+    }
+  }
+
   let referenceStatus: WineMaturity["referenceStatus"] = null
   if (item.reference_status !== undefined && item.reference_status !== null) {
     const parsed = record(item.reference_status, "reference status")
@@ -668,6 +716,8 @@ export function parseWineMaturity(value: unknown): WineMaturity {
         ? undefined
         : parseDrinkingWindowSource(item.effective_source),
     reference,
+    editorialReference,
+    effectiveStorage: item.effective_storage == null ? null : parseStorage(item.effective_storage),
     referenceStatus,
     producerRules: parseHouseholdProducerWindowRules(item.producer_rules),
   }

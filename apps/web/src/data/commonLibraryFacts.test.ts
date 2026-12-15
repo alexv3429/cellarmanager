@@ -1,11 +1,19 @@
 import { describe, expect, it, vi } from "vitest"
-import { attachFactSource, createGrapeDraft, createNarrativeDraft, createStructureDraft, getCommonSubjectFacts, getFactSources, reviewFact } from "./commonLibraryFacts"
+import { attachFactSource, createGrapeDraft, createNarrativeDraft, createStructureDraft, getCommonSubjectFacts, getPublishedCommonSubjectFacts, getFactSources, reviewFact } from "./commonLibraryFacts"
 
 const narrative = { id: "f1", family: "narrative", origin: "producer_statement", status: "reviewed", published: true,
   predecessor_id: null, first_vintage_year: null, last_vintage_year: null, wine_color: null,
   narrative: { language: "fr", history: "Synthetic history", terroir: null, vinification: null, ageing: null,
     service: null, pairing: null, style: null }, grape: null, structure: null, sources: [] }
 describe("common typed facts reader", () => {
+  it("reads published facts through the rights-checked public reader", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { items: [{ ...narrative, status: undefined,
+      published: undefined, predecessor_id: undefined, sources: [{ name: "Source", url: "https://example.test/", role: "supports" }] }], has_more: false }, error: null })
+    const result = await getPublishedCommonSubjectFacts("producer", "p", 0, { rpc })
+    expect(rpc).toHaveBeenCalledWith("get_published_common_library_facts", { p_kind: "producer", p_subject_id: "p", p_limit: 50, p_offset: 0 })
+    expect(result.items[0]).toMatchObject({ status: "reviewed", published: true,
+      sources: [{ name: "Source", status: "reviewed", rights: "allowed" }] })
+  })
   it("returns typed facts without depending on household data", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: { items: [narrative], has_more: false }, error: null })
     const result = await getCommonSubjectFacts("producer", "p", 0, { rpc })

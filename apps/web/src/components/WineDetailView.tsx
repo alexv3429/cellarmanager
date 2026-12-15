@@ -40,6 +40,8 @@ import { Notice } from "./Notice"
 import { WineAcquisitionsPanel } from "./WineAcquisitionsPanel"
 import { WineAgeingGroupReviewPanel } from "./WineAgeingGroupReviewPanel"
 import { WineFactsPanel } from "./WineFactsPanel"
+import { WineLibraryKnowledge } from "./WineLibraryKnowledge"
+import type { WineKnowledgeItem } from "../data/wineLibraryKnowledge"
 import { WineIdentityReviewPanel } from "./WineIdentityReviewPanel"
 import { WineReferenceMatchReview } from "./WineReferenceMatchReview"
 import { WineMaturityPanel } from "./WineMaturityPanel"
@@ -50,6 +52,7 @@ import { formatLocalizedNumber } from "../i18n/formatting"
 
 interface WineDetailViewProps {
   canManageCellar: boolean
+  canCurateSharedReference?: boolean
   deviceRegistration: RegisteredDevicesState
   householdId: string
   isOnline: boolean
@@ -184,6 +187,7 @@ function returnViewLabel(view: AppView): string {
 
 export function WineDetailView({
   canManageCellar,
+  canCurateSharedReference = false,
   deviceRegistration,
   householdId,
   isOnline,
@@ -193,6 +197,7 @@ export function WineDetailView({
   userId,
   wineId,
 }: WineDetailViewProps) {
+  const [knowledgeItems, setKnowledgeItems] = useState<WineKnowledgeItem[]>([])
   const { language, t } = useLanguage()
   const {
     data: wines,
@@ -838,6 +843,7 @@ export function WineDetailView({
           <p className="wine-detail-hero__cuvee">
             {wine.cuvee}
           </p>
+          {wine.appellation ? <p>{wine.appellation}</p> : null}
         </div>
 
         <div className="wine-detail-total" aria-live="polite">
@@ -879,194 +885,6 @@ export function WineDetailView({
           {operationError}
         </Notice>
       ) : null}
-
-      <section
-        aria-labelledby="wine-reference-heading"
-        className="wine-detail-reference"
-      >
-        <div className="wine-detail-section-heading">
-          <div>
-            <h2 id="wine-reference-heading">{t("Wine reference")}</h2>
-            <p>{t("Identity and metadata synchronized for this wine.")}</p>
-          </div>
-
-          {canManageCellar && !isEditing ? (
-            <button
-              disabled={!isOnline}
-              onClick={startEditing}
-              title={
-                isOnline
-                  ? undefined
-                  : "Reconnect before editing"
-              }
-              type="button"
-            >{t("Edit wine")}</button>
-          ) : null}
-        </div>
-
-        {canManageCellar && isEditing ? (
-          <form
-            className="wine-detail-edit-form"
-            onSubmit={(event) => void saveWine(event)}
-          >
-            <label>{t("Producer / winery")}<input
-                disabled={isSaving}
-                onChange={(event) =>
-                  setEditProducer(event.target.value)
-                }
-                required
-                value={editProducer}
-              />
-            </label>
-
-            <label>{t("Cuvée")}<input
-                disabled={isSaving}
-                onChange={(event) =>
-                  setEditCuvee(event.target.value)
-                }
-                required
-                value={editCuvee}
-              />
-            </label>
-
-            <label>{t("Vintage")}<input
-                disabled={isSaving}
-                inputMode="numeric"
-                onChange={(event) =>
-                  setEditVintage(event.target.value)
-                }
-                placeholder={t("NV")}
-                value={editVintage}
-              />
-            </label>
-
-            <label>{t("Color")}<input
-                disabled={isSaving}
-                onChange={(event) =>
-                  setEditColor(event.target.value)
-                }
-                required
-                value={editColor}
-              />
-            </label>
-
-            <label>{t("Appellation")}<input
-                disabled={isSaving}
-                onChange={(event) =>
-                  setEditAppellation(event.target.value)
-                }
-                placeholder={t("Optional")}
-                value={editAppellation}
-              />
-            </label>
-
-            <label>{t("Bottle format (ml)")}<input
-                disabled={isSaving}
-                inputMode="numeric"
-                min="1"
-                onChange={(event) =>
-                  setEditFormatMl(event.target.value)
-                }
-                required
-                step="1"
-                type="number"
-                value={editFormatMl}
-              />
-            </label>
-
-            <div className="wine-detail-edit-form__buttons">
-              <button
-                disabled={!isOnline || isSaving}
-                type="submit"
-              >
-                {isSaving ? "Saving…" : "Save wine"}
-              </button>
-
-              <button
-                disabled={isSaving}
-                onClick={() => {
-                  setIsEditing(false)
-                  setEditError(null)
-                }}
-                type="button"
-              >{t("Cancel")}</button>
-            </div>
-          </form>
-        ) : (
-          <dl className="wine-detail-metadata">
-            <div>
-              <dt>{t("Producer")}</dt>
-              <dd>{wine.producer}</dd>
-            </div>
-            <div>
-              <dt>{t("Cuvée")}</dt>
-              <dd>{wine.cuvee}</dd>
-            </div>
-            <div>
-              <dt>{t("Vintage")}</dt>
-              <dd>{wine.vintage ?? t("NV")}</dd>
-            </div>
-            <div>
-              <dt>{t("Color")}</dt>
-              <dd>{t(wine.color)}</dd>
-            </div>
-            <div>
-              <dt>{t("Appellation")}</dt>
-              <dd>{wine.appellation ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>{t("Format")}</dt>
-              <dd>{formatWineVolume(wine.format_ml)}</dd>
-            </div>
-          </dl>
-        )}
-
-        {canManageCellar && !isEditing ? (
-          <><WineReferenceMatchReview
-            isOnline={isOnline}
-            key={`${wine.id}:${identityRevision}`}
-            wine={wine}
-          />
-          <WineIdentityReviewPanel
-            compact
-            initialWineId={wine.id}
-            isOnline={isOnline}
-            key={wine.id}
-            onChanged={() => setIdentityRevision((current) => current + 1)}
-            wines={[wine]}
-          />
-          <WineAgeingGroupReviewPanel
-            isOnline={isOnline}
-            key={wine.id}
-            onChanged={() => setIdentityRevision((current) => current + 1)}
-            revision={identityRevision}
-            wineId={wine.id}
-          /></>
-        ) : null}
-      </section>
-
-      <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} />
-
-      {canManageCellar ? <WineAcquisitionsPanel householdId={householdId} isOnline={isOnline} key={wine.id} wineId={wine.id} /> : null}
-
-      <WineMaturityPanel
-        canManageCellar={canManageCellar}
-        householdId={householdId}
-        isOnline={isOnline}
-        key={`${wine.id}:${identityRevision}`}
-        wineId={wine.id}
-      />
-
-      {canManageCellar && wine.wine_reference_type === "release" && wine.vintage !== null
-        && wine.format_ml > 0 ? <SharedWindowCandidatePanel
-          formatMl={wine.format_ml}
-          isOnline={isOnline}
-          key={`${wine.id}:${identityRevision}:candidate`}
-          vintage={wine.vintage}
-          wineId={wine.id}
-        /> : null}
-
-      <WinePersonalGuidancePanel canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} />
 
       <section
         aria-labelledby="wine-stock-heading"
@@ -1239,6 +1057,201 @@ export function WineDetailView({
           </div>
         )}
       </section>
+
+      <WineMaturityPanel
+        canManageCellar={canManageCellar}
+        bottleCount={totalBottles}
+        referenceKnowledge={knowledgeItems}
+        householdId={householdId}
+        isOnline={isOnline}
+        key={`${wine.id}:${identityRevision}`}
+        wineId={wine.id}
+      />
+
+      <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
+        knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={setKnowledgeItems} />} />
+
+      <WinePersonalGuidancePanel canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} referenceKnowledge={knowledgeItems} />
+
+      <details className="wine-detail-advanced">
+        <summary>{t("Detailed information and changes")}</summary>
+      <section
+        aria-labelledby="wine-reference-heading"
+        className="wine-detail-reference"
+      >
+        <div className="wine-detail-section-heading">
+          <div>
+            <h2 id="wine-reference-heading">{t("Wine reference")}</h2>
+            <p>{t("Identity and metadata synchronized for this wine.")}</p>
+          </div>
+
+          {canManageCellar && !isEditing ? (
+            <button
+              disabled={!isOnline}
+              onClick={startEditing}
+              title={
+                isOnline
+                  ? undefined
+                  : "Reconnect before editing"
+              }
+              type="button"
+            >{t("Edit wine")}</button>
+          ) : null}
+        </div>
+
+        {canManageCellar && isEditing ? (
+          <form
+            className="wine-detail-edit-form"
+            onSubmit={(event) => void saveWine(event)}
+          >
+            <label>{t("Producer / winery")}<input
+                disabled={isSaving}
+                onChange={(event) =>
+                  setEditProducer(event.target.value)
+                }
+                required
+                value={editProducer}
+              />
+            </label>
+
+            <label>{t("Cuvée")}<input
+                disabled={isSaving}
+                onChange={(event) =>
+                  setEditCuvee(event.target.value)
+                }
+                required
+                value={editCuvee}
+              />
+            </label>
+
+            <label>{t("Vintage")}<input
+                disabled={isSaving}
+                inputMode="numeric"
+                onChange={(event) =>
+                  setEditVintage(event.target.value)
+                }
+                placeholder={t("NV")}
+                value={editVintage}
+              />
+            </label>
+
+            <label>{t("Color")}<input
+                disabled={isSaving}
+                onChange={(event) =>
+                  setEditColor(event.target.value)
+                }
+                required
+                value={editColor}
+              />
+            </label>
+
+            <label>{t("Appellation")}<input
+                disabled={isSaving}
+                onChange={(event) =>
+                  setEditAppellation(event.target.value)
+                }
+                placeholder={t("Optional")}
+                value={editAppellation}
+              />
+            </label>
+
+            <label>{t("Bottle format (ml)")}<input
+                disabled={isSaving}
+                inputMode="numeric"
+                min="1"
+                onChange={(event) =>
+                  setEditFormatMl(event.target.value)
+                }
+                required
+                step="1"
+                type="number"
+                value={editFormatMl}
+              />
+            </label>
+
+            <div className="wine-detail-edit-form__buttons">
+              <button
+                disabled={!isOnline || isSaving}
+                type="submit"
+              >
+                {isSaving ? "Saving…" : "Save wine"}
+              </button>
+
+              <button
+                disabled={isSaving}
+                onClick={() => {
+                  setIsEditing(false)
+                  setEditError(null)
+                }}
+                type="button"
+              >{t("Cancel")}</button>
+            </div>
+          </form>
+        ) : (
+          <dl className="wine-detail-metadata">
+            <div>
+              <dt>{t("Producer")}</dt>
+              <dd>{wine.producer}</dd>
+            </div>
+            <div>
+              <dt>{t("Cuvée")}</dt>
+              <dd>{wine.cuvee}</dd>
+            </div>
+            <div>
+              <dt>{t("Vintage")}</dt>
+              <dd>{wine.vintage ?? t("NV")}</dd>
+            </div>
+            <div>
+              <dt>{t("Color")}</dt>
+              <dd>{t(wine.color)}</dd>
+            </div>
+            <div>
+              <dt>{t("Appellation")}</dt>
+              <dd>{wine.appellation ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("Format")}</dt>
+              <dd>{formatWineVolume(wine.format_ml)}</dd>
+            </div>
+          </dl>
+        )}
+
+        {canManageCellar && !isEditing ? (
+          <details className="wine-detail-identity-tools"><summary>{t("Identity and ageing group")}</summary><WineReferenceMatchReview
+            isOnline={isOnline}
+            key={`${wine.id}:${identityRevision}`}
+            wine={wine}
+          />
+          <WineIdentityReviewPanel
+            compact
+            initialWineId={wine.id}
+            isOnline={isOnline}
+            key={wine.id}
+            onChanged={() => setIdentityRevision((current) => current + 1)}
+            wines={[wine]}
+          />
+          <WineAgeingGroupReviewPanel
+            isOnline={isOnline}
+            key={wine.id}
+            onChanged={() => setIdentityRevision((current) => current + 1)}
+            revision={identityRevision}
+            wineId={wine.id}
+          /></details>
+        ) : null}
+      </section>
+
+      {canManageCellar ? <WineAcquisitionsPanel householdId={householdId} isOnline={isOnline} key={wine.id} wineId={wine.id} /> : null}
+
+      {canManageCellar && wine.wine_reference_type === "release" && wine.vintage !== null
+        && wine.format_ml > 0 ? <SharedWindowCandidatePanel
+          formatMl={wine.format_ml}
+          isOnline={isOnline}
+          key={`${wine.id}:${identityRevision}:candidate`}
+          vintage={wine.vintage}
+          wineId={wine.id}
+        /> : null}
+
+      </details>
     </main>
   )
 }

@@ -166,6 +166,19 @@ describe("maturity RPC boundary", () => {
     expect(result.projection?.maturity.bestEndYear).toBe(2031)
   })
 
+  it("keeps shared editorial dates, personal offsets and provenance distinct from the old model", () => {
+    const result = parseWineMaturity({ ...maturityResponse(), effective_source: "editorial_estimate",
+      editorial_reference: { matched_scope: "region", reference_row_id: "row-1", first_trial_year: 2025,
+        best_start_year: 2028, best_end_year: 2038, personal_year_shift: 2, effective_first_trial_year: 2027,
+        effective_best_start_year: 2030, effective_best_end_year: 2040, large_model_difference: true,
+        source_profiles: [{ name: "Region profile", document_sha256_prefix: "abcd" }] } })
+    expect(result.effectiveSource).toBe("editorial_estimate")
+    expect(result.editorialReference).toMatchObject({ firstTrialYear: 2025, effectiveFirstTrialYear: 2027,
+      bestStartYear: 2028, effectiveBestStartYear: 2030, largeModelDifference: true,
+      sourceProfiles: [{ name: "Region profile", documentSha256Prefix: "abcd" }] })
+    expect(result.projection?.maturity.bestEndYear).toBe(2031)
+  })
+
   it("parses the underlying shared years and a separately adjusted personal view", () => {
     const result = parseWineMaturity({
       ...maturityResponse(),

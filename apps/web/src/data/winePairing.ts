@@ -82,6 +82,8 @@ export interface PairingSuggestion {
   scoreLabel: string
   vintage: number | null
   wineId: string
+  editorialPairing?: Array<{ text: string; language: string | null; scope: string; published: boolean; sources: string[] }>
+  libraryStructure?: { scope: string; published: boolean; sourceProfiles: string[]; conflictingFields: string[] } | null
 }
 
 export interface PairingRejectedCandidate {
@@ -342,6 +344,19 @@ function parseSuggestion(value: unknown): PairingSuggestion {
     scoreLabel: text(item.score_label, "score label"),
     vintage: optionalInteger(item.vintage, "vintage"),
     wineId: text(item.wine_id, "wine id"),
+    editorialPairing: Array.isArray(item.editorial_pairing) ? item.editorial_pairing.map((value) => {
+      const advice = record(value, "editorial pairing advice")
+      return { text: text(advice.text, "editorial pairing text"),
+        language: optionalText(advice.language, "editorial pairing language"),
+        scope: text(advice.scope, "editorial pairing scope"), published: advice.status === "published",
+        sources: Array.isArray(advice.sources) ? advice.sources.map((value) => text(record(value, "editorial source").name, "editorial source name")) : [] }
+    }) : [],
+    libraryStructure: item.library_structure == null ? null : (() => {
+      const structure = record(item.library_structure, "library pairing structure")
+      return { scope: text(structure.scope, "library pairing scope"), published: structure.status === "published",
+        sourceProfiles: Array.isArray(structure.source_profiles) ? stringArray(structure.source_profiles, "library profile sources") : [],
+        conflictingFields: Array.isArray(structure.conflicting_fields) ? stringArray(structure.conflicting_fields, "conflicting traits") : [] }
+    })(),
   }
 }
 
