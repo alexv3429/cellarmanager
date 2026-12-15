@@ -75,6 +75,10 @@ export interface WineServingOverride {
 
 export interface WinePersonalGuidance {
   observations: WineObservation[]
+  editorialGuidance?: {
+    service: SharedGuidance[]
+    pairing: SharedGuidance[]
+  }
   serving: {
     assessmentReason: string | null
     demandStatus: string | null
@@ -82,6 +86,14 @@ export interface WinePersonalGuidance {
     override: WineServingOverride | null
   }
   wineId: string
+}
+
+export interface SharedGuidance {
+  scope: string
+  text: string
+  language: string | null
+  published: boolean
+  sources: string[]
 }
 
 export interface SaveWineObservationInput {
@@ -353,7 +365,15 @@ function parseObservation(value: unknown): WineObservation {
 export function parseWinePersonalGuidance(value: unknown): WinePersonalGuidance {
   const item = record(value, "personal guidance")
   const serving = record(item.serving, "serving")
+  const editorial = item.editorial_guidance == null ? null : record(item.editorial_guidance, "editorial guidance")
+  const advice = (value: unknown): SharedGuidance[] => array(value, "shared advice").map((entry) => {
+    const row = record(entry, "shared advice")
+    return { scope: text(row.scope, "shared advice scope"), text: text(row.text, "shared advice text"),
+      language: optionalText(row.language, "shared advice language"), published: row.status === "published",
+      sources: Array.isArray(row.sources) ? row.sources.map((entry) => text(record(entry, "shared source").name, "shared source name")) : [] }
+  })
   return {
+    ...(editorial ? { editorialGuidance: { service: advice(editorial.service), pairing: advice(editorial.pairing) } } : {}),
     observations: array(item.observations, "observations").map(
       parseObservation,
     ),

@@ -45,6 +45,17 @@ class FakeClient:
                     'reviewed': False, 'published': False, 'exchange_id': EXCHANGE, 'issue': None}
         if name == 'prepare_knowledge_library_profile_facts':
             return {'items': [{'status': 'ready'}], 'published': False, 'reviewed': False}
+        if name == 'share_owned_editorial_profiles':
+            assert args == {'p_exchanges': [EXCHANGE], 'p_confirmed': True}
+            return {'shared': 1, 'shared_windows': 0, 'prepared': 0, 'prepared_windows': 0, 'skipped': 0,
+                    'sources_reviewed': False, 'documents_exposed': False}
+        if name == 'preview_owned_editorial_documents':
+            return [{'sha256': digest, 'has_profile': digest in self.docs, 'shared': False}
+                    for digest in args['p_hashes']]
+        if name == 'share_owned_editorial_documents':
+            assert args['p_confirmed'] is True
+            return {'shared': 1, 'shared_windows': 1, 'prepared': 0, 'prepared_windows': 1, 'skipped': 0,
+                    'sources_reviewed': False, 'documents_exposed': False}
         raise AssertionError(name)
 
 
@@ -76,6 +87,36 @@ class RemoteImportTest(unittest.TestCase):
         next_preview, _ = remote.build_preview(client, PROJECT, ACTOR, DOCS, [])
         self.assertTrue(all(d['document_exists'] and d['location_exists'] for d in next_preview))
         self.assertNotIn('publish', ' '.join(client.calls))
+
+    def test_owned_editorial_sharing_is_explicit_and_bound_to_preview(self):
+        client = FakeClient()
+        preview, ordinary = remote.build_preview(client, PROJECT, ACTOR, DOCS, [])
+        _, shared = remote.build_preview(client, PROJECT, ACTOR, DOCS, [], True)
+        self.assertNotEqual(ordinary, shared)
+        journal = io.StringIO()
+        remote.execute(client, DOCS, preview, journal, True)
+        self.assertEqual(client.calls.count('share_owned_editorial_profiles'), 1)
+        entries = [json.loads(line) for line in journal.getvalue().splitlines()]
+        self.assertIn({'event': 'editorial_shared', 'associations': 1, 'window_associations': 0,
+                       'prepared': 0, 'prepared_windows': 0, 'skipped': 0,
+                       'sources_reviewed': False, 'documents_exposed': False}, entries)
+        self.assertFalse(entries[-1]['published'])
+        self.assertFalse(entries[-1]['reviewed'])
+
+    def test_share_existing_uses_hashes_without_upload_or_reimport(self):
+        client = FakeClient()
+        initial, _ = remote.build_preview(client, PROJECT, ACTOR, DOCS, [])
+        remote.execute(client, DOCS, initial, io.StringIO())
+        client.calls.clear()
+        preview, ordinary = remote.build_preview(client, PROJECT, ACTOR, DOCS, [])
+        candidates, digest = remote.preview_existing_editorial(client, preview, ordinary)
+        self.assertNotEqual(digest, ordinary)
+        journal = io.StringIO()
+        remote.share_existing_editorial(client, candidates, journal)
+        self.assertEqual(client.calls.count('share_owned_editorial_documents'), 1)
+        self.assertNotIn('import_knowledge_library_document', client.calls)
+        self.assertNotIn('prepare_knowledge_library_profile_facts', client.calls)
+        self.assertNotIn('"x"', journal.getvalue())
 
     def test_partial_failure_stops_and_records_uncertain_outcome(self):
         client = FakeClient()

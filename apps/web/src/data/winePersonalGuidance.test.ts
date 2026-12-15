@@ -72,6 +72,16 @@ describe("wine personal guidance", () => {
     })
   })
 
+  it("keeps shared editorial advice distinct from reviewed and personal advice", () => {
+    const result = parseWinePersonalGuidance({ ...RESPONSE, editorial_guidance: {
+      service: [{ scope: "producer", text: "Servir frais", language: "fr", status: "editorial_estimate",
+        sources: [{ name: "Profil éditorial" }] }], pairing: [],
+    } })
+    expect(result.editorialGuidance?.service).toEqual([{ scope: "producer", text: "Servir frais", language: "fr",
+      published: false, sources: ["Profil éditorial"] }])
+    expect(result.serving.model?.temperatureMinC).toBe(15)
+  })
+
   it("rejects unsupported serving methods", () => {
     expect(() =>
       parseWinePersonalGuidance({

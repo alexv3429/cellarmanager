@@ -207,6 +207,60 @@ reprendre les étapes 1–4 avec de nouveaux noms de journaux. Les profils JSON 
 producteurs pourront suivre le même circuit d'échange existant ; leur import
 constitue une opération séparée de cette intervention.
 
+### Contributions éditoriales appartenant à CellarManager
+
+Après déploiement de la migration de partage éditorial, une sélection de
+profils dont CellarManager détient les droits peut être partagée sans déclarer
+leurs sources vérifiées ni exposer les documents d'origine. Ajouter
+`--share-owned-editorial` **aux deux commandes**, prévisualisation et import.
+Le choix est lié à l'empreinte du plan ; la confirmation devient
+`IMPORTER-ET-PARTAGER <REFERENCE_CIBLE>`. Cette option atteste les droits pour
+**tous les profils reconnus dans le dossier sélectionné** : ne pas l'utiliser
+sur un ensemble contenant des contributions de tiers ou aux droits inconnus.
+Elle partage uniquement les faits typés préparés en tant qu'estimations ou
+recommandations éditoriales et les fenêtres déjà structurées qui sont liées
+aux profils sélectionnés ; elle ne les transforme pas en références
+approuvées. Le journal distingue les associations partagées des validations.
+
+Pour partager les profils **déjà archivés**, sans envoyer ni réimporter les
+documents, utiliser le même dossier avec `--share-existing` à la place de
+`--share-owned-editorial` sur la prévisualisation puis l'exécution :
+
+```sh
+python3 scripts/knowledge_library/import_remote.py /chemin/vers/Profiles \
+  --project-ref <REFERENCE_CIBLE> --preview --share-existing \
+  --report /private/tmp/knowledge-sharing-preview.jsonl
+python3 scripts/knowledge_library/import_remote.py /chemin/vers/Profiles \
+  --project-ref <REFERENCE_CIBLE> --apply --share-existing --expected-plan <EMPREINTE_DU_PLAN> \
+  --report /private/tmp/knowledge-sharing-apply.jsonl
+```
+
+La confirmation est `PARTAGER <REFERENCE_CIBLE>`. Seules les empreintes des
+profils reconnus déjà archivés sont transmises ; l'empreinte du plan comprend
+l'état de partage et rend obligatoire une nouvelle prévisualisation si celui-ci
+change. L'option atteste les droits pour tous les profils reconnus dans la
+sélection ; elle ne doit pas viser des contributions dont les droits sont
+inconnus. Les sources restent non vérifiées et les documents originaux privés.
+
+### Mesure locale de référence
+
+Sur un instantané **historique** de la cave contenant 805 vins actifs, une
+simulation de partage de 82 profils a été effectuée dans une transaction
+annulée. Avant partage : 2 fenêtres personnelles, 1 référence approuvée,
+753 estimations de l'ancien modèle et 49 vins sans fenêtre. Après simulation :
+2 fenêtres personnelles et la référence approuvée conservées, 296 estimations
+éditoriales sélectionnées, 457 estimations de l'ancien modèle et 49 vins sans
+fenêtre. La simulation a préparé 568 fenêtres et 70 faits supplémentaires ;
+4 395 éléments ont été mis de côté par les contrôles existants. Une structure
+partagée complète était applicable à 35 vins pour le calcul des accords ; ces
+35 vins disposaient aussi d'un ancien profil. Le cas sans ancien profil est
+couvert par un test synthétique de bout en bout.
+
+Cette mesure ne comprend pas les imports plus récents et ne constitue pas un
+résultat de production. Elle ne prétend pas que les éléments mis de côté sont
+tous des vins distincts ni que leurs sources sont vérifiées. Les fenêtres
+officielles et les données personnelles n'ont pas été modifiées.
+
 ## Répétition de livraison du 13 décembre 2026
 
 Une sauvegarde fraîche PostgreSQL à instantané unique a été chiffrée, copiée

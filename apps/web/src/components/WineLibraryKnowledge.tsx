@@ -51,7 +51,7 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, canManageCella
   const render = (item: WineKnowledgeItem, index: number) => <li key={`${item.scope}-${item.category}-${index}`}>
     <strong>{scopeLabel(item.scope)} · {categoryLabel(item.category)}</strong>
     {item.provisionalIdentity ? <> · <span>{t("Unconfirmed exact documentary match")}</span></> : null}
-    {!item.published && item.reviewed ? <> · <span>{t("Reviewed, not published")}</span></> : null}
+    {item.editorialShared ? <> · <span>{t("Shared editorial estimate")}</span></> : !item.published && item.reviewed ? <> · <span>{t("Reviewed, not published")}</span></> : null}
     <p>{item.text}</p>
     {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>
       {item.sources.map((source, sourceIndex) => <li key={`${source.name}-${sourceIndex}`}>
@@ -61,9 +61,11 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, canManageCella
   </li>
   const isServiceOrPairing = (item: WineKnowledgeItem) => ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase())
   const published = ordered.filter((item) => item.published && !isServiceOrPairing(item))
-  const documentation = ordered.filter((item) => !item.published && !isServiceOrPairing(item))
+  const editorial = ordered.filter((item) => !item.published && item.editorialShared && !isServiceOrPairing(item))
+  const documentation = ordered.filter((item) => !item.published && !item.editorialShared && !isServiceOrPairing(item))
   const publishedAdvice = ordered.filter((item) => item.published && isServiceOrPairing(item))
-  const documentedAdvice = ordered.filter((item) => !item.published && isServiceOrPairing(item))
+  const editorialAdvice = ordered.filter((item) => !item.published && item.editorialShared && isServiceOrPairing(item))
+  const documentedAdvice = ordered.filter((item) => !item.published && !item.editorialShared && isServiceOrPairing(item))
   const group = (title: string, entries: WineKnowledgeItem[]) => entries.length ? <div>
     <h4>{t(title)}</h4>
     <ul className="wine-library-knowledge__items">{entries.slice(0, 4).map(render)}</ul>
@@ -77,11 +79,13 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, canManageCella
     {ordered.some((item) => item.language && item.language.toLowerCase().split("-")[0] !== language) ?
       <p>{t("Some information is shown in its original language because no translation is available.")}</p> : null}
     {group("Published reference", published)}
-    {documentation.length || documentedAdvice.length ? <p>{t("Documentation is for context only; it is not an approved recommendation.")}</p> : null}
+    {editorial.length || editorialAdvice.length || documentation.length || documentedAdvice.length ? <p>{t("Documentation is for context only; it is not an approved recommendation.")}</p> : null}
+    {group("Shared editorial estimate", editorial)}
     {group("Unpublished documentation", documentation)}
-    {publishedAdvice.length || documentedAdvice.length ? <div>
+    {publishedAdvice.length || editorialAdvice.length || documentedAdvice.length ? <div>
       <h4>{t("Serving and food pairing")}</h4>
       {group("Published reference", publishedAdvice)}
+      {group("Shared editorial estimate", editorialAdvice)}
       {group("Unpublished documentation", documentedAdvice)}
     </div> : null}
   </div>

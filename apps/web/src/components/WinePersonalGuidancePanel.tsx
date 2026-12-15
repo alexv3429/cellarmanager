@@ -348,12 +348,15 @@ export function WinePersonalGuidancePanel({
   const uniqueServices = new Map(serviceCandidates.map((item) => [JSON.stringify(item.service), item]))
   const editorialService = !override && uniqueServices.size === 1 ? [...uniqueServices.values()][0] : null
   const editorialPairings = referenceKnowledge.filter((item) => item.dishKey && !item.provisionalIdentity)
+  const sharedService = !override ? result?.editorialGuidance?.service ?? [] : []
+  const sharedPairing = result?.editorialGuidance?.pairing ?? []
   const dishLabels: Record<string, string> = { aperitif: "Aperitif", beef_roast: "Roast beef", beef_stew: "Beef stew",
     charcuterie: "Charcuterie", duck_breast: "Duck breast", game_roast: "Roast game", grilled_vegetables: "Grilled vegetables",
     hard_cheese: "Hard cheese", lamb_herbs: "Lamb with herbs", mushroom_dish: "Mushrooms", pork_roast: "Roast pork",
     poultry_roast: "Roast poultry", veal_roast: "Roast veal", white_fish_butter: "White fish with butter" }
   const documentaryAdvice = referenceKnowledge.filter((item) =>
-    ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase()))
+    ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase()) &&
+    ![...sharedService, ...sharedPairing].some((advice) => advice.text === item.text))
   const observationFormOpen = isAddingObservation || editingObservation !== null
 
   return (
@@ -383,6 +386,15 @@ export function WinePersonalGuidancePanel({
         </Notice>
       ) : null}
 
+      {sharedPairing.length ? <details className="wine-serving__explanation">
+        <summary>{t("Documentary food-pairing ideas")}</summary>
+        <ul>{sharedPairing.map((advice, index) => <li key={`${advice.scope}-${index}`}>
+          <strong>{t(advice.published ? "Published reference" : "Shared editorial estimate")}</strong> · {advice.text}
+          {advice.language && !advice.language.toLowerCase().startsWith(language.toLowerCase())
+            ? ` ${t("No translation is available in your language. The original is shown.")}` : null}
+          {advice.sources.length ? <small> · {t("Sources")}: {advice.sources.join(", ")}</small> : null}
+        </li>)}</ul>
+      </details> : null}
       {editorialPairings.length ? <details className="wine-serving__explanation">
         <summary>{t("Documentary food-pairing ideas")}</summary>
         <p>{t("These are structural hypotheses, not confirmed tastings.")}</p>
@@ -397,7 +409,7 @@ export function WinePersonalGuidancePanel({
         <summary>{t("Documentary serving and pairing context")}</summary>
         <p>{t("Documentation is for context only; it is not an approved recommendation.")}</p>
         <ul>{documentaryAdvice.map((item, index) => <li key={`${item.scope}-${index}`}>
-          <strong>{t(item.published ? "Published reference" : "Unpublished documentation")}</strong> · {item.text}
+          <strong>{t(item.published ? "Published reference" : item.editorialShared ? "Shared editorial estimate" : "Unpublished documentation")}</strong> · {item.text}
           {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
             {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}
           </li>)}</ul></details> : null}
@@ -414,10 +426,12 @@ export function WinePersonalGuidancePanel({
                   {override ? t("Your serving guidance") : t("Serving estimate")}
                 </h3>
               </div>
-              {serving || editorialService ? (
+              {serving || editorialService || sharedService.length ? (
                 <span className="wine-serving__source">
                   {override
                     ? t("Owner-adjusted")
+                    : sharedService.length
+                      ? t(sharedService[0].published ? "Published reference" : "Shared editorial estimate")
                     : editorialService
                       ? t("Documentary service estimate")
                     : t(`${model?.confidenceLabel ?? "Unknown"} confidence`)}
@@ -425,7 +439,11 @@ export function WinePersonalGuidancePanel({
               ) : null}
             </div>
 
-            {editorialService?.service ? <div>
+            {sharedService.length ? <div>{sharedService.map((advice, index) => <p key={`${advice.scope}-${index}`}>
+              {advice.text}{advice.language && !advice.language.toLowerCase().startsWith(language.toLowerCase())
+                ? ` ${t("No translation is available in your language. The original is shown.")}` : null}
+              {advice.sources.length ? <small> · {t("Sources")}: {advice.sources.join(", ")}</small> : null}
+            </p>)}</div> : editorialService?.service ? <div>
               <p>{t("Documentary service estimate")}</p>
               <dl className="wine-serving__summary"><div><dt>{t("Temperature")}</dt>
                 <dd>{editorialService.service.temperatureMinC}–{editorialService.service.temperatureMaxC} °C</dd></div>

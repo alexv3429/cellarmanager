@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { getWineLibraryKnowledge } from "./wineLibraryKnowledge"
-import { getCommonSubjectFacts, getPublishedCommonSubjectFacts } from "./commonLibraryFacts"
+import { getCommonSubjectFacts, getPublishedCommonSubjectFacts, getSharedEditorialSubjectFacts } from "./commonLibraryFacts"
 import { getCommonLibrarySubject, searchCommonLibrary } from "./commonLibrary"
 import { exportFullProfileExchange, getReviewedProfileMappings, listFullProfileExchanges } from "./drinkingWindowProfileExchange"
 import { getWineMaturity } from "./wineMaturity"
 import { getHouseholdProducerSources } from "./householdProducerPreferences"
 import type { WineCatalogEntry } from "./wineCatalog"
 
-vi.mock("./commonLibraryFacts", () => ({ getCommonSubjectFacts: vi.fn(), getPublishedCommonSubjectFacts: vi.fn() }))
+vi.mock("./commonLibraryFacts", () => ({ getCommonSubjectFacts: vi.fn(), getPublishedCommonSubjectFacts: vi.fn(), getSharedEditorialSubjectFacts: vi.fn() }))
+vi.mock("./supabase", () => ({ supabase: { rpc: vi.fn(async () => ({ data: {}, error: null })) } }))
 vi.mock("./commonLibrary", () => ({ getCommonLibrarySubject: vi.fn(), searchCommonLibrary: vi.fn() }))
 vi.mock("./drinkingWindowProfileExchange", () => ({ exportFullProfileExchange: vi.fn(), getReviewedProfileMappings: vi.fn(), listFullProfileExchanges: vi.fn() }))
 vi.mock("./wineMaturity", () => ({ getWineMaturity: vi.fn() }))
@@ -26,6 +27,7 @@ beforeEach(() => {
     context: { producerId: "producer", producerName: "Example", productId: "product", productName: "Hill",
       regionId: "region", regionName: "Example region", appellationId: "appellation", appellationName: "Example appellation" } } } as never)
   vi.mocked(getPublishedCommonSubjectFacts).mockResolvedValue(empty)
+  vi.mocked(getSharedEditorialSubjectFacts).mockResolvedValue(empty)
   vi.mocked(getCommonSubjectFacts).mockResolvedValue(empty)
   vi.mocked(searchCommonLibrary).mockImplementation(async (kind) => ({ hasMore: false, items: [{
     id: kind === "region" ? "region" : "appellation", kind: kind as "region" | "appellation",
@@ -48,6 +50,19 @@ describe("wine library knowledge", () => {
     expect(getPublishedCommonSubjectFacts).toHaveBeenCalledTimes(5)
     expect(getCommonSubjectFacts).not.toHaveBeenCalled()
     expect(listFullProfileExchanges).not.toHaveBeenCalled()
+    expect(exportFullProfileExchange).not.toHaveBeenCalled()
+  })
+
+  it("makes authorized editorial facts available without reading curator-only documents", async () => {
+    vi.mocked(getSharedEditorialSubjectFacts).mockImplementation(async (kind) => kind === "producer" ? {
+      hasMore: false, items: [{ status: "editorial", published: false, color: null, firstVintage: null,
+        lastVintage: null, language: "fr", values: [{ label: "Style", value: "Estimation éditoriale" }],
+        sources: [{ name: "Profil éditorial", url: null }] }] as never,
+    } : empty)
+    const { items } = await getWineLibraryKnowledge(wine, false)
+    expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ text: "Estimation éditoriale",
+      editorialShared: true, published: false, reviewed: false })]))
+    expect(getCommonSubjectFacts).not.toHaveBeenCalled()
     expect(exportFullProfileExchange).not.toHaveBeenCalled()
   })
 

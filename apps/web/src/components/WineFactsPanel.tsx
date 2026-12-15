@@ -570,7 +570,7 @@ export function WineFactsPanel({
               {referenceGrapes.length > 0 ? <div>
                 <small>{t("Grapes from shared knowledge")}</small>
                 <ul className="wine-facts__tags">{referenceGrapes.map((item) => <li key={`${item.scope}-${item.text}`}>
-                  {item.text} · {item.published ? t("Published reference") : item.reviewed ? t("Reviewed, not published") : t("Unreviewed documentation")}
+                  {item.text} · {item.published ? t("Published reference") : item.editorialShared ? t("Shared editorial estimate") : item.reviewed ? t("Reviewed, not published") : t("Unreviewed documentation")}
                   {item.provisionalIdentity ? <> · {t("Unconfirmed exact documentary match")}</> : null}
                   {item.sources.length ? <details><summary>{t("Sources")}</summary><ul>{item.sources.map((source) => <li key={`${source.name}-${source.url}`}>
                     {source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.name}</a> : source.name}

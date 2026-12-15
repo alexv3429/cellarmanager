@@ -1,4 +1,4 @@
-import { getCommonSubjectFacts, getPublishedCommonSubjectFacts, type CommonFact } from "./commonLibraryFacts"
+import { getCommonSubjectFacts, getPublishedCommonSubjectFacts, getSharedEditorialSubjectFacts, type CommonFact } from "./commonLibraryFacts"
 import { getCommonLibrarySubject, searchCommonLibrary, type CommonSubjectKind } from "./commonLibrary"
 import { exportFullProfileExchange, getReviewedProfileMappings, listFullProfileExchanges } from "./drinkingWindowProfileExchange"
 import { getWineMaturity } from "./wineMaturity"
@@ -13,6 +13,7 @@ export interface WineKnowledgeItem {
   language: string | null
   published: boolean
   reviewed: boolean
+  editorialShared?: boolean
   provisionalIdentity?: boolean
   window?: { firstTrialYear: number; bestStartYear: number; bestEndYear: number }
   service?: { temperatureMinC: number; temperatureMaxC: number; aerationMinMinutes: number | null; aerationMaxMinutes: number | null }
@@ -46,7 +47,7 @@ function factItems(subject: Subject, fact: CommonFact, wine: WineCatalogEntry): 
       (fact.lastVintage !== null && wine.vintage > fact.lastVintage))) return []
   if (subject.kind === "package") return []
   return fact.values.map((value) => ({ scope: subject.kind as KnowledgeScope, category: value.label,
-    text: value.value, language: fact.language ?? null, published: fact.published, reviewed: fact.status === "reviewed",
+    text: value.value, language: fact.language ?? null, published: fact.published, reviewed: fact.status === "reviewed", editorialShared: fact.status === "editorial",
     sources: fact.sources.map((source) => ({ name: source.name, url: safeUrl(source.url) })) }))
 }
 
@@ -182,7 +183,21 @@ function producerProfileItems(document: RecordValue, mappedCuvee: string | undef
   return items
 }
 
-/** Read only: private drafts are requested only for a curator, never published or applied. */
+function uniqueKnowledge(items: WineKnowledgeItem[]): WineKnowledgeItem[] {
+  const unique = new Map<string, WineKnowledgeItem>()
+  for (const item of items) {
+    const key = `${item.scope}|${item.category}|${item.dishKey ?? ""}|${normalized(item.text)}|${item.service ? JSON.stringify(item.service) : ""}|${item.window ? `${item.window.firstTrialYear}-${item.window.bestStartYear}-${item.window.bestEndYear}` : ""}`
+    const old = unique.get(key)
+    if (!old || (!old.published && item.published)) unique.set(key, item)
+    else if (!old.published && !item.published) {
+      const sources = new Map([...old.sources, ...item.sources].map((source) => [`${source.name}|${source.url}`, source]))
+      unique.set(key, { ...old, reviewed: old.reviewed || item.reviewed, editorialShared: old.editorialShared || item.editorialShared, sources: [...sources.values()] })
+    }
+  }
+  return [...unique.values()]
+}
+
+/** Read only: private drafts are requested only for a curator. */
 export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate: boolean, canManageCellar = false): Promise<{ items: WineKnowledgeItem[]; partial: boolean }> {
   let partial = false
   const attempt = async <T>(request: Promise<T>, fallback: T): Promise<T> => {
@@ -198,6 +213,19 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
   add("appellation", context?.appellationId, context?.appellationName)
   add("producer", context?.producerId, context?.producerName)
   add("product", context?.productId, context?.productName)
+  if (!context?.regionId || !context?.producerId || (!context?.appellationId && !!wine.appellation) ||
+      (!context?.productId && !!wine.cuvee) || (wine.vintage !== null && wine.wine_reference_type !== "release")) {
+    const identity = await attempt((async () => {
+      const { supabase } = await import("./supabase")
+      const result = await supabase.rpc("get_wine_editorial_identity", { p_wine_id: wine.id })
+      if (result.error) throw new Error(result.error.message)
+      return object(result.data)
+    })(), {})
+    for (const [kind, field] of [["region", "region"], ["appellation", "appellation"], ["producer", "producer"], ["product", "product"]] as const) {
+      if (!subjects.some((item) => item.kind === kind)) add(kind, valueText(identity[`${field}_id`]), valueText(identity[`${field}_name`]))
+    }
+    if (!subjects.some((item) => item.kind === "release")) add("release", valueText(identity.release_id), String(wine.vintage ?? ""))
+  }
   if (wine.wine_reference_type === "release" && context?.productId && wine.wine_reference_id) add("release", wine.wine_reference_id, String(wine.vintage ?? ""))
 
   // The maturity resolver requires a complete identity. A linked product can
@@ -233,9 +261,12 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
   // expired. Only the public reader determines what may be called published.
   const emptyPage = { items: [], hasMore: false }
   const pages = await Promise.all(subjects.map((subject) => attempt(getPublishedCommonSubjectFacts(subject.kind, subject.id), emptyPage)))
+  const editorialPages = await Promise.all(subjects.map((subject) => attempt(getSharedEditorialSubjectFacts(subject.kind, subject.id), emptyPage)))
+  if (editorialPages.some((page) => page.hasMore)) partial = true
   if (pages.some((page) => page.hasMore)) partial = true
   const items = pages.flatMap((page, index) => page.items.flatMap((fact) => factItems(subjects[index], fact, wine)))
-  if (!canCurate) return { items, partial }
+  items.push(...editorialPages.flatMap((page, index) => page.items.flatMap((fact) => factItems(subjects[index], fact, wine))))
+  if (!canCurate) return { items: uniqueKnowledge(items), partial }
 
   const draftPages = await Promise.all(subjects.map((subject) => attempt(getCommonSubjectFacts(subject.kind, subject.id), emptyPage)))
   if (draftPages.some((page) => page.hasMore)) partial = true
@@ -275,15 +306,5 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
     const inferred = !product ? exactDocumentCuvee(doc, wine) : undefined
     return producerProfileItems(doc, mapped.length === 1 ? mapped[0][0] : inferred, wine, Boolean(inferred))
   })(), [])))
-  const unique = new Map<string, WineKnowledgeItem>()
-  for (const item of [...items, ...documents.flat(), ...producerDocuments.flat()]) {
-    const key = `${item.scope}|${item.category}|${item.dishKey ?? ""}|${normalized(item.text)}|${item.service ? JSON.stringify(item.service) : ""}|${item.window ? `${item.window.firstTrialYear}-${item.window.bestStartYear}-${item.window.bestEndYear}` : ""}`
-    const old = unique.get(key)
-    if (!old || (!old.published && item.published)) unique.set(key, item)
-    else if (!old.published && !item.published) {
-      const sources = new Map([...old.sources, ...item.sources].map((source) => [`${source.name}|${source.url}`, source]))
-      unique.set(key, { ...old, reviewed: old.reviewed || item.reviewed, sources: [...sources.values()] })
-    }
-  }
-  return { items: [...unique.values()], partial }
+  return { items: uniqueKnowledge([...items, ...documents.flat(), ...producerDocuments.flat()]), partial }
 }
