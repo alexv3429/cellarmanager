@@ -22,7 +22,7 @@ select set_config('test.producer',(public.import_drinking_window_profile_exchang
  "producer":{"name":"Domaine Synthetic Helios","country":"France","region":"Synthetic Aurelia Valley",
  "aliases":["Synthetic Helios"]},"cuvees":[{"id":"lune","name":"Synthetic Lune",
  "region":"Synthetic Aurelia Valley","appellation":"Synthetic Aurelia Cru","color":"red",
- "identity_status":"source_supported","aliases":["Synthetic Lune Speciale","Synthetic Old Lune"],
+ "identity_status":"source_supported","aliases":["Synthetic Lune Speciale","Synthetic Old Lune","Old Lune"],
  "name_history":[{"name":"Synthetic Old Lune","through_vintage":2020}],"grape":"Gamay","source_ids":["source"]},
  {"id":"missing-source","name":"Synthetic Unverified Star","region":"Synthetic Aurelia Valley",
  "appellation":"Synthetic Aurelia Cru","color":"red","identity_status":"source_supported","source_ids":["absent"]}],
@@ -57,6 +57,8 @@ select is((select count(*)::integer from public.wine_reference_aliases where ali
  'A non-conflicting current cuvée alias is retained');
 select is((select count(*)::integer from public.wine_reference_aliases where alias_value='Synthetic Old Lune'),0,
  'A dated historical name is not stored as a timeless alias');
+select is((select count(*)::integer from public.wine_reference_aliases where alias_value='Old Lune'),0,
+ 'A shortened historical name is not stored as a timeless alias');
 select is((select count(*)::integer from private.common_library_profile_identity_decisions where exchange_id=current_setting('test.producer')::uuid),0,
  'Automatic intake does not manufacture a reviewed identity decision');
 select is((select count(*)::integer from private.common_library_profile_canonical_intake where exchange_id=current_setting('test.producer')::uuid),3,

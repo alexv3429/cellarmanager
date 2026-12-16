@@ -166,7 +166,7 @@ begin
             where jsonb_typeof(a.value)='string' and length(private.normalize_wine_reference_text(a.value#>>'{}'))>=5
               and not exists(select 1 from jsonb_array_elements(case
               when jsonb_typeof(c->'name_history')='array' then c->'name_history' else '[]'::jsonb end) h
-              where private.normalize_wine_reference_text(h->>'name')=private.normalize_wine_reference_text(a.value#>>'{}'))),0)) score
+              where private.common_library_identity_name_score(h->>'name',a.value#>>'{}',false)>=0.93)),0)) score
         from public.wine_reference_products q where q.producer_id=v_producer
           and not exists(select 1 from public.wine_reference_supersessions s where s.predecessor_entity_id=q.id)) scores;
       if v_count<>1 or coalesce(v_max-v_second,1)<0.10 then v_product:=null; end if;
@@ -193,7 +193,7 @@ begin
       if length(v_norm)<4 or exists(select 1 from public.wine_reference_products q where q.id=v_product
           and private.normalize_wine_reference_text(q.canonical_name)=v_norm)
         or exists(select 1 from jsonb_array_elements(case when jsonb_typeof(c->'name_history')='array' then c->'name_history' else '[]'::jsonb end) h
-          where private.normalize_wine_reference_text(h->>'name')=v_norm)
+          where private.common_library_identity_name_score(h->>'name',v_name,false)>=0.93)
         or exists(select 1 from public.wine_reference_products q where q.producer_id=v_producer and q.id<>v_product
           and private.normalize_wine_reference_text(q.canonical_name)=v_norm)
         or exists(select 1 from public.wine_reference_aliases q join public.wine_reference_products x on x.id=q.entity_id
