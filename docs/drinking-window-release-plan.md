@@ -2821,3 +2821,18 @@ were identical before and after the change; the paged result contained the same
 The additional migration `20261216120000_optimize_reference_matching.sql` must
 be applied before deploying the client that uses the new page RPC. Local timings
 do not guarantee a production duration; verify the deployed path after release.
+
+## 2026-12-16 — Refresh already authorized editorial profiles
+
+The owner authorized automatic reuse of existing editorial-sharing grants.
+The proposed server job processes only unchanged archived profiles with a
+matching existing authorization, using the existing curator-gated preparation
+path and PostgreSQL scheduler. An operational record identifies the original
+authorizer and the automatic execution; it is not a new editorial review or
+publication. Changing a preparation or matching function changes the processing
+generation and makes authorized profiles eligible for a bounded, idempotent
+refresh. Unapproved documents remain private, and repeated failures are recorded
+without publishing or fabricating evidence. Migration
+`20261216130000_refresh_authorized_editorial_profiles.sql` adds the job and its
+private progress tracking; production counts and actual outcomes must be checked
+after it runs.

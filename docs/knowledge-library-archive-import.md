@@ -300,3 +300,18 @@ compte des écritures intervenues depuis la sauvegarde.
 - Ajouter une administration et une recherche ergonomiques pour les documents.
 - Affiner le rapprochement des sources, leurs droits et leur indépendance ; ne
   pas déduire une approbation de l'import ou de la présence de plusieurs liens.
+
+## Actualisation des profils déjà autorisés
+
+Le traitement serveur réutilise uniquement les profils dont l'autorisation de
+partage et l'empreinte correspondent toujours au document archivé. Il utilise le
+planificateur PostgreSQL existant, par petits lots ; aucune réimportation ni
+nouvelle validation éditoriale n'est effectuée. L'exécution automatique est
+tracée séparément de l'autorisation initiale, sans exposer les documents ou
+accorder de nouveaux droits aux utilisateurs.
+
+Une empreinte des fonctions de préparation et de rapprochement déclenche une
+nouvelle actualisation lorsque ces mécanismes changent. Les tentatives sont
+idempotentes ; les échecs sont conservés sans contenu privé et limités à trois
+essais par version du mécanisme. Les cas non traitables restent visibles pour
+diagnostic plutôt que d'être silencieusement validés ou publiés.
