@@ -765,6 +765,7 @@ export async function getHouseholdMaturityOverview(
   const items: MaturityOverviewItem[] = []
   const seenWines = new Set<string>()
   let cursor: string | null = null
+  let pageCursors: string[] | null = null
 
   do {
     const page = record(await rpcResult(
@@ -782,9 +783,42 @@ export async function getHouseholdMaturityOverview(
       seenWines.add(item.wineId)
       items.push(item)
     }
+    if (cursor === null && page.page_cursors != null) {
+      if (!Array.isArray(page.page_cursors)) throw new Error("Invalid maturity response: overview pagination")
+      pageCursors = page.page_cursors.map((value) => text(value, "overview cursor"))
+      if ((pageCursors[0] ?? null) !== next || pageCursors.some((value, index) => index > 0 && value <= pageCursors![index - 1])) {
+        throw new Error("Invalid maturity response: overview pagination")
+      }
+      break
+    }
     cursor = next
   } while (cursor !== null)
 
+  if (pageCursors) {
+    // Bound parallelism: the server supplies a stable page manifest and each
+    // request still enforces the household's normal authorisation.
+    for (let offset = 0; offset < pageCursors.length; offset += 4) {
+      const slice = pageCursors.slice(offset, offset + 4)
+      const pages = await Promise.all(slice.map(async (after) => record(await rpcResult(
+        "get_household_maturity_overview_page",
+        { p_household_id: householdId, p_after: after, p_limit: 40 },
+        rpcClient,
+      ), "overview page")))
+      for (let index = 0; index < pages.length; index += 1) {
+        const page = pages[index]
+        const current = parseMaturityOverview(page.items)
+        const next = optionalText(page.next_cursor, "overview cursor")
+        if (current.length === 0 || current.length > 40 || next !== (pageCursors[offset + index + 1] ?? null)) {
+          throw new Error("Invalid maturity response: overview pagination")
+        }
+        for (const item of current) {
+          if (seenWines.has(item.wineId)) throw new Error("Invalid maturity response: duplicate overview wine")
+          seenWines.add(item.wineId)
+          items.push(item)
+        }
+      }
+    }
+  }
   return items
 }
 
