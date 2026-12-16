@@ -368,6 +368,29 @@ describe("maturity RPC boundary", () => {
       .rejects.toThrow("overview pagination")
   })
 
+  it("loads a server page manifest concurrently without reordering or skipping wines", async () => {
+    const item = (wineId: string) => ({
+      assessment_reason: null, best_end_year: null, best_start_year: null,
+      calculated_at: null, confidence: null, confidence_label: null,
+      demand_status: null, drink_by_year: null, feedback_verdict: null,
+      first_trial_year: null, headline: null, is_override: false,
+      move_message: null, move_needed: false, profile_layers: [], profile_warnings: [],
+      projection_id: null, specificity: null, state: null, state_label: null,
+      storage_purpose: null, urgency: null, urgency_score: 0, wine_id: wineId,
+    })
+    const rpc = vi.fn(async (_name: string, args: { p_after: string | null }) => {
+      if (args.p_after === null) return { data: { items: [item("wine-1")], next_cursor: "cursor-1", page_cursors: ["cursor-1", "cursor-2"] }, error: null }
+      if (args.p_after === "cursor-1") return { data: { items: [item("wine-2")], next_cursor: "cursor-2" }, error: null }
+      return { data: { items: [item("wine-3")], next_cursor: null }, error: null }
+    })
+    await expect(getHouseholdMaturityOverview("household-1", { rpc })).resolves.toMatchObject([
+      { wineId: "wine-1" }, { wineId: "wine-2" }, { wineId: "wine-3" },
+    ])
+    expect(rpc).toHaveBeenCalledTimes(3)
+    const invalid = vi.fn().mockResolvedValue({ data: { items: [item("wine-1")], next_cursor: "cursor-1", page_cursors: ["cursor-2"] }, error: null })
+    await expect(getHouseholdMaturityOverview("household-1", { rpc: invalid })).rejects.toThrow("overview pagination")
+  })
+
   it("keeps a precise explanation when a range was not calculated", () => {
     const result = parseWineMaturity({
       assessment_reason: "appellation-color-conflict",

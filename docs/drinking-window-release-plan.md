@@ -1,5 +1,35 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-16 — Recommendation integration corrections
+
+This targeted follow-up accepts the existing producer exchange's explicitly
+non-vintage-specific editorial structure formats, retaining their identity,
+colour, source and uncertainty checks. The existing authorized-profile job
+notices the changed preview function and can prepare already authorized
+profiles again; this is not an editorial approval or publication. A unique
+canonical product/vintage resolves its release, and an exact release can match
+when the household has no appellation recorded, but not when an appellation
+contradicts the reference. Existing personal and approved windows keep priority.
+Only authorized rows participate in editorial ranking, so an unrelated
+private draft cannot hide a valid shared fallback.
+
+Mixed storage is compatible with either purpose and no longer automatically
+triggers a move; a move also requires an active compatible destination.
+Maturity pages filter legacy projections before constructing
+the response and the client loads a bounded number of pages concurrently. The
+page manifest is an additive API field; clients and servers without it retain
+the sequential fallback. The SQL migration must be applied for the new library
+and storage behaviour; the frontend can run against the older API until then.
+The existing scheduler processes up to five authorized profiles per minute,
+prioritizing previously processed producer structures. Pairing preselects
+potential identities and checks authorized revision fingerprints once within
+each request; personal decisions and provenance are still enforced. On an
+isolated copy, 181 existing producer structures were prepared without exposing
+documents, and a complete pairing request returned in 5.8 seconds under the
+existing eight-second limit. On that copy, 222 of 799 stocked wines had at
+least one structure trait available to the scorer. Actual production timings
+and coverage may differ.
+
 ## Editorial explanation correction — 13 December 2026
 
 The focused follow-up preserves window identity, historical approvals and
