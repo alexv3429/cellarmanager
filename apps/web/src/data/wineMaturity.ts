@@ -762,13 +762,30 @@ export async function getHouseholdMaturityOverview(
   householdId: string,
   rpcClient?: RpcClient,
 ): Promise<MaturityOverviewItem[]> {
-  return parseMaturityOverview(
-    await rpcResult(
-      "get_household_maturity_overview",
-      { p_household_id: householdId },
+  const items: MaturityOverviewItem[] = []
+  const seenWines = new Set<string>()
+  let cursor: string | null = null
+
+  do {
+    const page = record(await rpcResult(
+      "get_household_maturity_overview_page",
+      { p_household_id: householdId, p_after: cursor, p_limit: 40 },
       rpcClient,
-    ),
-  )
+    ), "overview page")
+    const current = parseMaturityOverview(page.items)
+    const next = optionalText(page.next_cursor, "overview cursor")
+    if (current.length > 40 || (next !== null && (current.length === 0 || (cursor !== null && next <= cursor)))) {
+      throw new Error("Invalid maturity response: overview pagination")
+    }
+    for (const item of current) {
+      if (seenWines.has(item.wineId)) throw new Error("Invalid maturity response: duplicate overview wine")
+      seenWines.add(item.wineId)
+      items.push(item)
+    }
+    cursor = next
+  } while (cursor !== null)
+
+  return items
 }
 
 export async function getWineMaturity(

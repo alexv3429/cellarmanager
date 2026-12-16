@@ -22,6 +22,11 @@ application has multiple users.
   manually rather than repeating completed work.
 - Do not introduce additional validation processes without a demonstrated need.
   The owner merges pull requests manually; never merge on their behalf.
+- For future changes, use the simplest practical delivery sequence: develop,
+  run tests and CI, have the owner merge the PR, deploy automatically (including
+  migrations where technically possible), then verify the running application.
+  Automate recurring delivery operations where safe, while preserving data
+  integrity; do not launch a separate automation project solely for this rule.
 
 ## Common wine reference and identity matching
 

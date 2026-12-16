@@ -2803,3 +2803,21 @@ limit. The additional proposed migration is
 `20261216110000_common_library_profile_canonical_intake.sql`; neither migration
 in this PR has been applied remotely. Production activation and replay of
 existing owned profiles require a separate authorized operation.
+
+## 2026-12-16 — Maturity overview performance correction
+
+The production household overview exceeded its request deadline after the
+matching migrations. This focused correction reuses the already resolved wine
+context within one overview, avoids repeated fingerprint and classified-climat
+searches, and accumulates results without repeatedly copying a growing JSON
+array. The existing identity, conflict, private preference and date rules remain
+in force. The web client retrieves large overviews in bounded pages rather than
+raising the database timeout; the original RPC remains available for existing
+clients. Pages are household-authorized and never expose the internal context.
+
+On an isolated copy containing the editorial profiles, all 811 overview entries
+were identical before and after the change; the paged result contained the same
+811 entries across 21 pages. One 40-wine page took about 0.7 seconds locally.
+The additional migration `20261216120000_optimize_reference_matching.sql` must
+be applied before deploying the client that uses the new page RPC. Local timings
+do not guarantee a production duration; verify the deployed path after release.
