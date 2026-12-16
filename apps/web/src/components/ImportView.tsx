@@ -56,8 +56,14 @@ import {
 import {
   matchCsvWines,
   summarizeCsvWineMatching,
+  type CsvWineMatchResult,
   type CsvWineMatchClassification,
 } from "../data/csvWineMatching"
+import {
+  applyCsvCommonLibraryMatches,
+  hasCommonLibraryImportCandidates,
+  previewCsvCommonLibraryMatches,
+} from "../data/csvCommonLibraryMatching"
 import {
   formatWineVolume,
   type WineCatalogEntry,
@@ -622,7 +628,7 @@ export function ImportWorkspace({
     [cleanedRows],
   )
 
-  const matchingResults = useMemo(
+  const baseMatchingResults = useMemo(
     () =>
       matchCsvWines(
         cleanedRows,
@@ -631,6 +637,38 @@ export function ImportWorkspace({
       ),
     [catalogWines, cleanedRows, householdId],
   )
+
+  const [commonMatching, setCommonMatching] = useState<{
+    input: CsvWineMatchResult[]
+    catalog: WineCatalogEntry[]
+    household: string
+    results: CsvWineMatchResult[] | null
+    failed: boolean
+  } | null>(null)
+  const needsCommonMatching = isOnline && cleaningSummary.issueCount === 0 &&
+    catalogWines.some((wine) => wine.household_id === householdId && !wine.merged_into_wine_id) &&
+    hasCommonLibraryImportCandidates(baseMatchingResults)
+  const commonMatchingIsCurrent = commonMatching?.input === baseMatchingResults &&
+    commonMatching.catalog === catalogWines && commonMatching.household === householdId
+  const commonMatchingPending = needsCommonMatching && (!commonMatchingIsCurrent || commonMatching?.results === null && !commonMatching.failed)
+  const commonMatchingFailed = needsCommonMatching && commonMatchingIsCurrent && !!commonMatching?.failed
+
+  useEffect(() => {
+    if (!needsCommonMatching) return
+    let active = true
+    setCommonMatching({ input: baseMatchingResults, catalog: catalogWines, household: householdId, results: null, failed: false })
+    void previewCsvCommonLibraryMatches(householdId, baseMatchingResults)
+      .then((matches) => applyCsvCommonLibraryMatches(baseMatchingResults, matches, catalogWines, householdId))
+      .then((results) => {
+        if (active) setCommonMatching({ input: baseMatchingResults, catalog: catalogWines, household: householdId, results, failed: false })
+      })
+      .catch(() => {
+        if (active) setCommonMatching({ input: baseMatchingResults, catalog: catalogWines, household: householdId, results: null, failed: true })
+      })
+    return () => { active = false }
+  }, [baseMatchingResults, catalogWines, householdId, needsCommonMatching])
+
+  const matchingResults = commonMatchingIsCurrent && commonMatching?.results ? commonMatching.results : baseMatchingResults
 
   const matchingSummary = useMemo(
     () => summarizeCsvWineMatching(matchingResults),
@@ -1362,6 +1400,10 @@ export function ImportWorkspace({
               message:
                 "Resolve the catalog loading error before matching wines. No bottles have been imported.",
             }
+          : commonMatchingPending
+            ? { buttonLabel: t("Checking shared identities…"), message: t("Shared wine identities are being checked before import. No bottles have been imported.") }
+          : commonMatchingFailed
+            ? { buttonLabel: t("Shared identity check unavailable"), message: t("The shared identity check failed. Reconnect or refresh before importing; no bottles have been imported.") }
           : storageIsLoading
             ? {
                 buttonLabel: "Waiting for cellar storage",

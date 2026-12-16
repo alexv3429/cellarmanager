@@ -48,7 +48,9 @@ select is((select lineage.producer_id::text from public.wines wine,
 select is((select lineage.product_id::text from public.wines wine,
     lateral private.drinking_window_wine_reference_lineage(wine) lineage
     where wine.id = '00000000-0000-4000-8000-000000009721'), null,
-    'Producer preference does not guess a cuvée');
+    'A village label does not silently identify a classified cuvée');
+select is((select wine_reference_id from public.wines where id='00000000-0000-4000-8000-000000009721'),null::uuid,
+    'Automatic inference does not replace the household wine or its decisions');
 
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000009702';

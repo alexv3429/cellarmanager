@@ -64,6 +64,40 @@ canonical cuvées, vintages, formats and permitted associated facts from this
 library. A user can always create a wine that is missing or unresolved, and
 that action alone cannot create a shared canonical fact.
 
+## Canonical graph and contextual correspondence
+
+The common reference is an evolving graph of stable canonical entities and
+relationships: countries, regions, appellations, classifications, producers,
+cuvées, named sites, grapes and vintages, together with the formats and
+oenological knowledge already covered by this decision. These concepts reuse
+the existing SQL identities and relations. An imported profile contributes to
+the graph; neither a JSON file nor LWIN is a prerequisite for an identity.
+
+Identity resolution combines evidence rather than treating independent synonym
+dictionaries as the whole model. Names, aliases, abbreviations and spelling are
+considered alongside geographic and wine relationships, producer–cuvée–
+appellation associations, classifications, named sites and discriminating
+characteristics. Sufficiently convergent evidence may establish a reliable
+match despite an absent or approximate input; a meaningful contradiction or
+genuine ambiguity must stop an automatic association. Scores are not proof.
+
+Canonical identities, reusable common correspondences and private user or
+household correspondences are distinct. A personal correction never becomes a
+global association automatically. A confirmed mapping is remembered at the
+appropriate level—producer, appellation, cuvée or multi-entity context—and a
+producer mapping is not unnecessarily restricted to one vintage or format.
+Confirmed private decisions, user preferences and data remain protected.
+
+These principles apply consistently to existing wines, manual entry, cellar
+imports and future library contributions. Reliable matches should be transparent;
+only genuinely ambiguous cases should need user action. The existing consumption,
+pairing, service and placement engines consume applicable knowledge at the most
+specific valid scope, respecting personal choices and provenance. This is the
+target architecture, not a claim that every entity type, matching path or
+recommendation engine already implements all of it. Remaining gaps should be
+addressed through small extensions of existing PostgreSQL mechanisms, not a
+second catalogue or an unnecessary technology dependency.
+
 ## Implementation and compatibility
 
 The [source audit](../shared-reference-library-audit.md) maps existing SQL,

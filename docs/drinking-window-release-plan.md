@@ -2763,3 +2763,76 @@ unreviewed contributions where identities are established. It does not change
 window selection, publish any reference, change private dates or require a
 database migration. Knowledge without a safe identity match remains hidden;
 translations unavailable in the imported content are identified as such.
+
+## 2026-12-16 — Common-library identity matching
+
+This post-Gate-5 follow-up proposes a conservative, read-through identity
+matcher for existing wines, additions, imports and owned editorial profiles.
+Confirmed cellar decisions and published or private windows remain unchanged;
+ambiguous matches are not automatically accepted. On an isolated copy of 805
+wines, cuvée identities increased from 80 to 153 without changing the selected
+window counts. Preparing the 187 owned profiles again added nine structured
+facts and no windows. The 20 automatic matches among 46 previously known
+identities agreed; the remaining 26 were not automatically matched. These
+figures are not a precision estimate for unreviewed new matches.
+
+The proposed migration was replayed on a fresh isolated database and the full
+SQL, web and concurrency suites passed locally. It is not applied remotely.
+Production requires the usual separately authorized migration and deployment;
+preparing previously archived profiles again with `--share-existing` is needed
+to use their additional matches. Unavailable identities, unsupported profile
+data and the existing maturity-calculation latency remain limitations.
+
+The same PR now also proposes canonical intake of identities from explicitly
+authorized editorial profiles, without requiring an existing LWIN. It reuses
+unambiguous canonical names and aliases; sufficiently precise missing producers,
+cuvées, regions, appellations and documented vintages use the existing SQL
+reference graph. Provenance is linked to the existing profile exchange. Dated
+historical names are not turned into timeless aliases; ambiguous, conflicting or
+insufficiently sourced identities remain unresolved. No review or third-party
+rights decision is invented. Existing curator decisions and private cellar data
+retain priority.
+
+On an isolated copy, preparing the 187 existing owned profiles associated 31
+producer, 250 product, 108 appellation, 10 region and 505 vintage profile keys
+with canonical entities. This includes reused identities, not just creations.
+The repeat prepared 448 facts and 283 windows in that simulation; these are
+editorial estimates, not newly approved or published versions. A repeat of the
+largest producer prepared no duplicates and completed under the local eight-second
+limit. The additional proposed migration is
+`20261216110000_common_library_profile_canonical_intake.sql`; neither migration
+in this PR has been applied remotely. Production activation and replay of
+existing owned profiles require a separate authorized operation.
+
+## 2026-12-16 — Maturity overview performance correction
+
+The production household overview exceeded its request deadline after the
+matching migrations. This focused correction reuses the already resolved wine
+context within one overview, avoids repeated fingerprint and classified-climat
+searches, and accumulates results without repeatedly copying a growing JSON
+array. The existing identity, conflict, private preference and date rules remain
+in force. The web client retrieves large overviews in bounded pages rather than
+raising the database timeout; the original RPC remains available for existing
+clients. Pages are household-authorized and never expose the internal context.
+
+On an isolated copy containing the editorial profiles, all 811 overview entries
+were identical before and after the change; the paged result contained the same
+811 entries across 21 pages. One 40-wine page took about 0.7 seconds locally.
+The additional migration `20261216120000_optimize_reference_matching.sql` must
+be applied before deploying the client that uses the new page RPC. Local timings
+do not guarantee a production duration; verify the deployed path after release.
+
+## 2026-12-16 — Refresh already authorized editorial profiles
+
+The owner authorized automatic reuse of existing editorial-sharing grants.
+The proposed server job processes only unchanged archived profiles with a
+matching existing authorization, using the existing curator-gated preparation
+path and PostgreSQL scheduler. An operational record identifies the original
+authorizer and the automatic execution; it is not a new editorial review or
+publication. Changing a preparation or matching function changes the processing
+generation and makes authorized profiles eligible for a bounded, idempotent
+refresh. Unapproved documents remain private, and repeated failures are recorded
+without publishing or fabricating evidence. Migration
+`20261216130000_refresh_authorized_editorial_profiles.sql` adds the job and its
+private progress tracking; production counts and actual outcomes must be checked
+after it runs.

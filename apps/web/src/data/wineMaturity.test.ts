@@ -293,7 +293,7 @@ describe("maturity RPC boundary", () => {
 
   it("loads the compact household overview", async () => {
     const rpc = vi.fn().mockResolvedValue({
-      data: [
+      data: { next_cursor: null, items: [
         {
           assessment_reason: null,
           best_end_year: 2031,
@@ -320,7 +320,7 @@ describe("maturity RPC boundary", () => {
           urgency_score: 55,
           wine_id: "wine-1",
         },
-      ],
+      ] },
       error: null,
     })
 
@@ -336,9 +336,36 @@ describe("maturity RPC boundary", () => {
       },
     ])
     expect(rpc).toHaveBeenCalledWith(
-      "get_household_maturity_overview",
-      { p_household_id: "household-1" },
+      "get_household_maturity_overview_page",
+      { p_household_id: "household-1", p_after: null, p_limit: 40 },
     )
+  })
+
+  it("loads every overview page and rejects repeated cursors", async () => {
+    const item = (wineId: string) => ({
+      assessment_reason: null, best_end_year: null, best_start_year: null,
+      calculated_at: null, confidence: null, confidence_label: null,
+      demand_status: null, drink_by_year: null, feedback_verdict: null,
+      first_trial_year: null, headline: null, is_override: false,
+      move_message: null, move_needed: false, profile_layers: [], profile_warnings: [],
+      projection_id: null, specificity: null, state: null, state_label: null,
+      storage_purpose: null, urgency: null, urgency_score: 0, wine_id: wineId,
+    })
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ data: { items: [item("wine-1")], next_cursor: "cursor-1" }, error: null })
+      .mockResolvedValueOnce({ data: { items: [item("wine-2")], next_cursor: null }, error: null })
+    await expect(getHouseholdMaturityOverview("household-1", { rpc })).resolves.toMatchObject([
+      { wineId: "wine-1" }, { wineId: "wine-2" },
+    ])
+    expect(rpc).toHaveBeenNthCalledWith(2, "get_household_maturity_overview_page", {
+      p_household_id: "household-1", p_after: "cursor-1", p_limit: 40,
+    })
+
+    const repeated = vi.fn()
+      .mockResolvedValueOnce({ data: { items: [item("wine-1")], next_cursor: "cursor-1" }, error: null })
+      .mockResolvedValueOnce({ data: { items: [item("wine-2")], next_cursor: "cursor-1" }, error: null })
+    await expect(getHouseholdMaturityOverview("household-1", { rpc: repeated }))
+      .rejects.toThrow("overview pagination")
   })
 
   it("keeps a precise explanation when a range was not calculated", () => {

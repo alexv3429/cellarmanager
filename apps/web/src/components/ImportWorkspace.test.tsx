@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ImportWorkspace } from "./ImportView"
 import { commitCsvImport } from "../data/csvImportCommit"
 import { saveImportStorageGroup } from "../data/csvImportStorageSetup"
+import * as commonLibraryMatching from "../data/csvCommonLibraryMatching"
 
 vi.mock("./CsvExportPanel", () => ({ CsvExportPanel: () => null }))
 vi.mock("../data/csvImportStorageSetup", async (original) => ({ ...await original<typeof import("../data/csvImportStorageSetup")>(), saveImportStorageGroup: vi.fn() }))
@@ -16,7 +17,7 @@ beforeEach(() => {
   vi.resetAllMocks(); localStorage.clear()
   container = document.createElement("div"); document.body.append(container); root = createRoot(container)
 })
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals() })
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 async function render(overrides: Partial<Parameters<typeof ImportWorkspace>[0]> = {}) {
   await act(async () => root.render(<ImportWorkspace catalogError={null} catalogIsLoading={false} catalogWines={[]}
     deviceId="device" householdId="household" isOnline={true} storageError={null} storageIsLoading={false}
@@ -47,6 +48,20 @@ async function fill(selector: string, value: string) {
 const text = "Producer,Cuvée,Vintage,Color,Bottle format,Quantity,Cellar,Location\nTest,Old,2020,red,75 cl,0,Main,A1\nTest,Current,bad,white,,2,Main,A1\n,,,,,99,,\n"
 
 describe("import workspace row preparation", () => {
+  it("waits for common identity matching and reuses the matched cellar wine", async () => {
+    let resolve!: (value: { recordNumber: number; wineIds: string[] }[]) => void
+    vi.spyOn(commonLibraryMatching, "previewCsvCommonLibraryMatches")
+      .mockImplementation(() => new Promise((done) => { resolve = done }))
+    await render({ catalogWines: [{ id: "known", household_id: "household", producer: "Domaine Astral",
+      cuvee: "Les Caillerets", vintage: 2022, color: "red", format_ml: 750, area: "Bourgogne", appellation: "Volnay" }] })
+    await upload("Producer,Cuvée,Vintage,Color,Bottle format,Quantity\nAstral,Caillerets,2022,red,750,0\n")
+    await click("Checking shared identities…")
+    expect(container.textContent).toContain("Shared wine identities are being checked before import")
+    expect(commitCsvImport).not.toHaveBeenCalled()
+    await act(async () => resolve([{ recordNumber: 2, wineIds: ["known"] }]))
+    expect(container.textContent).toContain("1 existing")
+    expect(button("Continue to import confirmation")).toBeDefined()
+  })
   it("confirms Bar and Frigo separately, waits for synchronized storage and commits only the reviewed destinations", async () => {
     await render({ storageCellars: [], storageLocations: [] })
     await upload("Producer,Cuvée,Color,Bottle format,Quantity,Cellar,Location\nTest,A,red,750,1,Bar,\nTest,B,white,750,2,Bar,Top\nTest,C,red,750,3,Frigo,\nTest,D,red,750,0,Historical,\n")

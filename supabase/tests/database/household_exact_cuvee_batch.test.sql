@@ -102,8 +102,11 @@ select is((select lineage.product_id::text from public.wines wine,
     'The second vintage reuses the cellar-only mapping');
 select is((select count(*)::integer from public.wines wine,
     lateral private.drinking_window_wine_reference_lineage(wine) lineage
-    where wine.id = '00000000-0000-4000-8000-000000009825'), 0,
-    'The same spelling in another household remains unlinked');
+    where wine.id = '00000000-0000-4000-8000-000000009825'), 1,
+    'A shared canonical identity can be inferred independently in another household');
+select is((select count(*)::integer from private.household_cuvee_identity_links
+    where household_id='00000000-0000-4000-8000-000000009811'),0,
+    'Automatic inference never copies another household’s private mapping');
 select is((select count(*)::integer from private.household_cuvee_identity_links
     where household_id = '00000000-0000-4000-8000-000000009810'
       and source_cuvee in ('les charmes', 'chardon')), 0,

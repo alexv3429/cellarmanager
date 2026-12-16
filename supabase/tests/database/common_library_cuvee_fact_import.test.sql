@@ -24,7 +24,11 @@ select set_config('app.cuvee_document',$profile${"format":"cellarmanager.produce
  "import_policy":{"review_required":true,"no_direct_production_publication":true}}$profile$,true);
 select set_config('app.cuvee_exchange',(public.import_drinking_window_profile_exchange(current_setting('app.cuvee_document')::jsonb)->>'id'),true);
 select is(public.preview_common_library_cuvee_fact(current_setting('app.cuvee_exchange')::uuid,'cuvee','grape')->>'status',
- 'missing_identity','An unconfirmed cuvée is not imported');
+ 'ready','An unambiguous canonical cuvée can be prepared without an individual decision');
+select is(public.preview_common_library_cuvee_fact(current_setting('app.cuvee_exchange')::uuid,'cuvee','grape')->>'identity_basis',
+ 'automatic','A proposed automatic cuvée identity is not presented as reviewed');
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.cuvee_exchange')::uuid)->>'producer_id',
+ null,'Preparing an automatic suggestion does not create a reviewed identity');
 -- Identity confirmation is exercised by the existing batch integration suite;
 -- this fixture directly inserts only the reviewed mapping required here.
 alter table private.drinking_window_profile_identity_batches disable trigger record_drinking_window_reviewed_release_anchors;
