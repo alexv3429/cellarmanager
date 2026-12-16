@@ -2763,3 +2763,22 @@ unreviewed contributions where identities are established. It does not change
 window selection, publish any reference, change private dates or require a
 database migration. Knowledge without a safe identity match remains hidden;
 translations unavailable in the imported content are identified as such.
+
+## 2026-12-16 — Common-library identity matching
+
+This post-Gate-5 follow-up proposes a conservative, read-through identity
+matcher for existing wines, additions, imports and owned editorial profiles.
+Confirmed cellar decisions and published or private windows remain unchanged;
+ambiguous matches are not automatically accepted. On an isolated copy of 805
+wines, cuvée identities increased from 80 to 153 without changing the selected
+window counts. Preparing the 187 owned profiles again added nine structured
+facts and no windows. The 20 automatic matches among 46 previously known
+identities agreed; the remaining 26 were not automatically matched. These
+figures are not a precision estimate for unreviewed new matches.
+
+The proposed migration was replayed on a fresh isolated database and the full
+SQL, web and concurrency suites passed locally. It is not applied remotely.
+Production requires the usual separately authorized migration and deployment;
+preparing previously archived profiles again with `--share-existing` is needed
+to use their additional matches. Unavailable identities, unsupported profile
+data and the existing maturity-calculation latency remain limitations.
