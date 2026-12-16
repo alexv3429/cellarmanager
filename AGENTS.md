@@ -22,3 +22,29 @@ application has multiple users.
   manually rather than repeating completed work.
 - Do not introduce additional validation processes without a demonstrated need.
   The owner merges pull requests manually; never merge on their behalf.
+
+## Common wine reference and identity matching
+
+- Evolve the existing shared PostgreSQL reference graph, with stable canonical
+  identities and relationships for countries, regions, appellations,
+  classifications, producers, cuvées, sites, grapes and vintages. Reuse its
+  existing entities, relations, aliases and source provenance; LWIN and imported
+  documents are inputs, not prerequisites or a parallel source of identity.
+- Match contextually, combining names, aliases, abbreviations, spelling,
+  geography, producer/cuvée relationships, classifications, sites and other
+  discriminating characteristics. Missing or approximate inputs must not
+  prevent a match supported by sufficiently strong convergent evidence;
+  material contradictions and genuine ambiguity must prevent unsafe automatic
+  associations.
+- Keep common canonical identities, reusable global mappings and private
+  user/household mappings separate. Never promote personal corrections into
+  global mappings automatically. Remember confirmed decisions at the relevant
+  producer, appellation, cuvée or multi-entity context; do not unnecessarily
+  restrict a producer mapping to one vintage or bottle format.
+- Use the same matching principles for existing wines, manual entry, imports
+  and future reference-library enrichment. Reliable matches should be
+  transparent, with user intervention reserved for genuine ambiguity. Feed
+  applicable knowledge to the existing consumption, pairing, service and cellar
+  placement engines at the most specific applicable scope. Describe target
+  capabilities and actual implementation accurately; do not invent facts or
+  weaken privacy and provenance.

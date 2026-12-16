@@ -1,5 +1,16 @@
 # Wine-reference matching and review
 
+> **Architecture update:** The 0.4.4 LWIN-specific workflow described below is
+> historical and does not define the complete current matching policy. The
+> [common SQL reference architecture](adr/009-common-sql-reference-library.md#canonical-graph-and-contextual-correspondence)
+> now requires contextual, multicriteria matching against the common canonical
+> graph, including authorized profile identities independently of LWIN. Reliable
+> matches may be used automatically; genuine ambiguity or material contradiction
+> must not be silently resolved. Confirmed household decisions remain private
+> and authoritative for that household, and are not promoted to global mappings.
+> The details below remain relevant to the explicit LWIN review workflow, not
+> a claim that all matching paths require confirmation or an LWIN snapshot.
+
 Roadmap step 0.4.4 connects household wines to the shared reference hierarchy
 without changing the wine descriptions that users imported or edited. Matching
 uses the active, attributed LWIN7 snapshot from step 0.4.3 and remains online,
