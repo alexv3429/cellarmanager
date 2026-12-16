@@ -18,7 +18,9 @@ select set_config('app.style_document',$profile${"format":"cellarmanager.produce
  "exact_release_calibrations":[],"import_policy":{"review_required":true,"no_direct_production_publication":true}}$profile$,true);
 select set_config('app.style_exchange',(public.import_drinking_window_profile_exchange(current_setting('app.style_document')::jsonb)->>'id'),true);
 select is(public.preview_common_library_producer_style(current_setting('app.style_exchange')::uuid,'fr')->>'status',
- 'missing_identity','The text is not ready without a confirmed producer identity');
+ 'ready','A unique existing producer can be used without creating a reviewed identity decision');
+select is((select count(*) from private.common_library_profile_identity_decisions where exchange_id=current_setting('app.style_exchange')::uuid),
+ 0::bigint,'Automatic reuse does not manufacture an identity review');
 -- Insert a synthetic confirmed mapping directly. Identity confirmation itself is
 -- exercised separately by the profile identity batch integration tests.
 alter table private.drinking_window_profile_identity_batches disable trigger record_drinking_window_reviewed_release_anchors;

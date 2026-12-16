@@ -2782,3 +2782,24 @@ Production requires the usual separately authorized migration and deployment;
 preparing previously archived profiles again with `--share-existing` is needed
 to use their additional matches. Unavailable identities, unsupported profile
 data and the existing maturity-calculation latency remain limitations.
+
+The same PR now also proposes canonical intake of identities from explicitly
+authorized editorial profiles, without requiring an existing LWIN. It reuses
+unambiguous canonical names and aliases; sufficiently precise missing producers,
+cuvées, regions, appellations and documented vintages use the existing SQL
+reference graph. Provenance is linked to the existing profile exchange. Dated
+historical names are not turned into timeless aliases; ambiguous, conflicting or
+insufficiently sourced identities remain unresolved. No review or third-party
+rights decision is invented. Existing curator decisions and private cellar data
+retain priority.
+
+On an isolated copy, preparing the 187 existing owned profiles associated 31
+producer, 250 product, 108 appellation, 10 region and 505 vintage profile keys
+with canonical entities. This includes reused identities, not just creations.
+The repeat prepared 448 facts and 283 windows in that simulation; these are
+editorial estimates, not newly approved or published versions. A repeat of the
+largest producer prepared no duplicates and completed under the local eight-second
+limit. The additional proposed migration is
+`20261216110000_common_library_profile_canonical_intake.sql`; neither migration
+in this PR has been applied remotely. Production activation and replay of
+existing owned profiles require a separate authorized operation.
