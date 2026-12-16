@@ -22,7 +22,8 @@ export interface WineIdentityReconciliationItem {
   wineId: string
   sourceFingerprint: string
   candidateCount: number
-  candidates: (SharedWineIdentity & { matchBasis: "exact_or_curated_alias" | "name_containment" })[]
+  automaticallyMatched?: boolean
+  candidates: (SharedWineIdentity & { matchBasis: "exact_or_curated_alias" | "name_containment" | "multicriteria" })[]
 }
 
 interface Options {
@@ -76,6 +77,7 @@ export function parseWineIdentityReconciliation(value: unknown): WineIdentityRec
     const row = record(item)
     const count = Number(row.candidate_count)
     if (!Number.isInteger(count) || count < 0) throw new Error("Invalid wine reconciliation count")
+    if (row.automatic !== undefined && typeof row.automatic !== "boolean") throw new Error("Invalid automatic identity status")
     const rawCandidates = row.candidates
     const candidates = parseSharedWineIdentities(rawCandidates)
     if (candidates.length > count || candidates.length > 5 || (count <= 5 && candidates.length !== count)) {
@@ -86,9 +88,10 @@ export function parseWineIdentityReconciliation(value: unknown): WineIdentityRec
       wineId: string(row.wine_id),
       sourceFingerprint: string(row.source_fingerprint),
       candidateCount: count,
+      ...(row.automatic === true ? { automaticallyMatched: true } : {}),
       candidates: candidates.map((candidate, index) => {
         const basis = record(rawCandidates[index]).match_basis
-        if (basis !== "exact_or_curated_alias" && basis !== "name_containment") {
+        if (basis !== "exact_or_curated_alias" && basis !== "name_containment" && basis !== "multicriteria") {
           throw new Error("Invalid wine reconciliation match basis")
         }
         return { ...candidate, matchBasis: basis }

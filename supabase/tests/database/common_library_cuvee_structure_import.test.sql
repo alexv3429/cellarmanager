@@ -22,8 +22,12 @@ select set_config('app.structure_document',$profile${"format":"cellarmanager.pro
  "exact_release_calibrations":[],"sources":[{"id":"source","title":"Synthetic reference","url":"https://example.test/structure"}],
  "import_policy":{"review_required":true,"no_direct_production_publication":true}}$profile$,true);
 select set_config('app.exchange',(public.import_drinking_window_profile_exchange(current_setting('app.structure_document')::jsonb)->>'id'),true);
-select is(public.preview_common_library_cuvee_structure(current_setting('app.exchange')::uuid,0)->>'status','missing_identity',
- 'An unconfirmed cuvée cannot be prepared');
+select is(public.preview_common_library_cuvee_structure(current_setting('app.exchange')::uuid,0)->>'status','ready',
+ 'An unambiguous canonical cuvée structure can be prepared automatically');
+select is(public.preview_common_library_cuvee_structure(current_setting('app.exchange')::uuid,0)->>'identity_basis','automatic',
+ 'An automatic mapping is explicitly distinguished from a reviewed decision');
+select is(public.get_reviewed_profile_identity_mappings(current_setting('app.exchange')::uuid)->>'producer_id',null,
+ 'Automatic preparation does not create a reviewed profile identity');
 alter table private.drinking_window_profile_identity_batches disable trigger record_drinking_window_reviewed_release_anchors;
 insert into private.drinking_window_profile_identity_batches(exchange_id,document_sha256,plan_sha256,selected_release_keys,
  identity_map,created_by,review_reason,result)

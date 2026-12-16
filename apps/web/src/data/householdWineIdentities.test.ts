@@ -36,6 +36,24 @@ describe("household wine identity review", () => {
     expect(rpc).toHaveBeenCalledWith("preview_household_wine_identity_reconciliation", { p_wine_ids: ["wine"] })
   })
 
+  it("preserves the distinction for a multicriteria suggestion", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [{
+      wine_id: "wine", source_fingerprint: "fingerprint", candidate_count: 1,
+      candidates: [{ ...release, match_basis: "multicriteria" }],
+    }], error: null })
+    const [item] = await previewWineIdentityReconciliation(["wine"], { rpc })
+    expect(item.candidates[0].matchBasis).toBe("multicriteria")
+  })
+
+  it("recognizes automatic matches without turning them into a confirmation", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [{
+      wine_id: "wine", source_fingerprint: "fingerprint", candidate_count: 1, automatic: true,
+      candidates: [{ ...release, match_basis: "multicriteria" }],
+    }], error: null })
+    const [item] = await previewWineIdentityReconciliation(["wine"], { rpc })
+    expect(item.automaticallyMatched).toBe(true)
+  })
+
   it("sends explicit batch choices and rejects an unconfirmed result", async () => {
     const choice = { wineId: "wine", referenceId: "release-2023", sourceFingerprint: "fingerprint" }
     const rpc = vi.fn().mockResolvedValueOnce({ data: [{ wine_id: "wine", reference_id: "release-2023" }], error: null })

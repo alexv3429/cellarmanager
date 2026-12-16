@@ -64,9 +64,10 @@ export function WineIdentityReviewPanel({ compact = false, initialWineId = "", i
     (!term || wineLabel(wine).toLocaleLowerCase().includes(term) ||
       (wine.appellation ?? "").toLocaleLowerCase().includes(term)),
   )
-  const uniqueSuggestions = reconciliation?.filter((item) => item.candidateCount === 1) ?? []
-  const ambiguousSuggestions = reconciliation?.filter((item) => item.candidateCount > 1) ?? []
-  const missingSuggestions = reconciliation?.filter((item) => item.candidateCount === 0) ?? []
+  const automaticSuggestions = reconciliation?.filter((item) => item.automaticallyMatched) ?? []
+  const uniqueSuggestions = reconciliation?.filter((item) => !item.automaticallyMatched && item.candidateCount === 1) ?? []
+  const ambiguousSuggestions = reconciliation?.filter((item) => !item.automaticallyMatched && item.candidateCount > 1) ?? []
+  const missingSuggestions = reconciliation?.filter((item) => !item.automaticallyMatched && item.candidateCount === 0) ?? []
   const visiblePage = Math.min(batchPage, Math.max(0, Math.ceil(uniqueSuggestions.length / 100) - 1))
   const visibleSuggestions = uniqueSuggestions.slice(visiblePage * 100, (visiblePage + 1) * 100)
 
@@ -226,6 +227,7 @@ export function WineIdentityReviewPanel({ compact = false, initialWineId = "", i
           </button>
           <p>{t("This checks your cellar against the shared library. It does not rename wines or apply dates. Review suggestions before linking.")}</p>
           {reconciliation ? <>
+            {automaticSuggestions.length > 0 ? <p>{automaticSuggestions.length} {t("wines matched automatically; no confirmation needed")}</p> : null}
             <p>{uniqueSuggestions.length} {t("one possible match")} · {ambiguousSuggestions.length} {t("several possible matches")} · {missingSuggestions.length} {t("no match yet")}</p>
             {uniqueSuggestions.length > 0 ? <>
               <button type="button" disabled={batchSaving} onClick={() => setBatchSelected((current) => [
@@ -242,7 +244,9 @@ export function WineIdentityReviewPanel({ compact = false, initialWineId = "", i
                       onChange={(event) => setBatchSelected((current) => event.target.checked
                         ? [...current, item.wineId] : current.filter((id) => id !== item.wineId))} />
                     <span><strong>{wine ? wineLabel(wine) : item.wineId}</strong> → {candidate.producerName} · {candidate.productName} · {candidate.vintageYear ?? t("NV")}
-                      <small>{candidate.matchBasis === "exact_or_curated_alias" ? t("Same name or reviewed alias") : t("Name overlap — check carefully")}</small></span>
+                      <small>{candidate.matchBasis === "exact_or_curated_alias" ? t("Same name or reviewed alias")
+                        : candidate.matchBasis === "multicriteria" ? t("Multiple identity clues — check carefully")
+                        : t("Name overlap — check carefully")}</small></span>
                   </label>
                 })}
               </div>
@@ -261,7 +265,10 @@ export function WineIdentityReviewPanel({ compact = false, initialWineId = "", i
               <h3>{t("Several possible matches — review individually")}</h3>
               {ambiguousSuggestions.slice(0, 50).map((item) => {
                 const wine = wines.find((entry) => entry.id === item.wineId)
-                return wine ? <button key={item.wineId} type="button" onClick={() => selectWine(wine)}>{wineLabel(wine)} · {item.candidateCount} {t("candidates")}</button> : null
+                return wine ? <div key={item.wineId}>
+                  <button type="button" onClick={() => selectWine(wine)}>{wineLabel(wine)} · {item.candidateCount} {t("candidates")}</button>
+                  <p>{item.candidates.map((candidate) => `${candidate.producerName} · ${candidate.productName}`).join(" / ")}</p>
+                </div> : null
               })}
             </div> : null}
             {missingSuggestions.length > 0 ? <p>{t("Wines with no match stay unchanged. You can request a shared entry from their individual review.")}</p> : null}
