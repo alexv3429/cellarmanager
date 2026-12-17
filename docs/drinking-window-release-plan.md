@@ -2866,3 +2866,33 @@ without publishing or fabricating evidence. Migration
 `20261216130000_refresh_authorized_editorial_profiles.sql` adds the job and its
 private progress tracking; production counts and actual outcomes must be checked
 after it runs.
+
+## 2026-12-17 — Reuse contextual wine knowledge
+
+Migration `20261217120000_common_library_context_cache.sql` adds a private,
+derived household cache over the existing reference graph and recommendation
+readers. Source and identity changes invalidate the affected snapshots; a
+bounded PostgreSQL job refreshes them automatically. Uncached or stale wines
+continue through the existing readers, and household permissions, private
+choices, source rights and published references retain their existing priority.
+Source-policy date boundaries also expire affected snapshots without a data
+write, and a later recorded schema migration invalidates prior resolver output.
+A confirmed cuvée mapping can be reused across vintages and formats,
+without reusing a release belonging to a different vintage or format.
+
+For eligible regional groups containing only geographic memberships, the
+deepest matching place wins; contradictory groups at the same depth remain
+ambiguous. A read-only production analysis identified 20 currently ambiguous
+wines with a unique, more specific regional group; the preceding release had
+reduced coverage by 17 wines, but the original per-wine list was not retained.
+This is an impact estimate: verify actual selection and rights after deployment,
+not a publication.
+
+On an isolated copy with 187 previously authorized profiles, cached and
+uncached identity, window, structure, service and pairing guidance agreed for
+all 799 wines in stock. A simulated 21-page catalogue fetch took 4.5 seconds
+without cache and about 1.1 seconds with cache; an example pairing calculation
+fell from 5.0 seconds to under one second. These are local measurements, not
+production guarantees. Run the existing scheduler after migration and verify
+the official catalogue, pairing, data coverage and private preferences after
+the owner's manual merge.

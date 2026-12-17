@@ -130,6 +130,15 @@ insert into public.wines(id,household_id,producer,cuvee,vintage,color,area,appel
 select is((select product_id::text from private.drinking_window_wine_reference_lineage(
  (select w from public.wines w where w.id='ab771100-0000-4000-8000-000000000033'))),
  'ab771100-0000-4000-8000-000000000024','A confirmed private correction is reused for the same source identity');
+insert into public.wines(id,household_id,producer,cuvee,vintage,color,area,appellation,format_ml)
+ values('ab771100-0000-4000-8000-000000000034','ab771100-0000-4000-8000-000000000010',
+ 'Astral','Caillerets',2020,'red','Synthetic Bourgogne','Synthetic Morgon',1500);
+select is((select product_id::text from private.drinking_window_wine_reference_lineage(
+ (select w from public.wines w where w.id='ab771100-0000-4000-8000-000000000034'))),
+ 'ab771100-0000-4000-8000-000000000024','A confirmed cuvée mapping can be reused across vintages and formats');
+select is((select release_id::text from private.drinking_window_wine_reference_lineage(
+ (select w from public.wines w where w.id='ab771100-0000-4000-8000-000000000034'))),
+ null,'A different vintage never inherits the confirmed release itself');
 set local role authenticated;
 select public.manage_household_wine_identity('ab771100-0000-4000-8000-000000000030','remove',null,
  (public.get_household_wine_identity_status('ab771100-0000-4000-8000-000000000030')->>'source_fingerprint'),
