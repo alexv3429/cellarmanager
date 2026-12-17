@@ -2896,3 +2896,23 @@ fell from 5.0 seconds to under one second. These are local measurements, not
 production guarantees. Run the existing scheduler after migration and verify
 the official catalogue, pairing, data coverage and private preferences after
 the owner's manual merge.
+
+## 2026-12-17 — Profile geography as identity evidence
+
+The proposed migration `20261217130000_common_library_profile_context.sql`
+allows the existing matcher to use a product's geography from an unchanged,
+authorized editorial profile even when no eligible window supplies that link.
+It reuses the established geographic hierarchy, matching thresholds and private
+cache; personal choices are not promoted to shared mappings. Reviewed or
+conflicting profile identities remain subject to the existing resolver. The
+new source and review dependencies invalidate the existing derived cache.
+
+On an isolated 807-wine copy, the number of resolved products remained 317
+and resolved releases 195; no identities changed and no recommendation
+coverage gain was demonstrated. A warm 21-page catalogue fetch took about
+1.1 seconds locally. One uncached 40-wine page took about 0.70 seconds before
+and 0.92 seconds after; a full identity recalculation took about 4.1 and 7.9
+seconds respectively. These are local observations, not production results.
+Synthetic tests cover geographic hierarchy, ambiguity, rights, ordinary-user
+access and cache invalidation; further gains must not be asserted without
+measurement. The migration has not been applied to production.
