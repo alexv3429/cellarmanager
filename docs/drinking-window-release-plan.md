@@ -2897,22 +2897,27 @@ production guarantees. Run the existing scheduler after migration and verify
 the official catalogue, pairing, data coverage and private preferences after
 the owner's manual merge.
 
-## 2026-12-17 — Profile geography as identity evidence
+## 2026-12-17 — Contextual reuse of established identities
 
-The proposed migration `20261217130000_common_library_profile_context.sql`
-allows the existing matcher to use a product's geography from an unchanged,
-authorized editorial profile even when no eligible window supplies that link.
-It reuses the established geographic hierarchy, matching thresholds and private
-cache; personal choices are not promoted to shared mappings. Reviewed or
-conflicting profile identities remain subject to the existing resolver. The
-new source and review dependencies invalidate the existing derived cache.
+The proposed migration `20261217130000_contextual_confirmed_memory.sql`
+reuses existing reviewed global producer/cuvée/place anchors and confirmed
+household decisions across compatible local spellings. Global anchors retain
+classification and name-history constraints in the existing SQL relation;
+private associations never create global aliases. Explicit personal choices,
+bounded vintages, colour and classification conflicts remain authoritative.
+The same resolver is used for existing wines and CSV/Excel import previews;
+inferred results are read through the existing household cache. The earlier
+prototype that added an expensive per-match profile lookup was removed.
 
-On an isolated 807-wine copy, the number of resolved products remained 317
-and resolved releases 195; no identities changed and no recommendation
-coverage gain was demonstrated. A warm 21-page catalogue fetch took about
-1.1 seconds locally. One uncached 40-wine page took about 0.70 seconds before
-and 0.92 seconds after; a full identity recalculation took about 4.1 and 7.9
-seconds respectively. These are local observations, not production results.
-Synthetic tests cover geographic hierarchy, ambiguity, rights, ordinary-user
-access and cache invalidation; further gains must not be asserted without
-measurement. The migration has not been applied to production.
+On an isolated 807-wine copy, recommendation-context cuvée identities rose
+from 347 to 353 and vintage identities from 227 to 231, with no lost or
+replaced identities. All six newly identified wines had stock: five had a
+matching reviewed global context and one was identified through household
+memory. One gained an
+editorial window, three existing windows became vintage-specific, and five
+gained structured pairing traits; service and pairing guidance were already
+available for all six. An uncached first page took about 0.60 seconds before
+and 0.64 seconds after in one local run; full context recalculation took about
+4.3 and 4.7 seconds in a separate run. These figures are local, not production
+measurements. The proposed migration does not publish windows or modify
+household wines, and has not been applied to production.
