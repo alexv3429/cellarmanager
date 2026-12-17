@@ -2896,3 +2896,28 @@ fell from 5.0 seconds to under one second. These are local measurements, not
 production guarantees. Run the existing scheduler after migration and verify
 the official catalogue, pairing, data coverage and private preferences after
 the owner's manual merge.
+
+## 2026-12-17 — Contextual reuse of established identities
+
+The proposed migration `20261217130000_contextual_confirmed_memory.sql`
+reuses existing reviewed global producer/cuvée/place anchors and confirmed
+household decisions across compatible local spellings. Global anchors retain
+classification and name-history constraints in the existing SQL relation;
+private associations never create global aliases. Explicit personal choices,
+bounded vintages, colour and classification conflicts remain authoritative.
+The same resolver is used for existing wines and CSV/Excel import previews;
+inferred results are read through the existing household cache. The earlier
+prototype that added an expensive per-match profile lookup was removed.
+
+On an isolated 807-wine copy, recommendation-context cuvée identities rose
+from 347 to 353 and vintage identities from 227 to 231, with no lost or
+replaced identities. All six newly identified wines had stock: five had a
+matching reviewed global context and one was identified through household
+memory. One gained an
+editorial window, three existing windows became vintage-specific, and five
+gained structured pairing traits; service and pairing guidance were already
+available for all six. An uncached first page took about 0.60 seconds before
+and 0.64 seconds after in one local run; full context recalculation took about
+4.3 and 4.7 seconds in a separate run. These figures are local, not production
+measurements. The proposed migration does not publish windows or modify
+household wines, and has not been applied to production.
