@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { exportFullProfileExchange, getProducerContributionStatus, inspectArchivedProfileExchange, listFullProfileExchanges,
   type FullProfileImport, type FullProfilePreview, type ProducerContributionStatus, type ProfileKind } from "../data/drinkingWindowProfileExchange"
@@ -46,7 +46,11 @@ export function ImportedProfileContributions({ isOnline, onImport, onReview }: P
     return () => { cancelled = true }
   }, [isOnline])
 
+  const request = useRef(0)
+  useEffect(() => () => { request.current += 1 }, [isOnline])
+
   async function open(profile: FullProfileImport) {
+    const token = ++request.current
     setSelected(profile)
     setDocument(null)
     setError("")
@@ -55,16 +59,20 @@ export function ImportedProfileContributions({ isOnline, onImport, onReview }: P
     setIntegrationUnavailable(false)
     setLoading(true)
     try {
-      const inspected = inspectArchivedProfileExchange(await exportFullProfileExchange(profile.id), profile)
+      const archived = await exportFullProfileExchange(profile.id)
+      if (token !== request.current) return
+      const inspected = inspectArchivedProfileExchange(archived, profile)
       setDocument(inspected.preview)
       setValidationWarning(inspected.validationWarning)
       if (profile.kind === "producer") {
-        try { setIntegration(await getProducerContributionStatus(profile.id)) }
-        catch { setIntegrationUnavailable(true) }
+        try {
+          const status = await getProducerContributionStatus(profile.id)
+          if (token === request.current) setIntegration(status)
+        } catch { if (token === request.current) setIntegrationUnavailable(true) }
       }
     } catch (caught: unknown) {
-      setError(caught instanceof Error ? caught.message : "Unable to read profile")
-    } finally { setLoading(false) }
+      if (token === request.current) setError(caught instanceof Error ? caught.message : "Unable to read profile")
+    } finally { if (token === request.current) setLoading(false) }
   }
 
   const filtered = profiles.filter((profile) => (kind === "all" || profile.kind === kind)
@@ -74,7 +82,7 @@ export function ImportedProfileContributions({ isOnline, onImport, onReview }: P
     <p>{t("Find an imported profile to inspect its contents and prepare changes. An imported document is not necessarily published.")}</p>
     {error ? <Notice tone="warning" role="alert">{error}</Notice> : null}
     {selected ? <div>
-      <button type="button" onClick={() => { setSelected(null); setDocument(null); setError("") }}>{t("Back to profiles")}</button>
+      <button type="button" onClick={() => { request.current += 1; setSelected(null); setDocument(null); setError(""); setLoading(false) }}>{t("Back to profiles")}</button>
       <h4>{selected.name}</h4>
       <p>{t(selected.kind)} · {t("Imported version")} {selected.datasetVersion}</p>
       {loading ? <p role="status">{t("Loading profile…")}</p> : null}

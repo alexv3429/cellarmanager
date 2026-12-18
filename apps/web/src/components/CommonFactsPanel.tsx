@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { CommonSubject } from "../data/commonLibrary"
 import { getCommonSubjectFacts, getSharedEditorialSubjectFacts, type CommonFact } from "../data/commonLibraryFacts"
 import { useLanguage } from "../i18n/useLanguage"
@@ -50,10 +50,11 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared, focusF
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [subject.id, subject.kind, isOnline, revision, focusFactId])
+  const visibleItems = useMemo(() => [...new Map([...shared, ...items.map((item) => [item.id, item] as const)]).values()], [items, shared])
   useEffect(() => {
-    if (focusFactId && items.some((item) => item.id === focusFactId))
+    if (focusFactId && visibleItems.some((item) => item.id === focusFactId))
       document.getElementById(`common-fact-${focusFactId}`)?.scrollIntoView?.({ block: "center" })
-  }, [focusFactId, items])
+  }, [focusFactId, visibleItems])
   async function more() {
     setLoading(true); setError("")
     try { const page = await getCommonSubjectFacts(subject.kind, subject.id, items.length)
@@ -70,16 +71,16 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared, focusF
       <button type="button" disabled={!isOnline} onClick={() => setEditor("new")}>{t("Add an information")}</button>}
     {error ? <Notice tone="warning" role="alert">{t(error)}</Notice> : null}
     {loading ? <p role="status">{t("Loading common knowledge…")}</p> : null}
-    {!loading && !error && !items.length ? <p>{t("No common knowledge is recorded for this subject yet.")}</p> : null}
-    {[...new Set(items.map(category))].map((group) => <div key={group}>
+    {!loading && !error && !visibleItems.length ? <p>{t("No common knowledge is recorded for this subject yet.")}</p> : null}
+    {[...new Set(visibleItems.map(category))].map((group) => <div key={group}>
       <h6>{t(group)}</h6>
       {(["published", "shared", "draft"] as const).map((state) => {
-      const selected = items.filter((item) => (item.published ? "published" : shared.has(item.id) ? "shared" : "draft") === state && category(item) === group)
+      const selected = visibleItems.filter((item) => (item.published ? "published" : shared.has(item.id) ? "shared" : "draft") === state && category(item) === group)
       return selected.length ? <div key={state}><p><strong>{t(state === "published" ? "Published reference" : state === "shared" ? "Shared editorial estimates" : "Changes in preparation")}</strong></p>
         <ul className="drinking-window-review-list">{selected.map((item) => <li key={item.id} id={`common-fact-${item.id}`}>
           {item.id === focusFactId ? <strong>{t("Information selected from the work list")}</strong> : null}
           <strong>{t(originLabels[item.origin] ?? item.origin)} · {t(item.status)}</strong>
-          {state !== "published" && item.predecessorId && items.some((other) => other.id === item.predecessorId && other.published)
+          {state !== "published" && item.predecessorId && visibleItems.some((other) => other.id === item.predecessorId && other.published)
             ? <span>{t("Revision of published information")}</span> : null}
           {item.firstVintage ? <span>{item.lastVintage === null ? `${t("From this vintage onwards")} ${item.firstVintage}`
             : `${t("Vintage")}: ${item.firstVintage}${item.lastVintage === item.firstVintage ? "" : `–${item.lastVintage}`}`}</span> : null}

@@ -1,5 +1,19 @@
 begin;
 
+-- Composite labels may resolve only to an existing, unique region in the stated country.
+create function private.common_library_composite_region(p_name text,p_country text)
+returns uuid language sql stable set search_path='' as $$
+  select case when count(*)=1 then min(p.id::text)::uuid end
+  from public.enrichment_places p
+  where p.place_type='region' and p.country_code=p_country
+    and length(btrim(split_part(translate(p_name,'–','—'),'—',1))) between 3 and 150
+    and (p.normalized_name=private.normalize_wine_reference_text(btrim(split_part(translate(p_name,'–','—'),'—',1)))
+      or exists(select 1 from public.enrichment_place_aliases a where a.place_id=p.id
+        and a.normalized_value=private.normalize_wine_reference_text(btrim(split_part(translate(p_name,'–','—'),'—',1)))));
+$$;
+revoke all on function private.common_library_composite_region(text,text)
+  from public,anon,authenticated,powersync_role,service_role;
+
 -- A research candidate is not a curator approval, but neither is it a
 -- contradiction. Existing source, colour, geography, ambiguity and
 -- supersession checks still apply; release identities still need separate
@@ -11,7 +25,9 @@ begin
   needle := $old$v_status !~ '(source_supported|producer_listed|documented_by_producer|documented_via_release|historical_supported|supported_by_named_importer)'
       or v_status ~ '(conflict|attribution|lineage|research_candidate|requires_|_review_required)'$old$;
   if position(needle in d)=0 then raise exception 'Unexpected canonical candidate eligibility'; end if;
-  d := replace(d,needle,$new$v_status !~ '(source_supported|producer_listed|documented_by_producer|documented_via_release|historical_supported|supported_by_named_importer|research_candidate_not_reviewed|candidate_documented)'
+  d := replace(d,needle,$new$(v_status not in ('research_candidate_not_reviewed','candidate_documented') and (
+        v_status !~ '(source_supported|producer_listed|documented_by_producer|documented_via_release|historical_supported|supported_by_named_importer)'
+        or v_status ~ '(research_candidate|candidate_documented)'))
       or v_status ~ '(conflict|attribution|lineage|requires_|_review_required)'$new$);
   needle := $old$on source->>'id'=source_id)
       or coalesce(v_mapping->'conflicting_cuvees','[]'::jsonb) ? v_key then continue; end if;$old$;
@@ -39,7 +55,7 @@ begin
   needle := $old$v_region:=private.common_library_intake_place(c->>'region','region',v_country,null);$old$;
   if position(needle in d)=0 then raise exception 'Unexpected producer geography intake'; end if;
   d := replace(d,needle,$new$if (c->>'region') ~ '[—–]' then
-        v_region:=private.common_library_best_place(btrim(split_part(translate(c->>'region','–','—'),'—',1)),'region',null);
+        v_region:=private.common_library_composite_region(c->>'region',v_country);
       else
         v_region:=private.common_library_intake_place(c->>'region','region',v_country,null);
       end if;$new$);
@@ -160,9 +176,11 @@ begin
   end if;
   for c in select value from jsonb_array_elements(case when jsonb_typeof(d->'cuvees')='array'
     then d->'cuvees' else '[]'::jsonb end) loop
-    select canonical_id into product from private.common_library_profile_canonical_intake
-      where exchange_id=p_exchange and identity_kind='product' and profile_key=c->>'id';
-    product:=coalesce(product,nullif(mapping#>>array['cuvees',c->>'id'],'')::uuid);
+    product:=case when coalesce((mapping->>'identity_conflict')::boolean,false)
+      or coalesce(mapping->'conflicting_cuvees','[]'::jsonb) ? (c->>'id') then null
+      else nullif(mapping#>>array['cuvees',c->>'id'],'')::uuid end;
+    if product is not null and exists(select 1 from public.wine_reference_supersessions s
+      where s.predecessor_entity_id=product) then product:=null; end if;
     why:=case when product is null then 'Identity unresolved, conflicting or insufficiently documented' else null end;
     cuvees:=cuvees||jsonb_build_array(jsonb_build_object('id',c->>'id','status',
       case when product is null then 'not_integrated' else 'integrated' end,'reason',why,'canonical_id',product));
@@ -347,7 +365,7 @@ begin
   needle:=$old$'common_library_intake_profile_identities','common_library_intake_place',$old$;
   if position(needle in d)=0 then raise exception 'Unexpected profile processing generation'; end if;
   d:=replace(d,needle,needle||$new$
-      'common_library_profile_window_places','common_library_prepare_cuvee_guidance',$new$);
+      'common_library_profile_window_places','common_library_prepare_cuvee_guidance','common_library_composite_region',$new$);
   execute d;
 end;
 $migration$;

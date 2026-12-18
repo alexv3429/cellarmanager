@@ -50,6 +50,20 @@ describe("shared profile library", () => {
     expect(review).toHaveBeenCalledWith("one")
   })
 
+  it("ignores an archive response after navigating to another profile", async () => {
+    let resolveFirst!: (value: Awaited<ReturnType<typeof exportFullProfileExchange>>) => void
+    vi.mocked(exportFullProfileExchange).mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+    await act(async () => root.render(<ImportedProfileContributions isOnline onImport={vi.fn()} onReview={vi.fn()} />))
+    const click = async (label: string) => { await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === label)?.click()) }
+    await click("Domaine Étoile")
+    await click("Back to profiles")
+    await click("Bourgogne")
+    await act(async () => resolveFirst({}))
+    expect(inspectArchivedProfileExchange).toHaveBeenCalledTimes(1)
+    expect(getProducerContributionStatus).not.toHaveBeenCalled()
+    expect(container.textContent).toContain("Bourgogne")
+  })
+
   it("displays an older invalid archive without enabling its preparation", async () => {
     vi.mocked(getProducerContributionStatus).mockResolvedValue({ cuvees: [
       { id: "one", status: "not_integrated", reason: "Identity unresolved, conflicting or insufficiently documented" },

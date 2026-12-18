@@ -22,6 +22,8 @@ select set_config('test.candidate_profile',(public.import_drinking_window_profil
    "color":"red","identity_status":"research_candidate_not_reviewed","source_ids":["missing"]},
   {"id":"bad-source","name":"Synthetic Nebula","region":"Synthetic Meridian Valley","appellation":"Synthetic Meridian Cru",
    "color":"red","identity_status":"research_candidate_not_reviewed","source_ids":["bad"]},
+  {"id":"decorated","name":"Synthetic Eclipse","region":"Synthetic Meridian Valley","appellation":"Synthetic Meridian Cru",
+   "color":"red","identity_status":"source_supported_candidate_documented","source_ids":["bad"]},
   {"id":"conflict","name":"Synthetic Star","region":"Synthetic Meridian Valley","appellation":"Synthetic Meridian Cru",
    "color":"red","identity_status":"research_candidate_conflict","source_ids":["source"]}],
  "exact_release_calibrations":[{"cuvee_id":"supported","vintage":2022,"format_ml":750,
@@ -57,7 +59,7 @@ select is((select count(*)::integer from private.common_library_profile_canonica
  'Only documented, non-conflicting candidates are integrated');
 select is((select count(*)::integer from public.wine_reference_products where canonical_name='Synthetic Comet'),1,
  'The cuvée gets one canonical identity');
-select is((select count(*)::integer from public.wine_reference_products where canonical_name in ('Synthetic Nova','Synthetic Nebula','Synthetic Star')),0,
+select is((select count(*)::integer from public.wine_reference_products where canonical_name in ('Synthetic Nova','Synthetic Nebula','Synthetic Star','Synthetic Eclipse')),0,
  'Unknown sources and conflicts do not create identities');
 select is((select count(*)::integer from public.wine_reference_releases r join public.wine_reference_products p on p.id=r.product_id
  where p.canonical_name='Synthetic Aurora'),0,'A documented cuvée does not invent vintages');
@@ -100,5 +102,13 @@ set local role authenticated;
 select throws_ok(format('select public.get_common_library_producer_contribution_status(%L::uuid)',current_setting('test.candidate_profile')),
  '42501',null,'A non-curator cannot inspect private contribution statuses');
 reset role;
+select is(private.common_library_composite_region('Synthetic Meridian Valley — Subregion','FR'),
+  (select id from public.enrichment_places where place_type='region' and country_code='FR'
+    and normalized_name=private.normalize_wine_reference_text('Synthetic Meridian Valley')),
+  'Composite geography resolves an exact existing region in the stated country');
+select is(private.common_library_composite_region('Synthetic Meridian Valley — Subregion','IT'),null::uuid,
+  'Composite geography cannot borrow a region from another country');
+select is(private.common_library_composite_region('Synthetic Meridian Valle — Subregion','FR'),null::uuid,
+  'Composite geography does not use fuzzy matching');
 select * from finish();
 rollback;

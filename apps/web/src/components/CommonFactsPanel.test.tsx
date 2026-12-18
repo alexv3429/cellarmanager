@@ -39,6 +39,18 @@ describe("common knowledge panel", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Synthetic unavailable")
     expect(container.textContent).not.toContain("No common knowledge is recorded")
   })
+  it("renders facts available only from the shared reader", async () => {
+    vi.mocked(getCommonSubjectFacts).mockResolvedValue({ hasMore: false, items: [] })
+    vi.mocked(getSharedEditorialSubjectFacts).mockResolvedValue({ hasMore: false, items: [{
+      id: "shared-only", family: "narrative", origin: "editorial_estimate", status: "editorial", published: false,
+      predecessorId: null, firstVintage: null, lastVintage: null, color: null,
+      values: [{ label: "History", value: "Shared-only history" }], sources: [],
+    }] })
+    await act(async () => root.render(<CommonFactsPanel subject={subject} isOnline />))
+    expect(container.textContent).toContain("Shared-only history")
+    expect(container.textContent).toContain("Shared editorial estimates")
+    expect(container.textContent).not.toContain("No common knowledge is recorded")
+  })
   it("identifies shared editorial facts and retains their profile provenance", async () => {
     vi.mocked(getSharedEditorialSubjectFacts).mockResolvedValue({ hasMore: false, items: [{
       id: "two", family: "narrative", origin: "editorial_estimate", status: "editorial", published: false,
@@ -49,5 +61,6 @@ describe("common knowledge panel", () => {
     await act(async () => root.render(<CommonFactsPanel subject={subject} isOnline />))
     expect(container.textContent).toContain("Shared editorial estimates")
     expect(container.textContent).toContain("Synthetic editorial profile")
+    expect(container.querySelectorAll('[id="common-fact-two"]')).toHaveLength(1)
   })
 })
