@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import type { CommonSubject } from "../data/commonLibrary"
-import { getCommonSubjectFacts, type CommonFact } from "../data/commonLibraryFacts"
+import { getCommonSubjectFacts, getSharedEditorialSubjectFacts, type CommonFact } from "../data/commonLibraryFacts"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
 import { CommonFactDraftEditor } from "./CommonFactDraftEditor"
@@ -22,6 +22,7 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared, focusF
 }) {
   const { t } = useLanguage()
   const [items, setItems] = useState<CommonFact[]>([])
+  const [shared, setShared] = useState<Map<string, CommonFact>>(new Map())
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(isOnline)
   const [error, setError] = useState("")
@@ -30,16 +31,21 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared, focusF
   useEffect(() => {
     if (!isOnline) return
     let cancelled = false
-    setLoading(true); setError(""); setItems([])
+    setLoading(true); setError(""); setItems([]); setShared(new Map())
     void (async () => {
       let page = await getCommonSubjectFacts(subject.kind, subject.id), all = page.items
       while (focusFactId && !all.some((item) => item.id === focusFactId) && page.hasMore && all.length < 10000) {
         page = await getCommonSubjectFacts(subject.kind, subject.id, all.length)
         all = [...all, ...page.items]
       }
-      return { items: all, hasMore: page.hasMore }
+      let sharedPage = await getSharedEditorialSubjectFacts(subject.kind, subject.id), sharedItems = sharedPage.items
+      while (sharedPage.hasMore && sharedItems.length < 10000) {
+        sharedPage = await getSharedEditorialSubjectFacts(subject.kind, subject.id, sharedItems.length)
+        sharedItems = [...sharedItems, ...sharedPage.items]
+      }
+      return { items: all, hasMore: page.hasMore, shared: new Map(sharedItems.map((item) => [item.id, item])) }
     })().then((page) => {
-      if (!cancelled) { setItems(page.items); setHasMore(page.hasMore) }
+      if (!cancelled) { setItems(page.items); setHasMore(page.hasMore); setShared(page.shared) }
     }).catch((caught: unknown) => { if (!cancelled) setError(caught instanceof Error ? caught.message : "Unable to read common knowledge") })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -67,19 +73,19 @@ export function CommonFactsPanel({ subject, isOnline, onRevisionPrepared, focusF
     {!loading && !error && !items.length ? <p>{t("No common knowledge is recorded for this subject yet.")}</p> : null}
     {[...new Set(items.map(category))].map((group) => <div key={group}>
       <h6>{t(group)}</h6>
-      {([true, false] as const).map((published) => {
-      const selected = items.filter((item) => item.published === published && category(item) === group)
-      return selected.length ? <div key={String(published)}><p><strong>{t(published ? "Published reference" : "Changes in preparation")}</strong></p>
+      {(["published", "shared", "draft"] as const).map((state) => {
+      const selected = items.filter((item) => (item.published ? "published" : shared.has(item.id) ? "shared" : "draft") === state && category(item) === group)
+      return selected.length ? <div key={state}><p><strong>{t(state === "published" ? "Published reference" : state === "shared" ? "Shared editorial estimates" : "Changes in preparation")}</strong></p>
         <ul className="drinking-window-review-list">{selected.map((item) => <li key={item.id} id={`common-fact-${item.id}`}>
           {item.id === focusFactId ? <strong>{t("Information selected from the work list")}</strong> : null}
           <strong>{t(originLabels[item.origin] ?? item.origin)} · {t(item.status)}</strong>
-          {!published && item.predecessorId && items.some((other) => other.id === item.predecessorId && other.published)
+          {state !== "published" && item.predecessorId && items.some((other) => other.id === item.predecessorId && other.published)
             ? <span>{t("Revision of published information")}</span> : null}
           {item.firstVintage ? <span>{item.lastVintage === null ? `${t("From this vintage onwards")} ${item.firstVintage}`
             : `${t("Vintage")}: ${item.firstVintage}${item.lastVintage === item.firstVintage ? "" : `–${item.lastVintage}`}`}</span> : null}
           {item.color ? <span>{t(item.color)}</span> : null}
           {item.values.map((value) => <span key={value.label}>{t(value.label)}: {value.label === "Nature" || value.label === "Confidence" ? t(value.value) : value.value}</span>)}
-          {item.sources.length ? <details><summary>{t("Sources and rights")}</summary><ul>{item.sources.map((source, index) => <li key={`${source.name}:${source.role}:${index}`}>
+          {(item.sources.length ? item.sources : shared.get(item.id)?.sources ?? []).length ? <details><summary>{t("Sources and rights")}</summary><ul>{(item.sources.length ? item.sources : shared.get(item.id)?.sources ?? []).map((source, index) => <li key={`${source.name}:${source.role}:${index}`}>
             <EvidenceReference name={source.name} url={source.url} />
             {` · ${t(source.role)} · ${t(source.status)} · ${t(source.rights)}`}
           </li>)}</ul>{isOnline ? <CommonFactSourceHistory revisionId={item.id} /> : null}</details> : <span>{t("No source is recorded for this fact.")}</span>}

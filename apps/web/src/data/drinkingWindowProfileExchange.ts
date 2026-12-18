@@ -26,6 +26,11 @@ export interface FullProfileImport {
   submittedAt: string
 }
 
+export interface ProducerContributionStatus {
+  cuvees: { id: string; status: string; reason: string | null }[]
+  windows: { key: string; status: string; reason: string | null }[]
+}
+
 export interface ProfileStageItem {
   key: string
   status: "ready" | "unchanged" | "quarantined"
@@ -357,6 +362,35 @@ export function previewFullProfileExchange(input: unknown): FullProfilePreview {
   throw new Error("Unsupported profile exchange format")
 }
 
+// Archive consultation must remain possible when an older contribution no
+// longer satisfies today's stricter import rules. This fallback is read-only:
+// it does not repair the document or make any of its contents eligible for
+// preparation, approval or publication.
+export function inspectArchivedProfileExchange(input: unknown, profile: FullProfileImport): {
+  preview: FullProfilePreview
+  validationWarning: string | null
+} {
+  try {
+    return { preview: previewFullProfileExchange(input), validationWarning: null }
+  } catch (error) {
+    const document = object(input, "Archived profile")
+    const count = (value: unknown) => Array.isArray(value) ? value.length : 0
+    const releaseCount = profile.kind === "producer" ? count(document.exact_release_calibrations)
+      : (Array.isArray(document.ageing_groups) ? document.ageing_groups : []).reduce<number>((total, group) =>
+        total + (group && typeof group === "object" && !Array.isArray(group)
+          ? count((group as Record<string, unknown>).windows) : 0), 0)
+    return {
+      preview: {
+        kind: profile.kind, name: profile.name, datasetVersion: profile.datasetVersion,
+        releaseCount, factCount: count(document.cuvees) + count(document.structure_profiles)
+          + count(document.pairing_profiles) + count(document.facts),
+        sourceCount: count(document.sources), document,
+      },
+      validationWarning: error instanceof Error ? error.message : "Unable to validate this archived profile",
+    }
+  }
+}
+
 async function call(name: string, parameters: Record<string, unknown>, options: RpcOptions): Promise<unknown> {
   let rpc = options.rpc
   if (!rpc) {
@@ -366,6 +400,21 @@ async function call(name: string, parameters: Record<string, unknown>, options: 
   const result = await rpc(name, parameters)
   if (result.error) throw new Error(result.error.message)
   return result.data
+}
+
+export async function getProducerContributionStatus(id: string, options: RpcOptions = {}): Promise<ProducerContributionStatus> {
+  const result = object(await call("get_common_library_producer_contribution_status", { p_exchange: id }, options), "Contribution status")
+  const readReason = (value: unknown) => typeof value === "string" && value.trim() ? value : null
+  return {
+    cuvees: array(result.cuvees, "Cuvée statuses").map((entry) => {
+      const row = object(entry, "Cuvée status")
+      return { id: string(row.id, "Cuvée ID"), status: string(row.status, "Status"), reason: readReason(row.reason) }
+    }),
+    windows: array(result.windows, "Window statuses").map((entry) => {
+      const row = object(entry, "Window status")
+      return { key: string(row.key, "Window key"), status: string(row.status, "Status"), reason: readReason(row.reason) }
+    }),
+  }
 }
 
 export interface ImportedProducerStyle {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 
-import { exportFullProfileExchange, listFullProfileExchanges, previewFullProfileExchange,
-  type FullProfileImport, type FullProfilePreview, type ProfileKind } from "../data/drinkingWindowProfileExchange"
+import { exportFullProfileExchange, getProducerContributionStatus, inspectArchivedProfileExchange, listFullProfileExchanges,
+  type FullProfileImport, type FullProfilePreview, type ProducerContributionStatus, type ProfileKind } from "../data/drinkingWindowProfileExchange"
 import { useLanguage } from "../i18n/useLanguage"
 import { Notice } from "./Notice"
 import { CanonicalReferenceBrowser } from "./CanonicalReferenceBrowser"
@@ -34,6 +34,9 @@ export function ImportedProfileContributions({ isOnline, onImport, onReview }: P
   const [document, setDocument] = useState<FullProfilePreview | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [validationWarning, setValidationWarning] = useState<string | null>(null)
+  const [integration, setIntegration] = useState<ProducerContributionStatus | null>(null)
+  const [integrationUnavailable, setIntegrationUnavailable] = useState(false)
 
   useEffect(() => {
     if (!isOnline) return
@@ -47,9 +50,18 @@ export function ImportedProfileContributions({ isOnline, onImport, onReview }: P
     setSelected(profile)
     setDocument(null)
     setError("")
+    setValidationWarning(null)
+    setIntegration(null)
+    setIntegrationUnavailable(false)
     setLoading(true)
     try {
-      setDocument(previewFullProfileExchange(await exportFullProfileExchange(profile.id)))
+      const inspected = inspectArchivedProfileExchange(await exportFullProfileExchange(profile.id), profile)
+      setDocument(inspected.preview)
+      setValidationWarning(inspected.validationWarning)
+      if (profile.kind === "producer") {
+        try { setIntegration(await getProducerContributionStatus(profile.id)) }
+        catch { setIntegrationUnavailable(true) }
+      }
     } catch (caught: unknown) {
       setError(caught instanceof Error ? caught.message : "Unable to read profile")
     } finally { setLoading(false) }
@@ -67,15 +79,38 @@ export function ImportedProfileContributions({ isOnline, onImport, onReview }: P
       <p>{t(selected.kind)} · {t("Imported version")} {selected.datasetVersion}</p>
       {loading ? <p role="status">{t("Loading profile…")}</p> : null}
       {document ? <>
+        {validationWarning ? <Notice tone="warning">{t("This archived profile can be consulted, but some content does not meet the current integration rules.")} {validationWarning}</Notice> : null}
+        {integrationUnavailable ? <Notice tone="warning">{t("Integration status is currently unavailable; the archived contents remain readable.")}</Notice> : null}
         <p>{document.releaseCount} {t("proposed windows")} · {document.factCount} {t("retained profile facts")} · {document.sourceCount} {t("source pointers")}</p>
         <p>{t("The imported file and the published reference are separate. Review the working version before assuming these dates are shared.")}</p>
-        <button type="button" onClick={() => onReview(selected.id)}>{t("Review and prepare changes")}</button>
+        {!validationWarning ? <button type="button" onClick={() => onReview(selected.id)}>{t("Review and prepare changes")}</button> : null}
         <button type="button" onClick={onImport}>{t("Import an updated profile")}</button>
         {records(document.document.cuvees).length ? <details>
           <summary>{t("Wines in this imported profile")}</summary>
-          <ul>{records(document.document.cuvees).map((item, index) => <li key={String(item.id ?? index)}>
-            {String(item.name ?? "—")} {item.appellation ? `· ${String(item.appellation)}` : ""}
-          </li>)}</ul>
+          <ul>{records(document.document.cuvees).map((item, index) => {
+            const state = integration?.cuvees.find((entry) => entry.id === item.id)
+            return <li key={String(item.id ?? index)}>
+              {String(item.name ?? "—")} {item.appellation ? `· ${String(item.appellation)}` : ""}
+              {state ? ` · ${t(state.status === "integrated" ? "Integrated identity" : "Identity to verify")}` : ""}
+              {item.identity_status ? ` · ${t(String(item.identity_status))}` : ""}
+              {state?.reason ? ` · ${t(state.reason)}` : ""}
+            </li>
+          })}</ul>
+        </details> : null}
+        {records(document.document.exact_release_calibrations).length ? <details>
+          <summary>{t("Documentary window proposals")}</summary>
+          <ul>{records(document.document.exact_release_calibrations).map((item, index) => {
+            const proposal = item.proposal && typeof item.proposal === "object" && !Array.isArray(item.proposal)
+              ? item.proposal as Record<string, unknown> : {}
+            const cuvee = records(document.document.cuvees).find((entry) => entry.id === item.cuvee_id)
+            const key = `${String(item.cuvee_id ?? "?")} · ${String(item.vintage ?? "?")} · ${String(item.format_ml ?? "?")} ml`
+            const state = integration?.windows.find((entry) => entry.key === key)
+            return <li key={`${String(item.cuvee_id ?? index)}-${String(item.vintage ?? index)}-${String(item.format_ml ?? "")}`}>
+              {String(cuvee?.name ?? item.cuvee_id ?? "—")} · {String(item.vintage ?? "—")} · {String(proposal.first_trial_year ?? "—")} / {String(proposal.best_start_year ?? "—")}–{String(proposal.best_end_year ?? "—")}
+              {state ? ` · ${t(state.status === "shared_estimate" ? "Shared editorial estimate" : "Not integrated")}` : ""}
+              {state?.reason ? ` · ${t(state.reason)}` : ""}
+            </li>
+          })}</ul>
         </details> : null}
         {records(document.document.ageing_groups).length ? <details>
           <summary>{t("Ageing groups in this imported profile")}</summary>
