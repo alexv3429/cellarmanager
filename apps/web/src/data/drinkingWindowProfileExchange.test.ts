@@ -8,6 +8,7 @@ import regionTemplate from "../../../../docs/examples/region-profile-template.js
 import {
   createProfileIdentityBatch,
   getReviewedProfileMappings,
+  inspectArchivedProfileExchange,
   importFullProfileExchange,
   previewFullProfileExchange,
   previewProfileIdentityBatch,
@@ -29,6 +30,24 @@ const imported: FullProfileImport = {
 }
 
 describe("complete profile exchange", () => {
+  it("keeps invalid historical archives readable without relaxing import validation", () => {
+    const invalid = structuredClone(producerTemplate) as Record<string, unknown>
+    const releases = [{ cuvee_id: "replace_cuvee_id", vintage: 2022, format_ml: 750,
+      release_existence: { status: "old_unrecognised_status", source_ids: ["replace_source_id"],
+        source_urls: ["https://example.invalid/replace-with-real-source"] },
+      proposal: { first_trial_year: 2025, best_start_year: 2028, best_end_year: 2035,
+        date_origin: "curator_model_estimate_not_source_fact", confidence: "low", rationale: "Synthetic dates",
+        supporting_source_ids: ["replace_source_id"], review_status: "candidate_not_approved",
+        supporting_source_urls: ["https://example.invalid/replace-with-real-source"],
+        milestone_support: { first_trial_year: "modelled", best_start_year: "modelled", best_end_year: "modelled" } } }]
+    invalid.exact_release_calibrations = releases
+    expect(() => previewFullProfileExchange(invalid)).toThrow()
+    const inspected = inspectArchivedProfileExchange(invalid, imported)
+    expect(inspected.validationWarning).toContain("release_existence/status")
+    expect(inspected.preview.document).toEqual(invalid)
+    expect(inspected.preview.releaseCount).toBe(releases.length)
+  })
+
   it("searches and reuses an LWIN product without approving dates or linking a cellar", async () => {
     const rpc = async (name: string, parameters: Record<string, unknown>) => {
       if (name === "search_drinking_window_profile_lwin") {

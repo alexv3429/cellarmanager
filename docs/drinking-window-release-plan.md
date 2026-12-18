@@ -2921,3 +2921,30 @@ and 0.64 seconds after in one local run; full context recalculation took about
 4.3 and 4.7 seconds in a separate run. These figures are local, not production
 measurements. The proposed migration does not publish windows or modify
 household wines, and has not been applied to production.
+
+## 2026-12-18 — Use documented profile contributions
+
+Migration `20261218100000_common_library_documented_candidates.sql` lets the
+existing canonical intake consider sourced research candidates without treating
+their administrative status as a source review. It preserves conflicting and
+explicitly withheld identities, requires separate evidence for each vintage,
+and reuses existing identities and the authorized-profile refresh. The existing
+typed fact model now also holds sourced cuvée-level editorial serving and pairing
+guidance. The curator library distinguishes shared estimates from published
+references and can display older archived profiles that fail current import
+validation. No reference is published and no private cellar is changed.
+
+On an isolated copy, all 187 previously authorized profiles completed the
+existing refresh with no recorded errors; a further run processed zero. The
+Alvina Pernot contribution recorded 31 of 32 cuvées as canonical identities and
+31 of 51 documentary windows as shared editorial estimates; the rest remain
+visible with review reasons. Its 2021 Les Pucelles has no exact 2021 window in
+that profile, but its confirmed identity receives cuvée-level structure, serving
+and pairing guidance. On 799 in-stock wines the older local baseline versus the
+refreshed copy contained 348 versus 423 cuvée matches, 226 versus 292 vintage
+matches and 224 versus 340 library-informed pairing structures. These figures
+include the contextual changes made after that baseline; they are not a claim
+of production coverage. In two local SQL trials a 40-wine catalogue page took
+about 67–100 ms before and 100–113 ms after; one pairing request took about
+348–368 ms before and 463–571 ms after. The isolated timings are not frontend
+or production measurements and must be checked after deployment.
