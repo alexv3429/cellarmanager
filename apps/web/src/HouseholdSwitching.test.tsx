@@ -123,6 +123,8 @@ describe("multi-household workspace isolation", () => {
     await render()
     const previousPath = location.pathname
     await button("Settings")
+    expect(container.querySelector('a[href="/data"]')).not.toBeNull()
+    expect(Boolean(container.querySelector('a[href="/setup"]'))).toBe(role === "owner")
     expect(container.querySelector('a[href="/members"]')).not.toBeNull()
     expect(container.querySelector('a[href="/devices"]')).not.toBeNull()
     await act(async () => container.querySelector<HTMLAnchorElement>('a[href="/account"]')!.click())
@@ -324,7 +326,8 @@ describe("multi-household workspace isolation", () => {
     await act(async () => container.querySelector<HTMLAnchorElement>('a[href="/members"]')!.click())
     expect(container.textContent).toContain("members in a")
     expect(container.querySelector(".shell-disclosure__panel")).toBeNull()
-    expect(container.querySelectorAll('nav[aria-label="Primary"] a')).toHaveLength(6)
+    expect([...container.querySelectorAll('nav[aria-label="Primary"] a')].map((link) => link.getAttribute("href")))
+      .toEqual(["/", "/pairing", "/activity", "/catalog"])
   })
 
   it("does not confirm a destination that lost membership while confirmation was open", async () => {

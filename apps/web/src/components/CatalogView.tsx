@@ -33,6 +33,7 @@ import {
 import {
   getHouseholdMaturityOverview,
   maturityCalibrationLabel,
+  maturitySourceLabel,
   maturityAssessmentReasonLabel,
   type MaturityOverviewItem,
   type MaturityState,
@@ -365,7 +366,7 @@ export function CatalogView({
     setResearchMessage(null)
     setRequestingCurationItemId(null)
 
-    if (!isOnline) {
+    if (!isOnline || mode !== "review") {
       setResearchLoading(false)
       return
     }
@@ -393,7 +394,7 @@ export function CatalogView({
     return () => {
       cancelled = true
     }
-  }, [householdId, isOnline])
+  }, [householdId, isOnline, mode])
 
   useEffect(() => {
     if (curationItemId !== null) {
@@ -414,7 +415,7 @@ export function CatalogView({
 
   const curationQueue = useMemo(
     () =>
-      buildCatalogCurationQueue(
+      mode !== "review" ? [] : buildCatalogCurationQueue(
         catalogWines.map((wine) => ({
           alcoholPercent: wine.facts.alcoholPercent,
           appellation: wine.appellation,
@@ -429,7 +430,7 @@ export function CatalogView({
         })),
         maturityByWineId,
       ),
-    [catalogWines, maturityByWineId],
+    [catalogWines, maturityByWineId, mode],
   )
 
   const curationById = useMemo(
@@ -584,15 +585,13 @@ export function CatalogView({
           return false
         }
 
-        const factCoverage = getCatalogFactCoverage(wine.facts)
-        if (factFilter !== "ALL" && factCoverage.status !== factFilter) {
+        if (factFilter !== "ALL" && getCatalogFactCoverage(wine.facts).status !== factFilter) {
           return false
         }
 
-        const profileCoverage = getCatalogProfileCoverage(maturity)
         if (
           profileFilter !== "ALL" &&
-          profileCoverage.status !== profileFilter
+          getCatalogProfileCoverage(maturity).status !== profileFilter
         ) {
           return false
         }
@@ -626,6 +625,7 @@ export function CatalogView({
             wine.cuvee,
             wine.vintage ?? "NV",
             wine.color,
+            t(wine.color),
             wine.appellation,
             wine.area,
             wine.facts.country,
@@ -668,6 +668,7 @@ export function CatalogView({
       maturityFilter,
       profileFilter,
       search,
+      t,
       stockFilter,
       sweetnessFilter,
       vintageFilter,
@@ -1296,7 +1297,7 @@ export function CatalogView({
           totalWines: formatLocalizedNumber(catalogWines.length, language),
           shownBottles: formatLocalizedNumber(visibleBottles, language),
           totalBottles: formatLocalizedNumber(totalBottles, language),
-        })}{isOnline && !maturityLoading && !maturityError
+        })}{mode === "review" && isOnline && !maturityLoading && !maturityError
           ? t(" · {value1} assessed · {value2} need input or review", { value1: formatLocalizedNumber(maturityOverview.filter((item) => item.state !== null).length, language), value2: formatLocalizedNumber(maturityOverview.filter((item) => item.demandStatus === "needs-review").length, language) })
           : ""}
       </p>
@@ -1378,11 +1379,8 @@ export function CatalogView({
                           className={`maturity-badge maturity-badge--${maturity.state}`}
                         >
                           {maturity.stateLabel ? t(maturity.stateLabel) : ""}
-                          {maturity.effectiveSource === "reviewed_reference"
-                            ? ` · ${t("Reviewed reference")}`
-                            : maturity.effectiveSource === "model_estimate"
-                              ? ` · ${t("Model estimate")}`
-                              : ""}
+                          {maturitySourceLabel(maturity.effectiveSource)
+                            ? " · " + t(maturitySourceLabel(maturity.effectiveSource)) : ""}
                           {maturity.drinkByYear
                             ? ` · ${t("Suggested drink-by")} ${maturity.drinkByYear}`
                             : ""}
@@ -1402,11 +1400,11 @@ export function CatalogView({
                           )}
                         </span>
                       ) : null}
-                      <span className="catalog-wine-coverage">{t("Core facts")}{t(" ")}{factCoverage.presentCoreFactCount}/3
+                      {mode === "review" ? <span className="catalog-wine-coverage">{t("Core facts")}{t(" ")}{factCoverage.presentCoreFactCount}/3
                         {isOnline && !maturityLoading
                           ? ` · ${profileCoverageLabel(maturity)}`
                           : ""}
-                      </span>
+                      </span> : null}
                     </div>
                   )}
                 </td>

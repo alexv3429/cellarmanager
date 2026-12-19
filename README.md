@@ -4,6 +4,24 @@ CellarManager is a local-first wine cellar inventory application.
 
 **Current release: v0.6.0**
 
+## Daily cellar tasks
+
+In **My cellar**, search by producer, cuvée, vintage, colour or place. Use
+**Filters** to combine cellars, narrow to one position or change the order.
+Counts and searches cover the whole local stock, including rows beyond the
+first 40. Returning from a wine restores the selection in the same workspace.
+
+Use the actions beside a position to add, move or remove bottles. To restock a
+wine at a new position, use **+ Add** and search the catalog, including wines
+with no remaining bottles. A label photo or manual entry is also available.
+Review the quantity and destination before saving. Local inventory operations
+remain available offline on a registered device.
+
+**Drink now** uses the existing online maturity overview. The wine page shows
+stock, maturity, notes and serving first. Expand the details for facts, sources
+and editing. Cellar data and setup are under **Settings** with the existing
+role restrictions.
+
 ## Architecture
 
 - React + TypeScript + Vite

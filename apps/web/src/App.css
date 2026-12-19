@@ -216,6 +216,8 @@
 }
 
 .app-shell__settings .shell-disclosure__panel {
+  max-height: 65svh;
+  overflow-y: auto;
   width: min(260px, calc(100vw - 32px));
   padding: 12px;
 }
@@ -553,7 +555,8 @@
 
   .app-shell__nav-items {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 4px;
     padding:
       0 max(16px, env(safe-area-inset-right)) 12px
@@ -612,12 +615,10 @@
 }
 
 @media (max-width: 360px) {
-  .app-shell__nav-items {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .app-shell__nav a {
-    font-size: 13px;
+    font-size: 12px;
+    padding-inline: 1px;
+    letter-spacing: 0;
   }
 }
 
@@ -2871,26 +2872,81 @@
   background: var(--surface);
 }
 
-.inventory-add-panel > summary {
-  padding: 14px 16px;
-  color: var(--text-h);
-  cursor: pointer;
+.app-shell__content main.inventory-view {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
 
-.inventory-add-panel[open] > summary {
-  border-bottom: 1px solid var(--border);
+.inventory-heading,
+.inventory-results-summary,
+.inventory-cellar-options,
+.inventory-selected,
+.inventory-confirmation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.inventory-add-panel__summary {
-  display: inline-grid;
-  gap: 2px;
-  margin-left: 4px;
-  vertical-align: middle;
+.inventory-heading {
+  justify-content: space-between;
+  margin-top: 16px;
 }
 
-.inventory-add-panel__summary small {
+.app-shell__content .inventory-heading h1 {
+  margin: 0;
+}
+
+.app-shell .inventory-add-toggle,
+.app-shell .inventory-action-form button[type="submit"] {
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 600;
+  border-color: transparent;
+}
+
+.inventory-saved-search {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+
+.inventory-saved-search label {
+  display: grid;
+  gap: 4px;
+}
+
+.inventory-saved-search input,
+.inventory-saved-search button {
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+}
+
+.inventory-saved-search small {
+  display: block;
   color: var(--text);
-  font-weight: 400;
+}
+
+.inventory-confirmation {
+  position: fixed;
+  z-index: 50;
+  inset: auto 12px max(16px, env(safe-area-inset-bottom));
+  margin-inline: auto;
+  width: fit-content;
+  max-width: min(32rem, calc(100% - 48px));
+  padding: 8px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.inventory-confirmation span {
+  flex: 1 1 12rem;
 }
 
 .inventory-add-methods {
@@ -3324,35 +3380,99 @@
   border-radius: 0;
 }
 
-.app-shell__content .inventory-filters {
+.inventory-filters {
   display: grid;
-  grid-template-columns:
-    minmax(14rem, 2fr)
-    minmax(10rem, 1fr)
-    minmax(12rem, 1fr)
-    auto;
-  align-items: end;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
-.inventory-filters > h3 {
-  grid-column: 1 / -1;
-}
-
-.app-shell__content .inventory-filters label {
-  display: grid;
-  gap: 5px;
-}
-
-.inventory-filters input,
-.inventory-filters select {
-  width: 100%;
+.inventory-filters > input {
+  background: var(--surface);
+  border-color: var(--accent-border);
   min-width: 0;
 }
 
+.inventory-options:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.inventory-options, .inventory-options fieldset, .inventory-selected {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.inventory-options fieldset {
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+
+.inventory-options legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.inventory-options label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.inventory-options select {
+  min-width: 0;
+  width: 100%;
+}
+
+.inventory-filters button[aria-pressed="true"],
+.inventory-filters button[aria-expanded="true"],
+.inventory-selected button:not(:last-child) {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.inventory-selected button:last-child {
+  border: none;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.inventory-view .wine-barcode-panel {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.inventory-view .wine-barcode-panel > summary {
+  font-size: 15px;
+  color: var(--accent);
+  font-weight: 500;
+  line-height: 44px;
+}
+
 .inventory-results-summary {
-  margin: -8px 0 0;
+  font-size: 15px;
+  gap: 4px 14px;
   color: var(--text);
-  font-size: 14px;
+}
+
+.inventory-results-summary strong {
+  color: var(--text-h);
+  font-size: 18px;
+}
+
+.inventory-more {
+  justify-self: center;
 }
 
 .inventory-table th:nth-child(1) {
@@ -3367,18 +3487,49 @@
   width: 35%;
 }
 
-.inventory-holding {
+.inventory-holding, .inventory-wine {
   overflow-wrap: anywhere;
 }
 
-.inventory-holding small {
+.inventory-holding strong {
   display: block;
-  margin-top: 3px;
+  color: var(--text-h);
 }
 
-.inventory-table td[data-label="Wine"] > small {
+.inventory-wine .maturity-badge {
   display: block;
-  margin-top: 3px;
+  margin-top: 5px;
+  border-radius: 6px;
+}
+
+.inventory-wine strong {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--accent);
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-wine .wine-detail-link {
+  text-align: left;
+  min-width: 0;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.inventory-holding small,
+.inventory-wine > small {
+  display: block;
+  margin-top: 2px;
+}
+
+.inventory-action-cell-content,
+.inventory-action-panel,
+.inventory-action-form,
+.inventory-action-form label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .inventory-action-cell-content,
@@ -3404,6 +3555,7 @@
 }
 
 .inventory-action-panel {
+  scroll-margin-block: 12px;
   padding: 12px;
   border: 1px solid var(--accent-border);
   border-radius: 10px;
@@ -4972,17 +5124,8 @@
 }
 
 @media (max-width: 900px) {
-  .app-shell__content .inventory-filters {
+  .inventory-options:not([hidden]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .inventory-filters > h3,
-  .inventory-filters > label:first-of-type {
-    grid-column: 1 / -1;
-  }
-
-  .inventory-filters > button {
-    justify-self: start;
   }
 
   .app-shell__content .add-bottles-form {
@@ -5004,20 +5147,20 @@
 }
 
 @media (max-width: 560px) {
-  .app-shell__content .inventory-filters {
-    grid-template-columns: minmax(0, 1fr);
+  .inventory-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .inventory-filters > h3,
-  .inventory-filters > label:first-of-type {
-    grid-column: 1;
+  .inventory-filters > input,
+  .inventory-options label:last-of-type,
+  .inventory-options > button {
+    grid-column: 1 / -1;
   }
 
-  .inventory-filters > button {
-    width: 100%;
+  .inventory-filters button {
+    padding-inline: 8px;
   }
 
-  .inventory-add-panel > summary,
   .app-shell__content .inventory-add-panel .add-bottles-form {
     padding: 12px;
   }
@@ -5239,42 +5382,39 @@
     font-weight: 600;
   }
 
-  /* Inventory */
-  .inventory-table td[data-label="Wine"] {
-    display: block;
-    padding: 14px 12px;
+  .inventory-table tr {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .inventory-table td[data-label="Wine"]::before {
+  .inventory-table td.inventory-wine,
+  .inventory-table td.inventory-actions {
+    display: block;
+    padding: 8px 12px;
+    min-width: 0;
+  }
+
+  .inventory-table td::before {
     display: none;
   }
 
-  .inventory-table td[data-label="Wine"] > div {
-    color: var(--text-h);
-    font-weight: 600;
-  }
-
-  .inventory-table .inventory-holding {
-    white-space: normal;
-  }
-
-  .inventory-table td[data-label="Actions"] {
-    display: block;
-  }
-
-  .inventory-table td[data-label="Actions"]::before {
-    display: block;
-    margin-bottom: 8px;
+  .inventory-table td.inventory-holding {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 8px 12px;
+    min-width: 0;
   }
 
   .inventory-table .inventory-action-picker {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    width: 100%;
   }
 
   .inventory-table .inventory-action-picker button {
-    width: 100%;
+    font-size: 14px;
+    padding-inline: 3px;
   }
 
   /* Catalog */
@@ -5284,12 +5424,12 @@
     min-width: 0;
   }
 
-  .catalog-table td[data-label="Producer"],
-  .catalog-table td[data-label="Cuvée"] {
+  .catalog-table td:nth-child(1),
+  .catalog-table td:nth-child(2) {
     color: var(--text-h);
   }
 
-  .catalog-table td[data-label="Actions"] {
+  .catalog-table td:last-child {
     align-items: center;
   }
 
@@ -5338,13 +5478,6 @@
     grid-template-columns: 6rem minmax(0, 1fr);
   }
 
-  .inventory-table .inventory-action-picker {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .inventory-table .inventory-action-picker button:last-child {
-    grid-column: 1 / -1;
-  }
 }
 
 @media (max-width: 560px) {

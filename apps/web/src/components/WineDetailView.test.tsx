@@ -34,11 +34,13 @@ describe("wine detail priorities", () => {
     const facts = container.querySelector('[data-testid="facts"]')!
     const guidance = container.querySelector('[data-testid="guidance"]')!
     expect(stock.compareDocumentPosition(maturity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(maturity.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(facts.compareDocumentPosition(guidance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(maturity.compareDocumentPosition(guidance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(guidance.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(main.querySelector("header")?.textContent).toContain("Morgon")
     const advanced = container.querySelector("details.wine-detail-advanced") as HTMLDetailsElement
     expect(advanced.open).toBe(false)
+    expect(advanced.contains(facts)).toBe(true)
+    expect(advanced.contains(guidance)).toBe(false)
     expect(advanced.querySelector('[data-testid="acquisitions"]')).not.toBeNull()
     expect(advanced.querySelector(".wine-detail-reference")).not.toBeNull()
     await act(async () => root.unmount())

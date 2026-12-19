@@ -57,6 +57,17 @@ export type DrinkingWindowSource =
   | "model_estimate"
   | "unavailable"
 
+export function maturitySourceLabel(source: DrinkingWindowSource | undefined): string {
+  switch (source) {
+    case "manual": return "Manual window"
+    case "cellar_producer": return "Cellar producer rule"
+    case "reviewed_reference": return "Reviewed reference"
+    case "editorial_estimate": return "Shared editorial estimate"
+    case "model_estimate": return "Model estimate"
+    default: return ""
+  }
+}
+
 export interface WineMaturityReference {
   bestEndYear: number
   bestStartYear: number

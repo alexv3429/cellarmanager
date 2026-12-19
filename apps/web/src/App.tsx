@@ -16,6 +16,7 @@ import { getReleaseWorkspace } from "./data/drinkingWindowReleaseWorkflow"
 import { MemberCellarView } from "./components/MemberCellarView"
 import { CellarSetupView } from "./components/CellarSetupView"
 import { InventoryQueueReview } from "./components/InventoryQueueReview"
+import type { InventoryReturn } from "./data/inventoryBrowsing"
 import { HoldingsView } from "./components/HoldingsView"
 import { ImportView } from "./components/ImportView"
 import { HouseholdInvitationsView } from "./components/HouseholdInvitationsView"
@@ -137,6 +138,8 @@ function ReadyAuthenticatedApp({
     )
 
   const route = getAppRouteForRole(requestedRoute, activeHouseholdRole)
+  // This component is keyed by account, household and role. Never persist search terms on disk.
+  const [inventoryReturn, setInventoryReturn] = useState<InventoryReturn | null>(null)
   const [requestedReturnView, setWineDetailReturnView] =
     useState<AppView>(() =>
       (!isOtherHouseholdHistory(window.history.state, activeHouseholdId) && getWineDetailReturnView(window.history.state)) ||
@@ -172,6 +175,7 @@ function ReadyAuthenticatedApp({
       const foreign = isOtherHouseholdHistory(window.history.state, activeHouseholdId)
       const nextRoute = getHouseholdRoute(window.location.pathname, window.history.state, activeHouseholdId, activeHouseholdRole)
       const returnView = (!foreign && getWineDetailReturnView(window.history.state)) || "catalog"
+      if (foreign || nextRoute.view !== "inventory") setInventoryReturn(null)
       setRoute(nextRoute)
       setWineDetailReturnView(
         returnView,
@@ -206,6 +210,7 @@ function ReadyAuthenticatedApp({
       window.history.pushState(householdHistoryState(activeHouseholdId), "", nextPath)
     }
 
+    if (nextRoute.view !== "inventory") setInventoryReturn(null)
     setRoute(nextRoute)
   }
 
@@ -222,6 +227,7 @@ function ReadyAuthenticatedApp({
       getWineDetailPath(wineId),
     )
 
+    if (returnView !== "inventory") setInventoryReturn(null)
     setWineDetailReturnView(returnView)
     setRoute({ view: "wine", wineId })
   }
@@ -313,9 +319,11 @@ function ReadyAuthenticatedApp({
           deviceRegistration={deviceRegistration}
           householdId={activeHouseholdId}
           isOnline={isOnline}
-          onOpenWine={(wineId) =>
+          returning={inventoryReturn}
+          onOpenWine={(wineId, snapshot) => {
+            setInventoryReturn(snapshot ?? null)
             openWineDetail(wineId, "inventory")
-          }
+          }}
           userId={userId}
         />
       ) : null}

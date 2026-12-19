@@ -20,8 +20,11 @@ export interface InventoryBrowseLocation {
   id: string
 }
 
-interface InventoryBrowseFilters {
-  cellarId: string | null
+export interface InventoryBrowseFilters {
+  cellarIds: string[]
+  color: string
+  order: "wine" | "location" | "vintage" | "quantity"
+  ready: boolean
   locationId: string | null
   search: string
 }
@@ -29,11 +32,12 @@ interface InventoryBrowseFilters {
 export function matchesInventoryBrowseFilters(
   holding: InventoryBrowseHolding,
   location: InventoryBrowseLocation | undefined,
-  filters: InventoryBrowseFilters,
+  filters: Pick<InventoryBrowseFilters, "cellarIds" | "search" | "locationId"> & { color?: string },
+  colorLabel?: string,
 ): boolean {
   if (
-    filters.cellarId !== null &&
-    location?.cellar_id !== filters.cellarId
+    filters.cellarIds.length > 0 &&
+    (!location || !filters.cellarIds.includes(location.cellar_id))
   ) {
     return false
   }
@@ -45,12 +49,15 @@ export function matchesInventoryBrowseFilters(
     return false
   }
 
+  if (filters.color && holding.color !== filters.color) return false
+
   return matchesSearch(
     [
       holding.producer,
       holding.cuvee,
       holding.vintage ?? "NV",
       holding.color,
+      colorLabel,
       holding.appellation,
       holding.area,
       formatWineVolume(holding.format_ml),
@@ -60,4 +67,20 @@ export function matchesInventoryBrowseFilters(
     ],
     filters.search,
   )
+}
+
+export const inventoryPageSize = 40
+
+export interface InventoryBrowseState extends InventoryBrowseFilters {
+  limit: number
+}
+
+export const initialBrowse: InventoryBrowseState = {
+  cellarIds: [], color: "", search: "", locationId: null,
+  order: "wine", ready: false, limit: inventoryPageSize,
+}
+
+export interface InventoryReturn {
+  browse: InventoryBrowseState
+  holdingId: string
 }

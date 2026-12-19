@@ -249,6 +249,12 @@ export function AppShell({
                 href={getAppViewPath("members")} onClick={(event) => navigate(event, "members")}>{t("shell.members")}</a>
               <a aria-current={view === "devices" ? "page" : undefined} className="app-shell__account-link"
                 href={getAppViewPath("devices")} onClick={(event) => navigate(event, "devices")}>{t("shell.devices")}</a>
+              <a aria-current={view === "import" ? "page" : undefined} className="app-shell__account-link"
+                href={getAppViewPath("import")} onClick={(event) => navigate(event, "import")}>{t("Cellar data")}</a>
+              {permissions.canManageCellarSetup ? (
+                <a aria-current={view === "setup" ? "page" : undefined} className="app-shell__account-link"
+                  href={getAppViewPath("setup")} onClick={(event) => navigate(event, "setup")}>{t("nav.setup")}</a>
+              ) : null}
               {canCurateSharedReference ? <>
                 <span className="app-shell__settings-label">{t("Shared database")}</span>
                 <a aria-current={view === "referenceAdmin" ? "page" : undefined} className="app-shell__account-link"
@@ -297,23 +303,6 @@ export function AppShell({
           {t("nav.catalog")}
         </a> : null}
 
-        <a
-          aria-current={view === "import" ? "page" : undefined}
-          href={getAppViewPath("import")}
-          onClick={(event) => navigate(event, "import")}
-        >
-          {t("nav.data")}
-        </a>
-
-        {permissions.canManageCellarSetup ? (
-          <a
-            aria-current={view === "setup" ? "page" : undefined}
-            href={getAppViewPath("setup")}
-            onClick={(event) => navigate(event, "setup")}
-          >
-            {t("nav.setup")}
-          </a>
-        ) : null}
         </div>
       </nav>
 

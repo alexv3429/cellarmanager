@@ -99,12 +99,12 @@ describe("owner-only management views", () => {
         <p>Shared inventory</p>
       </AppShell>,
     )
-    expect(html).toContain('href="/data"')
+    expect(html).not.toContain('href="/data"')
     expect(html.includes('href="/catalog"')).toBe(role === "owner")
     expect(html.includes('href="/cellar"')).toBe(role === "member")
     expect(html.includes('href="/"')).toBe(role === "owner")
     expect(html).toContain("Shared inventory")
-    expect(html.includes('href="/setup"')).toBe(role === "owner")
+    expect(html).not.toContain('href="/setup"')
     expect(html).toContain('aria-label="Settings" aria-expanded="false"')
     // Interactive secondary navigation for both roles is covered in
     // HouseholdSwitching.test.tsx; it is not mounted until Settings is opened.

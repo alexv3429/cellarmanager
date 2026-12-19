@@ -1,5 +1,20 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-19 — Find bottles to open from the inventory
+
+Selecting **Drink now** requests the existing household maturity overview.
+Intersect local positive stock and active filters with wines marked
+`ready`, `priority` or `assess-now`. The latter need checking. Default order
+uses descending urgency. Show the returned state, best years and source when
+available. Missing assessments do not imply that a wine is ready. Turning off
+this filter, going offline or encountering a request failure restores the
+local selection. Regular browsing does not require the maturity service.
+
+The wine page keeps the existing knowledge and evidence readers mounted.
+No scoring, publication, permission, storage or database changes are required.
+The web application can be deployed and rolled back independently. Regression
+tests cover on-demand loading, source display, exclusions and recovery.
+
 ## 2026-12-16 — Recommendation integration corrections
 
 This targeted follow-up accepts the existing producer exchange's explicitly

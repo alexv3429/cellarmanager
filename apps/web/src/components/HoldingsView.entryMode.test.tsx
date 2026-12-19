@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { HoldingsView } from "./HoldingsView"
 import type { RegisteredDevicesState } from "../devices/useRegisteredDevices"
-import { queueAdd, queueMove } from "../data/powersync/inventoryOperations"
+import { getHouseholdMaturityOverview, type MaturityOverviewItem } from "../data/wineMaturity"
+import type { InventoryReturn } from "../data/inventoryBrowsing"
+import { queueAdd, queueMove, queueRemove } from "../data/powersync/inventoryOperations"
 
 const queryData = vi.hoisted(() => ({
   wines: [] as Array<Record<string, unknown>>,
@@ -13,6 +15,10 @@ const queryData = vi.hoisted(() => ({
   holdings: [] as Array<Record<string, unknown>>,
 }))
 
+vi.mock("../data/wineMaturity", async (original) => ({
+  ...await original<typeof import("../data/wineMaturity")>(),
+  getHouseholdMaturityOverview: vi.fn(),
+}))
 vi.mock("@powersync/react", () => ({
   useQuery: (sql: string) => ({
     data: sql.includes("from wines") ? queryData.wines
@@ -63,7 +69,9 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   vi.mocked(queueAdd).mockReset()
   vi.mocked(queueAdd).mockResolvedValue("operation-1")
-  vi.mocked(queueMove).mockReset()
+  vi.mocked(queueMove).mockReset().mockResolvedValue("operation-2")
+  vi.mocked(queueRemove).mockReset().mockResolvedValue("operation-3")
+  vi.mocked(getHouseholdMaturityOverview).mockReset()
   queryData.wines = []
   queryData.locations = []
   queryData.holdings = []
@@ -285,5 +293,139 @@ describe("add-bottles entry mode", () => {
     expect(container.querySelector('[data-testid="photo-panel"]')).toBeNull()
     expect(container.textContent).toContain("queue unavailable")
     expect(container.textContent).not.toContain("Additions queued in this batch")
+  })
+})
+
+async function typeSearch(selector: string, value: string) {
+  const input = container.querySelector<HTMLInputElement>(selector)!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+}
+
+async function selectOption(selector: string, value: string) {
+  const select = container.querySelector<HTMLSelectElement>(selector)!
+  await act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event("change", { bubbles: true }))
+  })
+}
+
+describe("daily cellar tasks", () => {
+  const wine = { id: "wine-1", household_id: "household-1", producer: "Domaine Test", cuvee: "Les Prés",
+    vintage: 2020, color: "white", appellation: "Mâcon", area: "Bourgogne", format_ml: 750 }
+  const holding = { ...wine, id: "h1", wine_id: wine.id, location_id: "l0", location_code: "A0", quantity: 2, revision: 1 }
+  const props = { userId: "owner-1", householdId: "household-1", isOnline: true, canManageInventory: true,
+    deviceRegistration: { deviceIdByHousehold: { "household-1": "device-1" } } as RegisteredDevicesState }
+  const summary = () => container.querySelector(".inventory-results-summary")!.textContent
+  const rows = () => [...container.querySelectorAll(".inventory-table tbody tr")]
+  beforeEach(() => {
+    queryData.locations = ["Home", "Transport", "Storage"].map((name, i) => ({
+      id: "l" + i, household_id: "household-1", cellar_id: "c" + i, cellar_name: name, code: "A" + i,
+    }))
+    queryData.wines = [wine]
+    queryData.holdings = [holding, { ...holding, id: "h2", quantity: 1, location_id: "l1", location_code: "A1" },
+      { ...holding, id: "h3", wine_id: "wine-2", color: "red", vintage: 2018, location_id: "l2", location_code: "A2" }]
+  })
+
+  it("counts a wine once across two cellars and restores the filtered row after opening it", async () => {
+    const onOpenWine = vi.fn()
+    await act(async () => root.render(<HoldingsView {...props} onOpenWine={onOpenWine} />))
+    expect(summary()).toContain("5 bottles")
+    expect(summary()).toContain("2 wines")
+    await click("Filters")
+    await click("Home")
+    await click("Transport")
+    expect(summary()).toContain("3 bottles")
+    expect(summary()).toContain("1 wine")
+    await typeSearch(".inventory-filters input", "pres 2020 a1")
+    expect(rows()).toHaveLength(1)
+    await act(async () => container.querySelector<HTMLButtonElement>(".wine-detail-link")!.click())
+    const [id, snapshot] = onOpenWine.mock.calls[0] as [string, InventoryReturn]
+    expect(id).toBe(wine.id)
+    expect(snapshot.holdingId).toBe("h2")
+    await act(async () => root.render(null))
+    await act(async () => root.render(<HoldingsView {...props} returning={snapshot} onOpenWine={onOpenWine} />))
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].textContent).toContain("Transport")
+    await click("Clear filters")
+    await click("Filters")
+    await selectOption(".inventory-options select", "red")
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].textContent).toContain("Storage")
+    expect(getHouseholdMaturityOverview).not.toHaveBeenCalled()
+  })
+
+  it("searches all positions before paging and can show more offline", async () => {
+    queryData.holdings = Array.from({ length: 48 }, (_, i) => ({ ...holding, id: "h" + i, wine_id: "wine" + i, cuvee: "Test " + i }))
+    await act(async () => root.render(<HoldingsView {...props} isOnline={false} onOpenWine={vi.fn()} />))
+    expect(rows()).toHaveLength(40)
+    expect(summary()).toContain("96 bottles")
+    await act(async () => container.querySelector<HTMLButtonElement>(".inventory-more")!.click())
+    expect(rows()).toHaveLength(48)
+    await typeSearch(".inventory-filters input", "test 47")
+    expect(rows()).toHaveLength(1)
+    await click("Drink now")
+    expect(getHouseholdMaturityOverview).not.toHaveBeenCalled()
+  })
+
+  it("only requests advice on demand, excludes bottles to hold and recovers when offline or unavailable", async () => {
+    vi.mocked(getHouseholdMaturityOverview).mockResolvedValueOnce([
+      { wineId: wine.id, state: "hold" },
+      { wineId: "wine-2", state: "priority", stateLabel: "Priority", effectiveSource: "editorial_estimate" },
+    ] as MaturityOverviewItem[]).mockRejectedValueOnce(new Error("offline"))
+    await act(async () => root.render(<HoldingsView {...props} onOpenWine={vi.fn()} />))
+    expect(getHouseholdMaturityOverview).not.toHaveBeenCalled()
+    await click("Drink now")
+    expect(getHouseholdMaturityOverview).toHaveBeenCalledExactlyOnceWith("household-1")
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].textContent).toContain("Shared editorial estimate")
+    await act(async () => root.render(<HoldingsView {...props} isOnline={false} onOpenWine={vi.fn()} />))
+    expect(rows()).toHaveLength(3)
+    await act(async () => root.render(<HoldingsView {...props} onOpenWine={vi.fn()} />))
+    await click("Drink now")
+    expect(container.textContent).toContain("Maturity unavailable")
+    expect(rows()).toHaveLength(3)
+    expect(queueMove).not.toHaveBeenCalled()
+    expect(queueRemove).not.toHaveBeenCalled()
+    expect(queueAdd).not.toHaveBeenCalled()
+  })
+
+  it("restocks a saved wine with no holdings only after choosing its destination", async () => {
+    queryData.holdings = []
+    await act(async () => root.render(<HoldingsView {...props} onOpenWine={vi.fn()} />))
+    await click("+ Add")
+    await typeSearch(".inventory-saved-search input", "macon 2020")
+    await act(async () => container.querySelector<HTMLButtonElement>(".inventory-saved-search button")!.click())
+    await click("Add bottles")
+    expect(queueAdd).not.toHaveBeenCalled()
+    await selectOption(".add-bottles-form select", "l1")
+    await click("Add bottles")
+    expect(queueAdd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      wineId: wine.id, quantity: 1, destinationLocationId: "l1",
+    }))
+    expect(vi.mocked(queueAdd).mock.calls[0][0]).not.toHaveProperty("wineProducer")
+    expect(container.querySelector<HTMLElement>(".inventory-add-panel")!.hidden).toBe(true)
+  })
+
+  it("requires a destination before moving and confirms a single consumed bottle at its actual position", async () => {
+    await act(async () => root.render(<HoldingsView {...props} isOnline={false} onOpenWine={vi.fn()} />))
+    await typeSearch(".inventory-filters input", "Home")
+    await click("Move")
+    await click("Queue move")
+    expect(queueMove).not.toHaveBeenCalled()
+    await selectOption(".inventory-action-form select", "l2")
+    await click("Queue move")
+    expect(queueMove).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      wineId: wine.id, quantity: 1, sourceLocationId: "l0", destinationLocationId: "l2",
+    }))
+    await click("Consume/remove")
+    expect(queueRemove).not.toHaveBeenCalled()
+    await click("Queue removal")
+    expect(queueRemove).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      wineId: wine.id, quantity: 1, sourceLocationId: "l0", removeReason: "DRANK",
+    }))
+    expect(container.querySelector(".inventory-action-form")).toBeNull()
   })
 })

@@ -36,6 +36,7 @@ import { prepareWineCatalogEdit } from "../data/wineCatalogEdit"
 import { updateWineCatalog } from "../data/wineCatalogMutations"
 import type { RegisteredDevicesState } from "../devices/useRegisteredDevices"
 import type { AppView } from "../navigation/appNavigation"
+import { InventoryActionPanel, InventoryConfirmation } from "./InventoryActionPanel"
 import { Notice } from "./Notice"
 import { WineAcquisitionsPanel } from "./WineAcquisitionsPanel"
 import { WineAgeingGroupReviewPanel } from "./WineAgeingGroupReviewPanel"
@@ -460,11 +461,11 @@ export function WineDetailView({
     setSubmittingAction("add")
 
     try {
-      const operationId = await queueAdd(add)
-
-      setOperationMessage(
-        `Add ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
+      await queueAdd(add)
+      setActiveAction(null)
+      setOperationMessage(t("Addition saved locally · {count} · {wine}", {
+        count: String(quantity), wine: wine.cuvee,
+      }))
       setActionQuantity("1")
     } catch (caughtError: unknown) {
       setOperationError(
@@ -518,11 +519,11 @@ export function WineDetailView({
     setSubmittingAction("move")
 
     try {
-      const operationId = await queueMove(move)
-
-      setOperationMessage(
-        `Move ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
+      await queueMove(move)
+      setActiveAction(null)
+      setOperationMessage(t("Move saved locally · {count} · {wine}", {
+        count: String(quantity), wine: holding.cuvee,
+      }))
       setActionQuantity("1")
     } catch (caughtError: unknown) {
       setOperationError(
@@ -564,11 +565,11 @@ export function WineDetailView({
     setSubmittingAction("remove")
 
     try {
-      const operationId = await queueRemove(remove)
-
-      setOperationMessage(
-        `Remove ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
+      await queueRemove(remove)
+      setActiveAction(null)
+      setOperationMessage(t("Removal saved locally · {count} · {wine}", {
+        count: String(quantity), wine: holding.cuvee,
+      }))
       setActionQuantity("1")
     } catch (caughtError: unknown) {
       setOperationError(
@@ -595,10 +596,8 @@ export function WineDetailView({
       actionOwnerId === DETAIL_ADD_ACTION_ID
     const availableDestinations =
       isNewPositionAdd ? locations : destinations
-    const destinationLocationId =
-      actionDestinationId ||
-      availableDestinations[0]?.id ||
-      ""
+    const destinationLocationId = availableDestinations.some((item) => item.id === actionDestinationId)
+      ? actionDestinationId : ""
     const quantity = parseInventoryActionQuantity(
       actionQuantity,
       action === "add" ? null : (holding?.quantity ?? 0),
@@ -616,7 +615,7 @@ export function WineDetailView({
     const isBusy = submittingAction !== null
 
     return (
-      <div className="inventory-action-panel" id={panelId}>
+      <InventoryActionPanel key={action} id={panelId} error={operationError}>
         <strong>
           {isNewPositionAdd
             ? t("Add bottles")
@@ -680,7 +679,7 @@ export function WineDetailView({
 
           {isNewPositionAdd || action === "move" ? (
             <label>
-              {isNewPositionAdd ? "Location" : "Destination"}
+              {isNewPositionAdd ? t("Location") : t("Destination")}
               <select
                 disabled={isBusy}
                 onChange={(event) =>
@@ -689,6 +688,7 @@ export function WineDetailView({
                 required
                 value={destinationLocationId}
               >
+                <option value="">{t("Select a destination location")}</option>
                 {availableDestinations.map((location) => (
                   <option key={location.id} value={location.id}>
                     {locationLabel(location)}
@@ -749,25 +749,7 @@ export function WineDetailView({
             >{t("Close")}</button>
           </div>
         </form>
-
-        {operationMessage ? (
-          <p
-            className="inventory-action-feedback inventory-action-feedback--success"
-            role="status"
-          >
-            {operationMessage}
-          </p>
-        ) : null}
-
-        {operationError ? (
-          <p
-            className="inventory-action-feedback inventory-action-feedback--error"
-            role="alert"
-          >
-            {operationError}
-          </p>
-        ) : null}
-      </div>
+      </InventoryActionPanel>
     )
   }
 
@@ -875,9 +857,7 @@ export function WineDetailView({
       ) : null}
 
       {operationMessage && !activeAction ? (
-        <Notice role="status" tone="success">
-          {operationMessage}
-        </Notice>
+        <InventoryConfirmation message={operationMessage} dismiss={setOperationMessage} />
       ) : null}
 
       {operationError && !activeAction ? (
@@ -893,9 +873,7 @@ export function WineDetailView({
         <div className="wine-detail-section-heading">
           <div>
             <h2 id="wine-stock-heading">{t("Stock positions")}</h2>
-            <p>
-              {canManageCellar ? t("Projected local stock, including queued offline operations.") : t("Synchronized bottle quantities and storage locations. Only an Owner can add, move, or remove bottles.")}
-            </p>
+            {!canManageCellar ? <p>{t("Synchronized bottle quantities and storage locations. Only an Owner can add, move, or remove bottles.")}</p> : null}
           </div>
 
           {canManageCellar ? <button
@@ -914,7 +892,7 @@ export function WineDetailView({
               selectAction(
                 DETAIL_ADD_ACTION_ID,
                 "add",
-                locations[0]?.id ?? "",
+                locations.length === 1 ? locations[0].id : "",
               )
             }
             type="button"
@@ -961,7 +939,6 @@ export function WineDetailView({
                   <div className="wine-detail-position__summary">
                     <div>
                       <h3>{currentLocationLabel}</h3>
-                      {canManageCellar ? <small>{t("Revision")}{t(" ")}{holding.revision}</small> : null}
                     </div>
                     <div className="wine-detail-position__quantity">
                       <strong>{formatLocalizedNumber(holding.quantity, language)}</strong>
@@ -970,7 +947,7 @@ export function WineDetailView({
                       {holding.pending_delta !== 0 ? (
                         <small>
                           {holding.pending_delta > 0 ? "+" : ""}
-                          {holding.pending_delta}{t("pending")}</small>
+                          {holding.pending_delta} {t("pending")}</small>
                       ) : null}
                     </div>
                   </div>
@@ -1013,7 +990,7 @@ export function WineDetailView({
                         selectAction(
                           holding.id,
                           "move",
-                          possibleDestinations[0]?.id ?? "",
+                          "",
                         )
                       }
                       title={
@@ -1068,13 +1045,13 @@ export function WineDetailView({
         wineId={wine.id}
       />
 
-      <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
-        knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={setKnowledgeItems} />} />
-
       <WinePersonalGuidancePanel canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} referenceKnowledge={knowledgeItems} />
 
       <details className="wine-detail-advanced">
         <summary>{t("Detailed information and changes")}</summary>
+      <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
+        knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={setKnowledgeItems} />} />
+
       <section
         aria-labelledby="wine-reference-heading"
         className="wine-detail-reference"
