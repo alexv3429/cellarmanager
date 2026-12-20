@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process"
-import { readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { dirname, join, relative, resolve } from "node:path"
 
@@ -57,6 +57,15 @@ function trackedFiles() {
 
 const errors = []
 
+// Vite copies ignored files under public too. A pre-ADR 007 checkout can
+// otherwise put the retired Tesseract runtime back in the offline cache.
+for (const version of ["1.0.0", "7.0.0"]) {
+  const path = `apps/web/public/ocr/${version}`
+  if (existsSync(join(root, path))) {
+    errors.push(`move retired OCR assets outside apps/web/public before building: ${path}`)
+  }
+}
+
 for (const path of requiredFiles) {
   try {
     if (!statSync(join(root, path)).isFile()) {
@@ -100,14 +109,19 @@ try {
 try {
   const workflowPath = join(root, ".github/workflows/ci.yml")
   const workflow = readFileSync(workflowPath, "utf8")
+  const steps = new Set(workflow.split(/\r?\n/).map((line) => line.trim()))
   for (const required of [
     "pull_request:",
     "merge_group:",
     "name: CI Gate",
     "npm run repository:check",
     "npm run release:check",
+    "npm run v01:test",
     "npm run lwin:test",
     "npm run drinking-window:test",
+    "npm run enrichment:test",
+    "python3 -B -m unittest import_archives_test import_remote_test",
+    "npm run invitations:test",
     "check_release_plan.mjs --base",
     "npm run workers:test",
     "npm run web:ci",
@@ -115,8 +129,12 @@ try {
     "npm run inventory:test",
     "npm run inventory:acceptance",
     "npm run membership:acceptance",
+    "npm run reference:acceptance",
+    "npm run audit",
+    "npm run audit:all",
   ]) {
-    if (!workflow.includes(required)) {
+    const isCommand = required.startsWith("npm ") || required.startsWith("python3 ")
+    if (isCommand ? !steps.has(`run: ${required}`) : !workflow.includes(required)) {
       errors.push(`CI workflow is missing: ${required}`)
     }
   }

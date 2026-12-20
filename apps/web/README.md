@@ -24,7 +24,7 @@ Cloudflare single-page-application fallback must keep these routes reachable.
 Copy the environment template and set the three public client endpoints/keys:
 
 ```bash
-cp apps/web/.env.example apps/web/.env.local
+cp -n apps/web/.env.example apps/web/.env.local
 ```
 
 ```text
@@ -34,6 +34,12 @@ VITE_POWERSYNC_URL
 ```
 
 Never commit `.env.local` or a service-role key.
+
+Use the development PowerSync endpoint connected to the same Supabase project.
+Vite serves only the client. Worker routes such as `/api/capture/*` require
+Wrangler and development credentials in the root `.dev.vars` file. See
+`wrangler.jsonc` for the required secrets. Keep them out of `VITE_*` variables.
+OCR uses the Workers AI binding and can invoke a remote service.
 
 ## Development
 
@@ -65,6 +71,7 @@ specific feature changed by the PR.
 npm run repository:check
 npm run web:ci
 npm run audit
+npm run audit:all
 git diff --check
 ```
 
