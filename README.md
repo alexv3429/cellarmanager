@@ -92,42 +92,60 @@ roadmap is changed again.
 
 ## Development
 
-Install dependencies:
+Use Node 24 (see `.node-version`) with npm 11. Run commands at the repository
+root. The root lockfile covers the web workspace and the local Supabase CLI.
 
     npm ci
+    npm run repository:check
 
-Development and CI use Node 24, as pinned by `.node-version` and `package.json`.
+Tests and the PWA build run without a private environment file. On an older
+checkout, move any retired `apps/web/public/ocr/1.0.0` and `7.0.0` directories
+outside `public` first. Vite would copy even these ignored assets into the build.
 
-Copy the web environment template:
+For interactive use, create the local configuration only if it is missing.
 
-    cp apps/web/.env.example apps/web/.env.local
+    cp -n apps/web/.env.example apps/web/.env.local
 
-Set:
+Set these three values in `apps/web/.env.local`.
 
     VITE_SUPABASE_URL
     VITE_SUPABASE_PUBLISHABLE_KEY
     VITE_POWERSYNC_URL
 
-Run the web app:
+Use a development Supabase project and its matching PowerSync service. Apply
+the repository's `powersync/sync-streams.yaml` to that service. Starting the
+local Supabase stack alone does not provide synchronization.
 
     npm run web:dev
 
-Manage local Supabase from the repository root:
-
-    npm run supabase -- start
-
 ## Validation
 
-    npm run repository:check
-    npm run release:check
-    npm run lwin:test
-    npm run supabase -- test db
-    npm run web:ci
+The local checks cover repository policy, release metadata, Node tests,
+web lint, Vitest, TypeScript, and the production PWA build. The two importer
+unit suites use Python 3 and its standard library with local fixtures.
+
+    npm run ci
+    (cd scripts/knowledge_library && python3 -B -m unittest import_archives_test import_remote_test)
     npm run audit
+    npm run audit:all
     git diff --check
 
+For database checks, use a local Docker Engine with a Unix socket and a fresh
+Supabase project. Check the project ID in `supabase/config.toml` first. Existing
+volumes with that ID can belong to another checkout. Preserve them and use a
+separate Docker environment for a clean installation. On first start the CLI
+applies the migrations and seed. Never reset a database containing private data
+to run these checks.
+
+    npm run supabase -- start
+    npm run supabase -- test db --local
+    npm run inventory:acceptance
+    npm run membership:acceptance
+    npm run reference:acceptance
+    npm run supabase -- stop
+
 GitHub CI combines repository and web checks, the Supabase database acceptance
-suite, and the production-dependency audit behind the required `CI Gate` check.
+suite, and both dependency audits behind the required `CI Gate` check.
 
 ## Deployment
 

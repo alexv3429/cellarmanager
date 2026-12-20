@@ -21,13 +21,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Install Node.js
-        uses: actions/setup-node@v7.0.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -47,11 +47,21 @@ jobs:
       - name: Check release metadata
         run: npm run release:check
 
+      - name: Test legacy data import safeguards
+        run: npm run v01:test
+
       - name: Test the LWIN snapshot importer
         run: npm run lwin:test
 
       - name: Test drinking-window safeguards
         run: npm run drinking-window:test
+
+      - name: Test enrichment tooling
+        run: npm run enrichment:test
+
+      - name: Test knowledge library imports with local fixtures
+        working-directory: scripts/knowledge_library
+        run: python3 -B -m unittest import_archives_test import_remote_test
 
       - name: Test invitation email delivery
         run: npm run invitations:test
@@ -68,12 +78,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Node.js
-        uses: actions/setup-node@v7.0.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -105,18 +115,22 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Install Node.js
-        uses: actions/setup-node@v7.0.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
 
-      - name: Audit locked dependencies
+      - name: Audit production dependencies
         run: npm run audit
+
+      - name: Audit the full lockfile including development tools
+        if: ${{ !cancelled() }}
+        run: npm run audit:all
 
   ci-gate:
     name: CI Gate

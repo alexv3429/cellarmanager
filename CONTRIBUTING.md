@@ -38,9 +38,15 @@ cellar data. See [`docs/multi-device-inventory-acceptance.md`](docs/multi-device
 
 ## Dependency changes
 
-`package.json` and `package-lock.json` are authoritative. Use `npm install` or
-`npm uninstall`, commit both files when they change, and run `npm run audit`
-with the normal validation commands.
+Update the root or web workspace manifest and the single root
+`package-lock.json` together. Validate with `npm ci`, `npm run ci`,
+`npm run audit` (production), and `npm run audit:all` (including tools).
+
+Workbox Build 7.4.1 requests glob 11, which carries advisories for glob and
+minimatch. The root override limits glob 14 to this Workbox release. Recheck
+it on the next Workbox update. After rebuilding, check the precache in
+`apps/web/dist/sw.js` for the app shell, hashed PowerSync worker and SQLite
+WASM files. Legacy `@powersync/` copies and retired OCR assets must stay out.
 
 ## Documentation and tests
 

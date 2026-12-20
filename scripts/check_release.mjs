@@ -98,7 +98,7 @@ if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) {
 }
 
 const versions = new Map([
-  ["package-lock workspace", lock.packages?.["apps/web"]?.version ?? null],
+  ["package-lock workspace", lock.packages?.["apps/web"]?.version ?? "missing"],
   [
     "application metadata",
     matchVersion(

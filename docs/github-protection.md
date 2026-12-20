@@ -6,15 +6,17 @@ rules do not depend on individual job names.
 
 ## What CI Gate covers
 
-Every pull request runs:
+Every pull request runs the following checks.
 
 - repository policy checks that reject secrets, databases, generated files,
-  and retired v0.1 paths;
-- web lint, unit tests, and production build on Node 24;
-- the Supabase pgTAP database suite;
-- a production-dependency npm audit that fails on high or critical
-  vulnerabilities, with Dependabot covering development tooling as well;
-- an aggregate `CI Gate` job that fails if any required job fails.
+  and retired v0.1 paths
+- Node 24 unit tests, web lint, and the production PWA build
+- Python unit tests for the knowledge library importers
+- the Supabase pgTAP suite and concurrent inventory, membership, and
+  reference publication tests
+- production and full-lockfile npm audits, each failing on high or critical
+  vulnerabilities
+- an aggregate `CI Gate` job that fails if any required job fails
 
 The workflow also runs for pushes to `main` and GitHub merge queues. Concurrent
 obsolete runs are cancelled.
