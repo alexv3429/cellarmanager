@@ -16,8 +16,7 @@ if (!rootElement) {
 createRoot(rootElement).render(
   <StrictMode>
     <PowerSyncContext.Provider value={powerSyncDatabase}>
-      <App />
-      <PwaUpdatePrompt />
+      <App><PwaUpdatePrompt /></App>
     </PowerSyncContext.Provider>
   </StrictMode>,
 )

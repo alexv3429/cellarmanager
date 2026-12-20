@@ -242,12 +242,7 @@ export function useRegisteredDevices(
     }
   }, [retryRegistration])
 
-  const queryError =
-    membershipsError !== null
-      ? String(membershipsError)
-      : devicesError !== null
-        ? String(devicesError)
-        : null
+  const queryError = membershipsError ?? devicesError
 
   const noHouseholdError =
     initialSyncComplete &&
@@ -278,7 +273,7 @@ export function useRegisteredDevices(
     markRevoked,
     error:
       registrationError ??
-      queryError ??
+      (queryError == null ? null : String(queryError)) ??
       noHouseholdError,
     isLoading,
     isReady,

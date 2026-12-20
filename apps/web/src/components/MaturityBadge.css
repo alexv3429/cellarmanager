@@ -1,0 +1,68 @@
+.maturity-dot {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .3rem;
+  width: fit-content;
+  max-width: 100%;
+  padding: .22rem .55rem;
+  border-radius: 1rem;
+  background: #f0eee9;
+  color: #635d52;
+  font: 600 .75rem/1.3 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+}
+
+.maturity-dot::before {
+  content: "";
+  flex: 0 0 .4rem;
+  height: .4rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.maturity-dot--ready { background: #e8efdf; color: #405c2e; }
+.maturity-dot--assess { background: #f9edd4; color: #825709; }
+.maturity-dot--hold { background: #e8edf2; color: #3e5265; }
+.maturity-dot--priority,
+.maturity-dot--assess-now { background: #f7e5e9; color: #842d48; }
+.maturity-dot--pending::before { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+.maturity-dot time { font-weight: 400; }
+
+.maturity-tracker {
+  display: grid;
+  gap: 1rem;
+  margin-block: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.maturity-tracker > label {
+  display: grid;
+  gap: .3rem;
+  font-size: .85rem;
+  font-weight: 600;
+}
+
+.maturity-tracker select { width: min(100%, 28rem); min-height: 44px; }
+.maturity-tracker__wines { margin: 0; padding: 0; list-style: none; }
+
+.maturity-tracker__wines li {
+  border-top: 1px solid var(--border);
+  padding-block: .9rem;
+  display: grid;
+  gap: .45rem;
+  overflow-wrap: anywhere;
+}
+
+.maturity-tracker__wines li > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+
+.maturity-tracker__wines .wine-detail-link { text-align: left; }
+.maturity-tracker__wines strong { font-size: .875rem; }

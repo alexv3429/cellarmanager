@@ -1,3 +1,5 @@
+import { parseMaturityOverview, type MaturityOverviewItem } from "./wineMaturity"
+
 export const PAIRING_ATTRIBUTE_KEYS = [
   "intensity",
   "fat",
@@ -59,6 +61,9 @@ export interface PairingDishProfile {
 }
 
 export interface PairingLocation {
+  revision?: number
+  locationId?: string
+  cellarId?: string
   cellar: string
   location: string
   quantity: number
@@ -75,6 +80,8 @@ export interface PairingSuggestion {
   formatMl: number
   locations: PairingLocation[]
   maturityState: string | null
+  maturity?: MaturityOverviewItem
+  quantityElsewhere?: number
   producer: string
   projectionId: string
   quantity: number
@@ -311,6 +318,9 @@ export function parsePairingDishProfiles(
 function parseLocation(value: unknown): PairingLocation {
   const item = record(value, "location")
   return {
+    revision: item.revision === undefined ? undefined : integer(item.revision, "revision"),
+    locationId: item.location_id === undefined ? undefined : text(item.location_id, "location id"),
+    cellarId: item.cellar_id === undefined ? undefined : text(item.cellar_id, "cellar id"),
     cellar: text(item.cellar, "cellar"),
     location: text(item.location, "location"),
     quantity: integer(item.quantity, "location quantity"),
@@ -336,6 +346,8 @@ function parseSuggestion(value: unknown): PairingSuggestion {
     feedbackVerdict: optionalVerdict(item.feedback_verdict),
     formatMl: integer(item.format_ml, "format"),
     locations: item.locations.map(parseLocation),
+    maturity: item.maturity == null ? undefined : parseMaturityOverview([item.maturity])[0],
+    quantityElsewhere: item.quantity_elsewhere === undefined ? undefined : integer(item.quantity_elsewhere, "quantity elsewhere"),
     maturityState: optionalText(item.maturity_state, "maturity state"),
     producer: text(item.producer, "producer"),
     projectionId: text(item.projection_id, "projection id"),
@@ -483,6 +495,55 @@ export async function getPairingSuggestions(
       rpcClient,
     ),
   )
+}
+
+// The previous RPC remains available to installed clients. Never fall back
+// to it for dinner: its household-wide ranking loses eligible bottles.
+export async function getDinnerPairings(
+  householdId: string,
+  dishKey: string,
+  dishAttributes: PairingAttributes,
+  preferredColors: string[],
+  preferredStyle: PairingStyle | null,
+  cellarIds: string[],
+  limit = 3,
+  rpcClient?: RpcClient,
+): Promise<PairingResult & { totalCount: number }> {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid pairing limit")
+  const raw = await rpcResult("get_dinner_pairing_suggestions", {
+    p_household_id: householdId,
+    p_dish_key: dishKey,
+    p_dish_attributes: dishAttributes,
+    p_preferred_colors: preferredColors,
+    p_preferred_style: preferredStyle,
+    p_cellar_ids: cellarIds.length ? cellarIds : null,
+    p_limit: limit,
+  }, rpcClient)
+  const result = parsePairingResult(raw)
+  const total = integer(record(raw, "dinner").total_count, "total count")
+  const seen = new Set<string>()
+  if (result.dish.key !== dishKey || total < 0 || Math.min(total, limit) !== result.suggestions.length ||
+      total > result.assessedCandidates || (result.status === "suggestions") !== (total > 0) ||
+      PAIRING_ATTRIBUTE_KEYS.some((key) => result.dish.attributes[key] !== dishAttributes[key])) {
+    throw new Error("Incomplete pairing results")
+  }
+  for (const wine of result.suggestions) {
+    const places = new Set<string>()
+    if (seen.has(wine.wineId) || !wine.maturity?.asOfDate || wine.maturity.wineId !== wine.wineId ||
+        wine.maturity.state !== wine.maturityState || wine.quantity < 1 ||
+        wine.locations.reduce((n, location) => n + location.quantity, 0) !== wine.quantity) {
+      throw new Error("Incomplete pairing results")
+    }
+    seen.add(wine.wineId)
+    for (const location of wine.locations) {
+      if (!location.locationId || !location.cellarId || places.has(location.locationId) ||
+          location.quantity < 1 || (cellarIds.length && !cellarIds.includes(location.cellarId))) {
+        throw new Error("Incomplete pairing results")
+      }
+      places.add(location.locationId)
+    }
+  }
+  return { ...result, totalCount: total }
 }
 
 export async function setPairingPreference(

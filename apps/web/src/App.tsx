@@ -2,10 +2,13 @@ import { useStatus } from "@powersync/react"
 import { useEffect, useRef, useState } from "react"
 
 import "./App.css"
+import "./Dinner.css"
 import { signOutAndClearLocalData } from "./auth/signOut"
 import { useSession } from "./auth/useSession"
 import { LanguageProvider } from "./i18n/LanguageProvider"
 import { useLanguage } from "./i18n/useLanguage"
+import { MaturityScope } from "./components/MaturityBadge"
+import { DinnerProvider } from "./components/DinnerProvider"
 import { AppShell } from "./components/AppShell"
 import { useAccountRoute } from "./navigation/useAccountRoute"
 import { AccountView } from "./components/AccountView"
@@ -300,6 +303,7 @@ function ReadyAuthenticatedApp({
       {!permissions.canManageInventory && (route.view === "cellar" || (route.view === "wine" && wineDetailReturnView === "cellar")) ? (
         <div hidden={route.view !== "cellar"}>
         <MemberCellarView
+          userId={userId}
           householdId={activeHouseholdId}
           isOnline={isOnline}
           key={activeHouseholdId}
@@ -322,6 +326,7 @@ function ReadyAuthenticatedApp({
 
       {route.view === "activity" ? (
         <ActivityView
+          canManageInventory={permissions.canManageInventory}
           householdId={activeHouseholdId}
           userId={userId}
           isOnline={isOnline}
@@ -335,6 +340,10 @@ function ReadyAuthenticatedApp({
       {hasMountedPairing ? (
         <div hidden={route.view !== "pairing"}>
           <PairingView
+            active={route.view === "pairing"}
+            canManageInventory={permissions.canManageInventory}
+            userId={userId}
+            deviceId={deviceRegistration.deviceIdByHousehold[activeHouseholdId]}
             householdId={activeHouseholdId}
             isOnline={isOnline}
             onOpenWine={(wineId) =>
@@ -346,6 +355,8 @@ function ReadyAuthenticatedApp({
 
       {route.view === "catalog" || route.view === "catalogReview" ? (
         <CatalogView
+          canManageInventory={permissions.canManageInventory}
+          userId={userId}
           householdId={activeHouseholdId}
           isOnline={isOnline}
           mode={route.view === "catalogReview" ? "review" : "catalog"}
@@ -525,30 +536,34 @@ function AuthenticatedApp({
   }
 
   return (
-    <ReadyAuthenticatedApp
-      onAccessChanged={applyOwnAccess}
-      key={`${activeHouseholdId}:${households.find((household) => household.id === activeHouseholdId)?.role}`}
-      activeHouseholdId={activeHouseholdId}
-      currentSyncError={currentSyncError}
-      householdError={householdError}
-      selectionWarning={selectionWarning}
-      selectionNotice={selectionNotice}
-      households={households}
-      initialSyncComplete={
-        powerSyncStatus.hasSynced === true
-      }
-      isOfflineAccess={isOfflineAccess}
-      isOnline={isOnline}
-      selectHousehold={selectHousehold}
-      userId={userId}
-    />
+    <MaturityScope key={`${userId}:${activeHouseholdId}:${households.find((household) => household.id === activeHouseholdId)?.role}`}>
+      <DinnerProvider householdId={activeHouseholdId} userId={userId}>
+        <ReadyAuthenticatedApp
+          onAccessChanged={applyOwnAccess}
+          activeHouseholdId={activeHouseholdId}
+          currentSyncError={currentSyncError}
+          householdError={householdError}
+          selectionWarning={selectionWarning}
+          selectionNotice={selectionNotice}
+          households={households}
+          initialSyncComplete={
+            powerSyncStatus.hasSynced === true
+          }
+          isOfflineAccess={isOfflineAccess}
+          isOnline={isOnline}
+          selectHousehold={selectHousehold}
+          userId={userId}
+        />
+      </DinnerProvider>
+    </MaturityScope>
   )
 }
 
-export default function App() {
+export default function App({ children }: { children?: React.ReactNode }) {
   const auth = useSession()
   return <LanguageProvider userId={auth.userId} session={auth.session} isOnline={auth.isOnline}>
     <AppContent auth={auth} />
+    {children}
   </LanguageProvider>
 }
 

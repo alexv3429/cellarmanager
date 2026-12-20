@@ -14,6 +14,7 @@ import { Notice } from "./Notice"
 import { describeInventoryRejection } from "../data/inventoryRecovery"
 import { formatWineVolume } from "../data/wineCatalog"
 import { InventoryQueueReview } from "./InventoryQueueReview"
+import { MaturityTracker } from "./MaturityTracker"
 import { StatisticsView } from "./StatisticsView"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedDateTime, formatLocalizedNumber } from "../i18n/formatting"
@@ -24,7 +25,10 @@ import {
   type LegacyActivityRow,
 } from "../data/legacyActivity"
 
+type ActivitySection = "movements" | "sync" | "statistics" | "maturity"
+
 interface ActivityViewProps {
+  canManageInventory?: boolean
   householdId: string
   userId: string
   isOnline: boolean
@@ -190,6 +194,7 @@ function ArchivedActivityCard({
 }
 
 export function ActivityView({
+  canManageInventory = false,
   householdId,
   userId,
   isOnline,
@@ -211,12 +216,11 @@ export function ActivityView({
   } = useQuery<LegacyActivityRow>(LEGACY_ACTIVITY_QUERY, [householdId])
 
   const [search, setSearch] = useState("")
-  const [view, setView] = useState<"movements" | "sync" | "statistics">(() =>
-    window.location.pathname === "/statistics" ||
-    new URLSearchParams(window.location.search).get("tab") === "statistics"
-      ? "statistics"
-      : "movements",
-  )
+  const [view, setView] = useState<ActivitySection>(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab")
+    if (window.location.pathname === "/statistics" || tab === "statistics") return "statistics"
+    return tab === "maturity" ? "maturity" : "movements"
+  })
   const [operationType, setOperationType] =
     useState<ActivityFilterValue>("ALL")
   const [status, setStatus] =
@@ -263,12 +267,12 @@ export function ActivityView({
     operationType !== "ALL" ||
     (view === "sync" && status !== "ALL")
 
-  function selectView(nextView: "movements" | "sync" | "statistics") {
+  function selectView(nextView: ActivitySection) {
     setView(nextView)
     setSearch("")
     setOperationType("ALL")
     const url = new URL(window.location.href)
-    if (nextView === "statistics") url.searchParams.set("tab", "statistics")
+    if (nextView === "statistics" || nextView === "maturity") url.searchParams.set("tab", nextView)
     else url.searchParams.delete("tab")
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash)
   }
@@ -278,13 +282,16 @@ export function ActivityView({
       <div className="activity-heading">
         <div>
           <h1>{t("Activity")}</h1>
-          <p>{t(view === "movements" ? "activity.timelineIntro" : view === "sync" ? "activity.syncIntro" : "statistics.intro")}</p>
+          {view !== "maturity" ? <p>{t(view === "movements" ? "activity.timelineIntro" : view === "sync" ? "activity.syncIntro" : "statistics.intro")}</p> : null}
         </div>
       </div>
 
       <nav aria-label={t("activity.sections")} className="activity-mode-switch">
         <button aria-pressed={view === "movements"} onClick={() => selectView("movements")} type="button">
           {t("activity.movementsTab")}
+        </button>
+        <button aria-pressed={view === "maturity"} onClick={() => selectView("maturity")} type="button">
+          {t("Maturity tracking")}
         </button>
         <button aria-pressed={view === "sync"} onClick={() => selectView("sync")} type="button">
           {t("activity.syncTab")}
@@ -295,7 +302,9 @@ export function ActivityView({
         </button>
       </nav>
 
-      {view === "statistics" ? <StatisticsView householdId={householdId} onOpenWine={onOpenWine} /> : <>
+      {view === "maturity" ? <MaturityTracker householdId={householdId} userId={userId} isOnline={isOnline}
+        canManageInventory={canManageInventory} onOpenWine={onOpenWine} />
+        : view === "statistics" ? <StatisticsView householdId={householdId} onOpenWine={onOpenWine} /> : <>
       {view === "sync" ? <InventoryQueueReview householdId={householdId} userId={userId} isOnline={isOnline} /> : null}
 
       {error ? (

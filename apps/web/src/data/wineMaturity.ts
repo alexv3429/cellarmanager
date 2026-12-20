@@ -20,6 +20,8 @@ export type MaturityAssessmentReason =
   | "unsupported-place-profile"
 
 export interface MaturityOverviewItem {
+  asOfDate?: string
+  asOfYear?: number
   assessmentReason: MaturityAssessmentReason | null
   bestEndYear: number | null
   bestStartYear: number | null
@@ -198,6 +200,7 @@ export interface WineMaturityCalibration extends MemberMaturityCalibration {
 }
 
 export interface WineMaturity {
+  effectiveMaturity?: MaturityOverviewItem
   assessmentReason: MaturityAssessmentReason | null
   calibration: WineMaturityCalibration | null
   demandStatus: string | null
@@ -546,6 +549,15 @@ function parseStoragePurpose(value: unknown): LocationStoragePurpose | null {
   return value
 }
 
+function decisionDate(value: unknown) {
+  const date = text(value, "decision date")
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+    new Date(date).toISOString().slice(0, 10) !== date) {
+    throw new Error("Invalid maturity response: decision date")
+  }
+  return date
+}
+
 export function parseMaturityOverview(value: unknown): MaturityOverviewItem[] {
   if (!Array.isArray(value)) {
     throw new Error("Invalid maturity overview response")
@@ -553,8 +565,10 @@ export function parseMaturityOverview(value: unknown): MaturityOverviewItem[] {
 
   return value.map((rawItem) => {
     const item = record(rawItem, "overview item")
-
-    return {
+    const dated = item.as_of_date !== undefined || item.as_of_year !== undefined
+    const row: MaturityOverviewItem = {
+      asOfDate: dated ? decisionDate(item.as_of_date) : undefined,
+      asOfYear: dated ? integer(item.as_of_year, "decision year") : undefined,
       assessmentReason: optionalAssessmentReason(item.assessment_reason),
       bestEndYear: optionalInteger(item.best_end_year, "best end year"),
       bestStartYear: optionalInteger(item.best_start_year, "best start year"),
@@ -599,6 +613,18 @@ export function parseMaturityOverview(value: unknown): MaturityOverviewItem[] {
           ? undefined
           : parseDrinkingWindowSource(item.effective_source),
     }
+    if (dated) {
+      const { firstTrialYear: first, bestStartYear: start, bestEndYear: end, asOfYear: year } = row
+      if (!year || Number(row.asOfDate?.slice(0, 4)) !== year || row.effectiveSource === undefined ||
+        (row.state === null
+          ? first !== null || start !== null || end !== null
+          : first === null || start === null || end === null || first > start || start > end ||
+            row.effectiveSource === "unavailable" ||
+            row.state !== (year < first ? "hold" : year < start ? "assess" : year <= end ? "ready" : "assess-now"))) {
+        throw new Error("Invalid maturity response: inconsistent decision")
+      }
+    }
+    return row
   })
 }
 
@@ -703,7 +729,14 @@ export function parseWineMaturity(value: unknown): WineMaturity {
     }
   }
 
+  const effectiveMaturity = item.effective_maturity === undefined
+    ? undefined : parseMaturityOverview([item.effective_maturity])[0]
+  if (effectiveMaturity && (effectiveMaturity.wineId !== item.wine_id || !effectiveMaturity.asOfDate ||
+    effectiveMaturity.effectiveSource !== item.effective_source)) {
+    throw new Error("Invalid maturity response: mismatched wine decision")
+  }
   return {
+    effectiveMaturity,
     assessmentReason: optionalAssessmentReason(item.assessment_reason),
     calibration,
     demandStatus: optionalText(item.demand_status, "demand status"),
@@ -766,6 +799,39 @@ export async function getHouseholdMaturityOverview(
   const seenWines = new Set<string>()
   let cursor: string | null = null
   let pageCursors: string[] | null = null
+  let snapshot: { version: string; date: string; total: number } | null | undefined
+
+  function append(page: Record<string, unknown>, rows: MaturityOverviewItem[]) {
+    const hasManifest = ["expected_wine_ids", "total_count", "snapshot_version", "as_of_date"]
+      .some((key) => key in page)
+    if (hasManifest) {
+      const version = text(page.snapshot_version, "snapshot version")
+      const date = decisionDate(page.as_of_date)
+      const total = integer(page.total_count, "total count")
+      if (!Array.isArray(page.expected_wine_ids) || total < 0 ||
+        snapshot === null || (snapshot && (snapshot.version !== version ||
+          snapshot.date !== date || snapshot.total !== total))) {
+        throw new Error("Invalid maturity response: changed or incomplete snapshot")
+      }
+      const expected = new Set(page.expected_wine_ids)
+      if (page.expected_wine_ids.length !== rows.length || expected.size !== rows.length ||
+        rows.some((row) => row.asOfDate !== date || !expected.has(row.wineId))) {
+        throw new Error("Invalid maturity response: incomplete page")
+      }
+      snapshot = { version, date, total }
+    } else {
+      // Only a fully legacy response can omit the manifest.
+      if (snapshot || rows.some((row) => row.asOfDate !== undefined)) {
+        throw new Error("Invalid maturity response: missing manifest")
+      }
+      snapshot = null
+    }
+    for (const row of rows) {
+      if (seenWines.has(row.wineId)) throw new Error("Invalid maturity response: duplicate overview wine")
+      seenWines.add(row.wineId)
+      items.push(row)
+    }
+  }
 
   do {
     const page = record(await rpcResult(
@@ -778,11 +844,7 @@ export async function getHouseholdMaturityOverview(
     if (current.length > 40 || (next !== null && (current.length === 0 || (cursor !== null && next <= cursor)))) {
       throw new Error("Invalid maturity response: overview pagination")
     }
-    for (const item of current) {
-      if (seenWines.has(item.wineId)) throw new Error("Invalid maturity response: duplicate overview wine")
-      seenWines.add(item.wineId)
-      items.push(item)
-    }
+    append(page, current)
     if (cursor === null && page.page_cursors != null) {
       if (!Array.isArray(page.page_cursors)) throw new Error("Invalid maturity response: overview pagination")
       pageCursors = page.page_cursors.map((value) => text(value, "overview cursor"))
@@ -811,13 +873,12 @@ export async function getHouseholdMaturityOverview(
         if (current.length === 0 || current.length > 40 || next !== (pageCursors[offset + index + 1] ?? null)) {
           throw new Error("Invalid maturity response: overview pagination")
         }
-        for (const item of current) {
-          if (seenWines.has(item.wineId)) throw new Error("Invalid maturity response: duplicate overview wine")
-          seenWines.add(item.wineId)
-          items.push(item)
-        }
+        append(page, current)
       }
     }
+  }
+  if (snapshot && snapshot.total !== items.length) {
+    throw new Error("Invalid maturity response: incomplete snapshot")
   }
   return items
 }

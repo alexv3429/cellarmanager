@@ -2,7 +2,6 @@ import { useQuery } from "@powersync/react"
 import {
   type FormEvent,
   useEffect,
-  useMemo,
   useState,
 } from "react"
 
@@ -12,13 +11,10 @@ import {
   type ActiveInventoryHoldingAction,
   type InventoryHoldingAction,
 } from "../data/inventoryActionForms"
-import {
-  type AuthoritativeHolding,
-  type InventoryLocation,
-  type InventoryOperation,
-  type ProjectedHolding,
-  projectHoldings,
-} from "../data/inventoryProjection"
+import type { ProjectedHolding } from "../data/inventoryProjection"
+import { useCellarStock, type InventoryLocationRow as WineDetailLocation } from "./useCellarStock"
+import { useDinner } from "./DinnerContext"
+import { OpenBottle } from "./OpenBottle"
 import {
   queueAdd,
   queueMove,
@@ -63,10 +59,7 @@ interface WineDetailViewProps {
   wineId: string
 }
 
-interface WineDetailLocation extends InventoryLocation {
-  cellar_id: string
-  cellar_name: string
-}
+const DETAIL_ADD_ACTION_ID = "wine-detail-add"
 
 const WINE_QUERY = `
   select
@@ -94,74 +87,6 @@ const WINE_QUERY = `
     and id = ?
 `
 
-const HOLDINGS_QUERY = `
-  select
-    h.id,
-    h.household_id,
-    h.wine_id,
-    h.location_id,
-    w.producer,
-    w.cuvee,
-    w.vintage,
-    w.color,
-    w.appellation,
-    w.area,
-    w.format_ml,
-    l.code as location_code,
-    h.quantity,
-    h.revision
-  from holdings h
-  join wines w on w.id = h.wine_id
-  join locations l on l.id = h.location_id
-  where h.household_id = ?
-    and h.wine_id = ?
-  order by l.code
-`
-
-const LOCATIONS_QUERY = `
-  select
-    l.id,
-    l.household_id,
-    l.cellar_id,
-    l.code,
-    c.name as cellar_name
-  from locations l
-  join cellars c on c.id = l.cellar_id
-  where l.household_id = ?
-    and coalesce(l.is_active, 1) = 1
-    and coalesce(c.is_active, 1) = 1
-  order by
-    c.name,
-    coalesce(l.display_order, 2147483647),
-    l.code
-`
-
-const PENDING_OPERATIONS_QUERY = `
-  select
-    id,
-    household_id,
-    operation_type,
-    wine_id,
-    wine_producer,
-    wine_cuvee,
-    wine_vintage,
-    wine_color,
-    wine_appellation,
-    wine_area,
-    wine_format_ml,
-    source_location_id,
-    destination_location_id,
-    quantity,
-    status
-  from inventory_operations
-  where household_id = ?
-    and wine_id = ?
-    and status = 'PENDING'
-    and operation_type in ('ADD', 'MOVE', 'REMOVE')
-`
-
-const DETAIL_ADD_ACTION_ID = "wine-detail-add"
-
 function locationLabel(
   location: WineDetailLocation,
 ): string {
@@ -171,17 +96,17 @@ function locationLabel(
 function returnViewLabel(view: AppView): string {
   switch (view) {
     case "cellar":
-      return "cellar"
+      return "← Back to cellar"
     case "pairing":
-      return "pairing"
+      return "← Back to pairing"
     case "activity":
-      return "activity"
+      return "← Back to activity"
     case "inventory":
-      return "inventory"
+      return "← Back to inventory"
     case "setup":
-      return "cellar setup"
+      return "← Back to cellar setup"
     default:
-      return "catalog"
+      return "← Back to catalog"
   }
 }
 
@@ -208,33 +133,13 @@ export function WineDetailView({
     [householdId, wineId],
   )
 
-  const {
-    data: authoritativeHoldings,
-    error: holdingsError,
-    isLoading: holdingsLoading,
-  } = useQuery<AuthoritativeHolding>(
-    HOLDINGS_QUERY,
-    [householdId, wineId],
-  )
-
-  const {
-    data: locations,
-    error: locationsError,
-    isLoading: locationsLoading,
-  } = useQuery<WineDetailLocation>(
-    LOCATIONS_QUERY,
-    [householdId],
-  )
-
-  const {
-    data: pendingOperations,
-    error: pendingOperationsError,
-    isLoading: pendingOperationsLoading,
-  } = useQuery<InventoryOperation>(
-    PENDING_OPERATIONS_QUERY,
-    [householdId, wineId],
-  )
-
+  const { holdings, locations, locationsById, isLoading: stockLoading, error: stockError, pendingOperations } =
+    useCellarStock(householdId, canManageCellar, wineId)
+  const { cellarIds } = useDinner()
+  const inScope = (row: ProjectedHolding) => !cellarIds.length || cellarIds.includes(locationsById.get(row.location_id)?.cellar_id ?? "")
+  const positions = holdings.filter((row) => row.quantity > 0)
+    .sort((a, b) => Number(inScope(b)) - Number(inScope(a)))
+  const elsewhere = positions.filter((row) => !inScope(row)).reduce((count, row) => count + row.quantity, 0)
   const wine = wines[0]
 
   useEffect(() => {
@@ -243,39 +148,13 @@ export function WineDetailView({
     }
   }, [onOpenMergedWine, wine?.merged_into_wine_id])
 
-  const holdings = useMemo(
-    () =>
-      projectHoldings({
-        holdings: authoritativeHoldings,
-        locations,
-        operations: canManageCellar ? pendingOperations : [],
-        wines: wine ? [wine] : [],
-      }),
-    [
-      authoritativeHoldings,
-      canManageCellar,
-      locations,
-      pendingOperations,
-      wine,
-    ],
-  )
-
   const totalBottles = holdings.reduce(
     (sum, holding) => sum + holding.quantity,
     0,
   )
 
-  const error =
-    wineError ??
-    holdingsError ??
-    locationsError ??
-    pendingOperationsError
-
-  const isLoading =
-    wineLoading ||
-    holdingsLoading ||
-    locationsLoading ||
-    pendingOperationsLoading
+  const error = wineError ?? stockError
+  const isLoading = wineLoading || stockLoading
 
   const deviceId =
     deviceRegistration.deviceIdByHousehold[householdId]
@@ -596,9 +475,7 @@ export function WineDetailView({
     const availableDestinations =
       isNewPositionAdd ? locations : destinations
     const destinationLocationId =
-      actionDestinationId ||
-      availableDestinations[0]?.id ||
-      ""
+      availableDestinations.some((row) => row.id === actionDestinationId) ? actionDestinationId : ""
     const quantity = parseInventoryActionQuantity(
       actionQuantity,
       action === "add" ? null : (holding?.quantity ?? 0),
@@ -689,6 +566,7 @@ export function WineDetailView({
                 required
                 value={destinationLocationId}
               >
+                <option value="">{t("Select a destination location")}</option>
                 {availableDestinations.map((location) => (
                   <option key={location.id} value={location.id}>
                     {locationLabel(location)}
@@ -778,7 +656,7 @@ export function WineDetailView({
           className="wine-detail-view__back"
           onClick={onBack}
           type="button"
-        >{t("← Back to")} {t(returnViewLabel(returnView))}
+        >{t(returnViewLabel(returnView))}
         </button>
         <Notice>{t("Opening wine details…")}</Notice>
       </main>
@@ -792,7 +670,7 @@ export function WineDetailView({
           className="wine-detail-view__back"
           onClick={onBack}
           type="button"
-        >{t("← Back to")} {t(returnViewLabel(returnView))}
+        >{t(returnViewLabel(returnView))}
         </button>
         <Notice role="alert" tone="error">
           {String(error)}
@@ -808,7 +686,7 @@ export function WineDetailView({
           className="wine-detail-view__back"
           onClick={onBack}
           type="button"
-        >{t("← Back to")} {t(returnViewLabel(returnView))}
+        >{t(returnViewLabel(returnView))}
         </button>
         <h1>{t("Wine not found")}</h1>
         <Notice role="alert" tone="warning">{t("This wine is not available in the active household.")}</Notice>
@@ -830,7 +708,7 @@ export function WineDetailView({
         className="wine-detail-view__back"
         onClick={onBack}
         type="button"
-      >{t("← Back to")} {t(returnViewLabel(returnView))}
+      >{t(returnViewLabel(returnView))}
       </button>
 
       <header className="wine-detail-hero">
@@ -850,7 +728,7 @@ export function WineDetailView({
           <strong>{formatLocalizedNumber(totalBottles, language)}</strong>
           <span>{t("bottle")}{totalBottles === 1 ? "" : t("s")}{t(" ")}{t("in stock")}</span>
           <small>
-            {formatLocalizedNumber(holdings.length, language)}{t(" ")}{t("physical position")}{holdings.length === 1 ? "" : t("s")}
+            {" · "}{formatLocalizedNumber(positions.length, language)}{t(" ")}{t(positions.length === 1 ? "physical position" : "physical positions")}
             {pendingOperations.length > 0
               ? t(" · {value1} pending operation{value2}", { value1: formatLocalizedNumber(pendingOperations.length, language), value2: String(pendingOperations.length === 1 ? "" : "s") })
               : ""}
@@ -893,9 +771,8 @@ export function WineDetailView({
         <div className="wine-detail-section-heading">
           <div>
             <h2 id="wine-stock-heading">{t("Stock positions")}</h2>
-            <p>
-              {canManageCellar ? t("Projected local stock, including queued offline operations.") : t("Synchronized bottle quantities and storage locations. Only an Owner can add, move, or remove bottles.")}
-            </p>
+            {!canManageCellar && <p>{t("Synchronized bottle quantities and storage locations. Only an Owner can add, move, or remove bottles.")}</p>}
+            {elsewhere > 0 && <small>{t("{count} here", { count: String(totalBottles - elsewhere) })} · {t("{count} elsewhere", { count: String(elsewhere) })}</small>}
           </div>
 
           {canManageCellar ? <button
@@ -935,11 +812,11 @@ export function WineDetailView({
           locations,
         )}
 
-        {holdings.length === 0 ? (
+        {positions.length === 0 ? (
           <p>{t("No bottles are currently held for this wine.")}</p>
         ) : (
           <div className="wine-detail-positions">
-            {holdings.map((holding) => {
+            {positions.map((holding) => {
               const currentLocation = locations.find(
                 (location) =>
                   location.id === holding.location_id,
@@ -961,7 +838,7 @@ export function WineDetailView({
                   <div className="wine-detail-position__summary">
                     <div>
                       <h3>{currentLocationLabel}</h3>
-                      {canManageCellar ? <small>{t("Revision")}{t(" ")}{holding.revision}</small> : null}
+                      {!inScope(holding) && <small>{t("Outside selected cellars")}</small>}
                     </div>
                     <div className="wine-detail-position__quantity">
                       <strong>{formatLocalizedNumber(holding.quantity, language)}</strong>
@@ -975,7 +852,11 @@ export function WineDetailView({
                     </div>
                   </div>
 
-                  {canManageCellar ? <div
+                  {canManageCellar && inScope(holding) && currentLocation && <OpenBottle holding={holding} place={currentLocationLabel}
+                    deviceId={deviceId} userId={userId} disabled={isBusy} />}
+                  {canManageCellar ? <details className="dinner-manage">
+                    <summary aria-label={t("Manage {place}", { place: currentLocationLabel })}>•••</summary>
+                    <div
                     aria-label={`Actions for ${currentLocationLabel}`}
                     className="inventory-action-picker"
                     role="group"
@@ -1013,7 +894,7 @@ export function WineDetailView({
                         selectAction(
                           holding.id,
                           "move",
-                          possibleDestinations[0]?.id ?? "",
+                          "",
                         )
                       }
                       title={
@@ -1044,13 +925,13 @@ export function WineDetailView({
                       }
                       type="button"
                     >{t("Consume/remove")}</button>
-                  </div> : null}
-
+                  </div>
                   {renderActionPanel(
                     holding.id,
                     holding,
                     possibleDestinations,
                   )}
+                  </details> : null}
                 </article>
               )
             })}
@@ -1059,6 +940,9 @@ export function WineDetailView({
       </section>
 
       <WineMaturityPanel
+        stockVersion={JSON.stringify(holdings.map((row) => [row.location_id, row.quantity, row.revision, row.pending_delta]))}
+        stockPending={pendingOperations.length > 0}
+        userId={userId}
         canManageCellar={canManageCellar}
         bottleCount={totalBottles}
         referenceKnowledge={knowledgeItems}

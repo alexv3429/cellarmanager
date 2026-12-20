@@ -560,3 +560,67 @@ describe("maturity RPC boundary", () => {
     expect(supportedRpc).toHaveBeenCalledWith("supports_three_milestone_manual_overrides", {})
   })
 })
+
+describe("shared dated drinking decisions", () => {
+  function row(wine_id: string) {
+    return {
+      wine_id, as_of_date: "2031-02-01", as_of_year: 2031, effective_source: "model_estimate",
+      assessment_reason: null, best_end_year: 2031, best_start_year: 2028,
+      calculated_at: null, confidence: null, confidence_label: null,
+      demand_status: null, drink_by_year: 2039, feedback_verdict: null,
+      first_trial_year: 2024, headline: null, is_override: false,
+      move_message: null, move_needed: false, profile_layers: [], profile_warnings: [],
+      projection_id: null, specificity: null, state: "ready", state_label: null,
+      storage_purpose: null, urgency: null, urgency_score: 0,
+    }
+  }
+
+  const page = (ids: string[], next: string | null = null) => ({
+    as_of_date: "2031-02-01", snapshot_version: "v21", total_count: 3,
+    expected_wine_ids: ids, items: ids.map(row), next_cursor: next,
+  })
+
+  it("uses the same complete, dated row on the wine and in the overview regardless of page order", async () => {
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ data: { ...page(["blue"], "after1"), page_cursors: ["after1"] }, error: null })
+      .mockResolvedValueOnce({ data: { ...page(["violet", "white"]), items: [row("white"), row("violet")] }, error: null })
+    const rows = await getHouseholdMaturityOverview("family", { rpc })
+    expect(rows).toHaveLength(3)
+    const wine = parseWineMaturity({
+      ...maturityResponse(), wine_id: "white", effective_source: "model_estimate", effective_maturity: row("white"),
+    })
+    expect(wine.effectiveMaturity).toEqual(rows[1])
+    expect(wine.effectiveMaturity).toMatchObject({
+      asOfYear: 2031, state: "ready", bestEndYear: 2031, drinkByYear: 2039,
+    })
+  })
+
+  it.each([
+    { items: [row("ruby"), row("amber")] },
+    { items: [row("red")] },
+    { items: [row("ruby"), row("ruby")] },
+    { snapshot_version: "a different membership, wine, setting or holding" },
+    { as_of_date: "2032-01-01" },
+    { total_count: 4 },
+    { expected_wine_ids: null },
+    { expected_wine_ids: ["ruby", "ruby"] },
+    { items: [row("ruby"), { ...row("red"), state: "assess-now" }] },
+    { items: [row("ruby"), { ...row("red"), first_trial_year: null }] },
+    { items: [row("ruby"), { ...row("red"), as_of_date: "2031-02-31" }] },
+  ])("rejects omitted keys and mixed contexts %#", async (changes) => {
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ data: { ...page(["blue"], "after1"), page_cursors: ["after1"] }, error: null })
+      .mockResolvedValueOnce({ data: { ...page(["ruby", "red"]), ...changes }, error: null })
+    await expect(getHouseholdMaturityOverview("family", { rpc })).rejects.toThrow("Invalid maturity response")
+  })
+
+  it("rejects a truncated full response and any decision from a different wine or source", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: page(["alpha", "gamma"]), error: null })
+    await expect(getHouseholdMaturityOverview("family", { rpc })).rejects.toThrow("incomplete snapshot")
+    const data = { ...maturityResponse(), wine_id: "blue", effective_source: "model_estimate" }
+    expect(() => parseWineMaturity({ ...data, effective_maturity: row("red") })).toThrow("mismatched")
+    expect(() => parseWineMaturity({
+      ...data, effective_maturity: { ...row("blue"), effective_source: "manual" },
+    })).toThrow("mismatched")
+  })
+})

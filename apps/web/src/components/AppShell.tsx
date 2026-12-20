@@ -218,7 +218,11 @@ export function AppShell({
 
       <header className="app-shell__header">
         <div className="app-shell__toolbar">
-          <div className="app-shell__brand">{t("CellarManager")}</div>
+          <div className="app-shell__brand">
+            <svg viewBox="0 0 32 36" width="31" height="35" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+              <path d="M7 3h18l2 10a11 11 0 1 1-22 0L7 3Zm9 21v9m-7 0h14" />
+              <path d="M6 13q5-4 10-1t10-1" /><path d="M9 15q2 5 6 5" />
+            </svg>{t("CellarManager")}</div>
           <ShellDisclosure className={`app-shell__sync app-shell__sync--${syncPresentation.tone}`}
             accessibleLabel={`${t("shell.sync")}: ${t(syncPresentation.label)}`} open={openPanel === "sync"}
             onToggle={() => setOpenPanel(openPanel === "sync" ? null : "sync")} onClose={() => setOpenPanel(null)}
@@ -239,7 +243,9 @@ export function AppShell({
               onSelectHousehold={(id) => { setOpenPanel(null); onSelectHousehold(id) }} />
           </ShellDisclosure>
 
-          <ShellDisclosure className="app-shell__settings" accessibleLabel={t("shell.settings")} label={t("shell.settings")} open={openPanel === "settings"}
+          <ShellDisclosure className="app-shell__settings" accessibleLabel={t("shell.settings")} label={<><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+              <path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>
+            </svg><span className="settings-title">{t("shell.settings")}</span></>} open={openPanel === "settings"}
             onToggle={() => setOpenPanel(openPanel === "settings" ? null : "settings")} onClose={() => setOpenPanel(null)}>
             <nav aria-label={t("Settings")} className="app-shell__settings-links">
               <span className="app-shell__settings-label">{t("shell.personal")}</span>
@@ -249,6 +255,11 @@ export function AppShell({
                 href={getAppViewPath("members")} onClick={(event) => navigate(event, "members")}>{t("shell.members")}</a>
               <a aria-current={view === "devices" ? "page" : undefined} className="app-shell__account-link"
                 href={getAppViewPath("devices")} onClick={(event) => navigate(event, "devices")}>{t("shell.devices")}</a>
+              <a aria-current={view === "import" ? "page" : undefined} className="app-shell__account-link"
+                href={getAppViewPath("import")} onClick={(event) => navigate(event, "import")}>{t("nav.data")}</a>
+              {permissions.canManageCellarSetup && <a aria-current={view === "setup" ? "page" : undefined}
+                className="app-shell__account-link" href={getAppViewPath("setup")}
+                onClick={(event) => navigate(event, "setup")}>{t("nav.setup")}</a>}
               {canCurateSharedReference ? <>
                 <span className="app-shell__settings-label">{t("Shared database")}</span>
                 <a aria-current={view === "referenceAdmin" ? "page" : undefined} className="app-shell__account-link"
@@ -297,23 +308,6 @@ export function AppShell({
           {t("nav.catalog")}
         </a> : null}
 
-        <a
-          aria-current={view === "import" ? "page" : undefined}
-          href={getAppViewPath("import")}
-          onClick={(event) => navigate(event, "import")}
-        >
-          {t("nav.data")}
-        </a>
-
-        {permissions.canManageCellarSetup ? (
-          <a
-            aria-current={view === "setup" ? "page" : undefined}
-            href={getAppViewPath("setup")}
-            onClick={(event) => navigate(event, "setup")}
-          >
-            {t("nav.setup")}
-          </a>
-        ) : null}
         </div>
       </nav>
 

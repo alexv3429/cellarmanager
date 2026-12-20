@@ -1,4 +1,9 @@
-import { useQuery } from "@powersync/react"
+import { CellarPicker } from "./CellarPicker"
+import { useDinner } from "./DinnerContext"
+import { OpenBottle } from "./OpenBottle"
+import { useCellarStock, type InventoryLocationRow } from "./useCellarStock"
+import { MaturityBadge } from "./MaturityBadge"
+import { useMaturityOverview } from "./useMaturity"
 import {
   type FormEvent,
   useEffect,
@@ -7,7 +12,7 @@ import {
 } from "react"
 
 import {
-  matchesInventoryBrowseFilters,
+  groupStock, initialBrowse, inventoryPageSize, type InventoryBrowseState,
 } from "../data/inventoryBrowsing"
 import {
   parseInventoryActionQuantity,
@@ -15,13 +20,7 @@ import {
   type ActiveInventoryHoldingAction,
   type InventoryHoldingAction,
 } from "../data/inventoryActionForms"
-import {
-  type AuthoritativeHolding,
-  type InventoryLocation,
-  type InventoryOperation,
-  type ProjectedHolding,
-  projectHoldings,
-} from "../data/inventoryProjection"
+import type { ProjectedHolding } from "../data/inventoryProjection"
 import {
   cleanWineText,
   findExactWine,
@@ -34,7 +33,6 @@ import {
   getVintageSuggestions,
   parseWineFormatMl,
   parseWineVintage,
-  type WineCatalogEntry,
 } from "../data/wineCatalog"
 import type {
   RegisteredDevicesState,
@@ -66,96 +64,6 @@ interface HoldingsViewProps {
 
 type HoldingRow = ProjectedHolding
 
-interface InventoryLocationRow extends InventoryLocation {
-  cellar_id: string
-  cellar_name: string
-}
-
-const HOLDINGS_QUERY = `
-  select
-    h.id,
-    h.household_id,
-    h.wine_id,
-    h.location_id,
-    w.producer,
-    w.cuvee,
-    w.vintage,
-    w.color,
-    w.appellation,
-    w.area,
-    w.format_ml,
-    l.code as location_code,
-    h.quantity,
-    h.revision
-  from holdings h
-  join wines w on w.id = h.wine_id
-  join locations l on l.id = h.location_id
-  where h.household_id = ?
-  order by
-    w.producer,
-    w.cuvee,
-    w.vintage,
-    l.code
-`
-
-const LOCATIONS_QUERY = `
-  select
-    l.id,
-    l.household_id,
-    l.cellar_id,
-    l.code,
-    c.name as cellar_name
-  from locations l
-  join cellars c on c.id = l.cellar_id
-  where l.household_id = ?
-    and coalesce(l.is_active, 1) = 1
-    and coalesce(c.is_active, 1) = 1
-  order by
-    c.name,
-    coalesce(l.display_order, 2147483647),
-    l.code
-`
-
-const WINE_CATALOG_QUERY = `
-  select
-    id,
-    household_id,
-    producer,
-    cuvee,
-    vintage,
-    color,
-    appellation,
-    area,
-    format_ml
-  from wines
-  where household_id = ?
-    and merged_into_wine_id is null
-  order by producer, cuvee, vintage
-`
-
-const PENDING_OPERATIONS_QUERY = `
-  select
-    id,
-    household_id,
-    operation_type,
-    wine_id,
-    wine_producer,
-    wine_cuvee,
-    wine_vintage,
-    wine_color,
-    wine_appellation,
-    wine_area,
-    wine_format_ml,
-    source_location_id,
-    destination_location_id,
-    quantity,
-    status
-  from inventory_operations
-  where household_id = ?
-    and status = 'PENDING'
-    and operation_type in ('ADD', 'MOVE', 'REMOVE')
-`
-
 function locationLabel(
   location: InventoryLocationRow,
 ): string {
@@ -172,201 +80,38 @@ export function HoldingsView({
 }: HoldingsViewProps) {
 
   const { language, t } = useLanguage()
-  const {
-    data: authoritativeHoldings,
-    error: holdingsError,
-    isLoading: holdingsLoading,
-    isFetching,
-  } = useQuery<AuthoritativeHolding>(
-    HOLDINGS_QUERY,
-    [householdId],
-  )
-
-  const {
-    data: locations,
-    error: locationsError,
-    isLoading: locationsLoading,
-  } = useQuery<InventoryLocationRow>(
-    LOCATIONS_QUERY,
-    [householdId],
-  )
-
-  const {
-    data: wines,
-    error: winesError,
-    isLoading: winesLoading,
-  } = useQuery<WineCatalogEntry>(
-    WINE_CATALOG_QUERY,
-    [householdId],
-  )
-
-  const {
-    data: pendingOperations,
-    error: pendingOperationsError,
-    isLoading: pendingOperationsLoading,
-  } = useQuery<InventoryOperation>(
-    PENDING_OPERATIONS_QUERY,
-    [householdId],
-  )
-
-  const holdings = useMemo(
-    () =>
-      projectHoldings({
-        holdings: authoritativeHoldings,
-        locations,
-        operations: pendingOperations,
-        wines,
-      }),
-    [
-      authoritativeHoldings,
-      locations,
-      pendingOperations,
-      wines,
-    ],
-  )
-
-  const locationsById = useMemo(
-    () =>
-      new Map(
-        locations.map((location) => [
-          location.id,
-          location,
-        ]),
-      ),
-    [locations],
-  )
-
-  const pendingNewWineIds = useMemo(
-    () =>
-      new Set(
-        pendingOperations
-          .filter(
-            (operation) =>
-              operation.operation_type === "ADD" &&
-              operation.status === "PENDING" &&
-              Boolean(operation.wine_producer) &&
-              Boolean(operation.wine_cuvee),
-          )
-          .map((operation) => operation.wine_id),
-      ),
-    [pendingOperations],
-  )
-
-  const error =
-    holdingsError ??
-    locationsError ??
-    winesError ??
-    pendingOperationsError
-
-  const isLoading =
-    holdingsLoading ||
-    locationsLoading ||
-    winesLoading ||
-    pendingOperationsLoading
-
-  const [inventorySearch, setInventorySearch] =
-    useState("")
-  const [cellarFilter, setCellarFilter] =
-    useState("ALL")
-  const [locationFilter, setLocationFilter] =
-    useState("ALL")
+  const { holdings, locations, locationsById, wines, winesLoading, winesError,
+    pendingNewWineIds, pendingOperations, isLoading, error } = useCellarStock(householdId, canManageInventory)
+  const { cellarIds, setCellarIds, browse, setBrowse, returnId, setReturnId } = useDinner()
+  const { maturityByWineId, loading, error: maturityError, refresh } = useMaturityOverview(householdId, isOnline, userId)
+  const [showAdd, setShowAdd] = useState(false)
+  const [showTools, setShowTools] = useState(false)
+  function update(patch: Partial<InventoryBrowseState>) {
+    setReturnId(null)
+    setActiveHoldingAction(null)
+    setBrowse((state) => ({ ...state, limit: inventoryPageSize, ...patch }))
+  }
+  const visible = useMemo(() => groupStock(holdings, locationsById, { ...browse, cellarIds },
+    (color) => t(color), (id) => maturityByWineId.get(id)?.state === "ready", language),
+    [holdings, locationsById, browse, cellarIds, maturityByWineId, t, language])
+  const bottleCount = visible.reduce((total, group) => total + group.quantity, 0)
+  const waiting = isLoading || (browse.ready && loading)
+  useEffect(() => {
+    if (waiting || !returnId) return
+    const frame = requestAnimationFrame(() => {
+      const row = document.getElementById("inventory-wine-" + returnId)
+      if (row && (document.activeElement === document.body || document.activeElement?.id === "main-content")) {
+        row.focus({ preventScroll: true })
+        row.scrollIntoView?.({ block: "center" })
+      }
+      setReturnId(null)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [returnId, setReturnId, waiting])
   const [addLocationId, setAddLocationId] = useState("")
   const [scanningLocation, setScanningLocation] = useState(false)
   const [scanningMoveHoldingId, setScanningMoveHoldingId] = useState<string | null>(null)
   const [scannedLocationLabel, setScannedLocationLabel] = useState("")
-
-  useEffect(() => {
-    setInventorySearch("")
-    setCellarFilter("ALL")
-    setLocationFilter("ALL")
-    setAddLocationId("")
-    setScannedLocationLabel("")
-    setScanningLocation(false)
-    setScanningMoveHoldingId(null)
-  }, [householdId])
-
-  const cellars = useMemo(() => {
-    const cellarNamesById = new Map<string, string>()
-
-    for (const location of locations) {
-      cellarNamesById.set(
-        location.cellar_id,
-        location.cellar_name,
-      )
-    }
-
-    return Array.from(cellarNamesById, ([id, name]) => ({
-      id,
-      name,
-    })).sort((left, right) =>
-      left.name.localeCompare(right.name),
-    )
-  }, [locations])
-
-  const availableLocationFilters = useMemo(
-    () =>
-      cellarFilter === "ALL"
-        ? locations
-        : locations.filter(
-            (location) =>
-              location.cellar_id === cellarFilter,
-          ),
-    [cellarFilter, locations],
-  )
-
-  const visibleHoldings = useMemo(
-    () =>
-      holdings.filter((holding) => {
-        const location =
-          locationsById.get(holding.location_id)
-
-        return matchesInventoryBrowseFilters(
-          holding,
-          location,
-          {
-            cellarId:
-              cellarFilter === "ALL"
-                ? null
-                : cellarFilter,
-            locationId:
-              locationFilter === "ALL"
-                ? null
-                : locationFilter,
-            search: inventorySearch,
-          },
-        )
-      }),
-    [
-      cellarFilter,
-      holdings,
-      inventorySearch,
-      locationFilter,
-      locationsById,
-    ],
-  )
-
-  const totalBottleCount = holdings.reduce(
-    (sum, holding) => sum + holding.quantity,
-    0,
-  )
-
-  const visibleBottleCount = visibleHoldings.reduce(
-    (sum, holding) => sum + holding.quantity,
-    0,
-  )
-
-  const totalWineCount = new Set(
-    holdings.map((holding) => holding.wine_id),
-  ).size
-
-  const visibleWineCount = new Set(
-    visibleHoldings.map((holding) => holding.wine_id),
-  ).size
-
-  const hasInventoryFilters =
-    inventorySearch.trim().length > 0 ||
-    cellarFilter !== "ALL" ||
-    locationFilter !== "ALL"
 
   const [addProducer, setAddProducer] = useState("")
   const [addCuvee, setAddCuvee] = useState("")
@@ -883,14 +628,18 @@ export function HoldingsView({
 
   return (
     <main className="inventory-view">
-      <h1>{t("Inventory")}</h1>
+      <header className="dinner-heading">
+        <h1>{t("My cellar")}</h1>
+        {canManageInventory && <button className="dinner-primary" type="button" aria-expanded={showAdd}
+          aria-controls="inventory-add" disabled={adding} onClick={() => {
+            if (!showAdd && addEntryMode === "choose") setAddLocationId(browse.locationId ?? "")
+            if (showAdd && addEntryMode === "photo") setAddEntryMode("choose")
+            setShowAdd(!showAdd)
+          }}>{showAdd ? t("Close") : "+ " + t("Add")}</button>}
+      </header>
 
       {isLoading ? (
         <Notice>{t("Opening local database…")}</Notice>
-      ) : null}
-
-      {isFetching && !isLoading ? (
-        <Notice>{t("Refreshing holdings…")}</Notice>
       ) : null}
 
       {error ? (
@@ -912,9 +661,6 @@ export function HoldingsView({
       ) : null}
 
       <div className="inventory-location-qr">
-        <button type="button" className="button-secondary" disabled={isLoading || locations.length === 0} onClick={() => setScanningLocation(true)}>
-          {t("Scan a location QR code")}
-        </button>
         {scannedLocationLabel ? (
           <Notice role="status" tone="success">
             {t("Location selected: {location}. It is preselected for adding bottles; no stock has changed.", { location: scannedLocationLabel })}
@@ -930,9 +676,9 @@ export function HoldingsView({
           onScanned={(locationId) => {
             const location = locations.find((item) => item.id === locationId)
             if (!location) return
-            setInventorySearch("")
-            setCellarFilter(location.cellar_id)
-            setLocationFilter(location.id)
+            setCellarIds([location.cellar_id])
+            update({ ...initialBrowse, locationId: location.id })
+            setShowTools(true)
             setAddLocationId(location.id)
             setScannedLocationLabel(locationLabel(location))
             setScanningLocation(false)
@@ -940,39 +686,7 @@ export function HoldingsView({
         />
       ) : null}
 
-      <WineBarcodePanel
-        key={householdId}
-        householdId={householdId}
-        wines={wines}
-        isOnline={isOnline}
-        canManageInventory={canManageInventory}
-        catalogueLoading={winesLoading}
-        catalogueError={Boolean(winesError)}
-        onOpenWine={onOpenWine}
-        onUseWine={(wine) => {
-          setAddProducer(wine.producer)
-          setAddCuvee(wine.cuvee)
-          setAddVintage(wine.vintage === null ? "" : String(wine.vintage))
-          setAddColor(wine.color)
-          setAddAppellation(wine.appellation ?? "")
-          setAddArea(wine.area ?? "")
-          setAddFormatMl(String(wine.format_ml))
-          setCaptureWineChoice({ kind: "existing", wineId: wine.id })
-          setCapturePrefillMessage(t("Barcode-linked wine selected. Review the bottle quantity and location before confirming."))
-          setActiveCaptureSessionId(null)
-          setAddEntryMode("manual")
-          document.querySelector<HTMLDetailsElement>(".inventory-add-panel")?.setAttribute("open", "")
-        }}
-      />
-
-      <details className="inventory-add-panel">
-        <summary>
-          <span className="inventory-add-panel__summary">
-            <strong>{t("Add bottles")}</strong>
-            <small>{t("Queue stock for an existing or new wine")}</small>
-          </span>
-        </summary>
-
+      <div id="inventory-add" hidden={!showAdd} className="inventory-add-panel">
         {addEntryMode === "choose" ? (
           <div className="inventory-add-methods" aria-label={t("Choose how to add bottles")}>
             <h3>{t("Choose how to add bottles")}</h3>
@@ -1257,135 +971,109 @@ export function HoldingsView({
           {adding ? t("Queuing…") : t("Add bottles")}
         </button>
       </form> : null}
-      </details>
+      </div>
 
-      <h2>{t("Holdings")}</h2>
-
-      <section
-        aria-labelledby="inventory-filters-heading"
-        className="inventory-filters"
-      >
-        <h3 id="inventory-filters-heading">{t("Find bottles")}</h3>
-
-        <label>{t("Search")}<input
-            onChange={(event) =>
-              setInventorySearch(event.target.value)
-            }
-            placeholder={t("Producer, cuvée, appellation, area, vintage, cellar…")}
-            type="search"
-            value={inventorySearch}
-          />
-        </label>
-
-        <label>{t("Cellar")}<select
-            onChange={(event) => {
-              const nextCellarFilter = event.target.value
-
-              setCellarFilter(nextCellarFilter)
-
-              if (
-                locationFilter !== "ALL" &&
-                nextCellarFilter !== "ALL" &&
-                locationsById.get(locationFilter)
-                  ?.cellar_id !== nextCellarFilter
-              ) {
-                setLocationFilter("ALL")
-              }
-            }}
-            value={cellarFilter}
-          >
-            <option value="ALL">{t("All cellars")}</option>
-            {cellars.map((cellar) => (
-              <option key={cellar.id} value={cellar.id}>
-                {cellar.name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label>{t("Location")}<select
-            onChange={(event) =>
-              setLocationFilter(event.target.value)
-            }
-            value={locationFilter}
-          >
-            <option value="ALL">
-              {cellarFilter === "ALL"
-                ? t("All locations")
-                : t("All locations in cellar")}
-            </option>
-            {availableLocationFilters.map((location) => (
-              <option key={location.id} value={location.id}>
-                {locationLabel(location)}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <button
-          disabled={!hasInventoryFilters}
-          onClick={() => {
-            setInventorySearch("")
-            setCellarFilter("ALL")
-            setLocationFilter("ALL")
-          }}
-          type="button"
-        >{t("Clear filters")}</button>
+      <section className="inventory-filters dinner-filters" aria-label={t("Find bottles")}>
+        <div className="dinner-search">
+          <label>
+            <span className="visually-hidden">{t("Search wines")}</span>
+            <input type="search" value={browse.search} placeholder={t("Wine, producer, year, position…")}
+              onChange={(event) => update({ search: event.target.value })} />
+          </label>
+          <button type="button" aria-expanded={showTools} onClick={() => setShowTools(!showTools)}>
+            {t("Filters")}{browse.locationId || browse.color || browse.ready || browse.order !== "wine" ? " •" : ""}
+          </button>
+        </div>
+        <CellarPicker locations={locations} onChange={() => { setScannedLocationLabel(""); setActiveHoldingAction(null) }} />
+        <div hidden={!showTools} className="dinner-tools">
+          <label>{t("Wine color")}<select value={browse.color} onChange={(e) => update({ color: e.target.value })}>
+            <option value="">{t("All colors")}</option>
+            {[...new Set(holdings.map((row) => row.color))].sort().map((color) => <option key={color} value={color}>{t(color)}</option>)}
+          </select></label>
+          <label>{t("Sort by")}<select value={browse.order} onChange={(e) => update({ order: e.target.value as InventoryBrowseState["order"] })}>
+            <option value="wine">{t("Producer")}</option>
+            <option value="location">{t("Location")}</option>
+            <option value="vintage">{t("Vintage")}</option>
+            <option value="quantity">{t("Quantity")}</option>
+          </select></label>
+          <label>{t("Location")}<select value={browse.locationId ?? ""} onChange={(e) => update({ locationId: e.target.value || null })}>
+            <option value="">{t("All locations")}</option>
+            {locations.filter((row) => !cellarIds.length || cellarIds.includes(row.cellar_id))
+              .map((row) => <option key={row.id} value={row.id}>{locationLabel(row)}</option>)}
+          </select></label>
+          <button type="button" onClick={() => { update(initialBrowse); setCellarIds([]); setScannedLocationLabel("") }}>{t("Reset filters")}</button>
+        <button type="button" className="button-secondary" disabled={isLoading || locations.length === 0} onClick={() => setScanningLocation(true)}>
+          {t("Scan a location QR code")}
+        </button>
+        </div>
       </section>
+      {showTools && <div className="dinner-barcode">
+      <WineBarcodePanel
+        key={householdId}
+        householdId={householdId}
+        wines={wines}
+        isOnline={isOnline}
+        canManageInventory={canManageInventory}
+        catalogueLoading={winesLoading}
+        catalogueError={Boolean(winesError)}
+        onOpenWine={onOpenWine}
+        onUseWine={(wine) => {
+          setAddProducer(wine.producer)
+          setAddCuvee(wine.cuvee)
+          setAddVintage(wine.vintage === null ? "" : String(wine.vintage))
+          setAddColor(wine.color)
+          setAddAppellation(wine.appellation ?? "")
+          setAddArea(wine.area ?? "")
+          setAddFormatMl(String(wine.format_ml))
+          setCaptureWineChoice({ kind: "existing", wineId: wine.id })
+          setCapturePrefillMessage(t("Barcode-linked wine selected. Review the bottle quantity and location before confirming."))
+          setActiveCaptureSessionId(null)
+          setAddEntryMode("manual")
+          setShowAdd(true)
+        }}
+      />
 
-      <p
-        aria-live="polite"
-        className="inventory-results-summary"
-      >{t("inventory.resultsSummary", {
-        shownBottles: formatLocalizedNumber(visibleBottleCount, language),
-        totalBottles: formatLocalizedNumber(totalBottleCount, language),
-        shownWines: formatLocalizedNumber(visibleWineCount, language),
-        totalWines: formatLocalizedNumber(totalWineCount, language),
-        shownPositions: formatLocalizedNumber(visibleHoldings.length, language),
-        totalPositions: formatLocalizedNumber(holdings.length, language),
-        pendingOperations: pendingOperations.length === 1
-          ? t("inventory.pendingOperationOne")
-          : t("inventory.pendingOperationsMany", { count: formatLocalizedNumber(pendingOperations.length, language) }),
-      })}</p>
-
-      {!isLoading && holdings.length === 0 ? (
-        <p>{t("No synchronized holdings found.")}</p>
-      ) : null}
-
-      {!isLoading &&
-      holdings.length > 0 &&
-      visibleHoldings.length === 0 ? (
-        <p>{t("No holdings match the current filters.")}</p>
-      ) : null}
-
-      <table className="inventory-table">
-        <caption className="visually-hidden">{t("Filtered cellar inventory")}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t("Wine")}</th>
-            <th scope="col">{t("Holding")}</th>
-            <th scope="col">{t("Actions")}</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {visibleHoldings.map((holding) => {
-            const possibleDestinations = locations.filter(
-              (location) =>
-                location.household_id ===
-                  holding.household_id &&
-                location.id !== holding.location_id,
-            )
-
+      </div>}
+      <div className="dinner-summary">
+        <span aria-live="polite">
+          {formatLocalizedNumber(visible.length, language)} {visible.length === 1 ? t("wine") : t("wines")}
+          {" · "}{formatLocalizedNumber(bottleCount, language)} {bottleCount === 1 ? t("bottle") : t("bottles")}
+        </span>
+        <button type="button" aria-pressed={browse.ready} disabled={!browse.ready && !maturityByWineId.size}
+          onClick={() => update({ ready: !browse.ready })}>{t("At peak")}</button>
+      </div>
+      {pendingOperations.length > 0 && <small role="status">{pendingOperations.length === 1 ? t("inventory.pendingOperationOne")
+          : t("inventory.pendingOperationsMany", { count: formatLocalizedNumber(pendingOperations.length, language) })}</small>}
+      {maturityError && isOnline && <button type="button" className="dinner-retry" onClick={refresh}>{t("Retry drinking advice")}</button>}
+      {!waiting && !visible.length && !error && <p className="dinner-empty">{!holdings.length
+        ? t("No bottles currently in stock.") : t("No wines match these filters.")}</p>}
+      <div className="dinner-list">
+        {visible.slice(0, browse.limit).map(({ wine, positions, elsewhere }) => {
+          const pendingWine = pendingNewWineIds.has(wine.wine_id)
+          return <article className="dinner-row" key={wine.wine_id} data-color={wine.color}>
+            <div className="dinner-wine">
+              <button type="button" className="dinner-title" disabled={pendingWine}
+                id={"inventory-wine-" + wine.wine_id}
+                onClick={() => { setReturnId(wine.wine_id); onOpenWine(wine.wine_id) }}>
+                <span>{wine.cuvee} <b>{wine.vintage ?? t("NV")}</b></span>
+                <span>{wine.producer}</span>
+              </button>
+              <small>{[wine.appellation ?? wine.area, t(wine.color), formatWineVolume(wine.format_ml)].filter(Boolean).join(" · ")}</small>
+            </div>
+            <MaturityBadge item={maturityByWineId.get(wine.wine_id)} isOnline={isOnline} loading={loading} error={Boolean(maturityError)} />
+            <div className="dinner-positions">
+            {positions.map((holding) => {
+            const hasDestination = locations.length > (locationsById.has(holding.location_id) ? 1 : 0)
             const activeAction =
               activeHoldingAction?.holdingId ===
               holding.id
                 ? activeHoldingAction.action
                 : null
 
-            const destinationLocationId =
-              moveDestinationId ||
-              (possibleDestinations[0]?.id ?? "")
+            const possibleDestinations = activeAction === "move"
+              ? locations.filter((row) => row.id !== holding.location_id && row.household_id === holding.household_id)
+              : []
+            const destinationLocationId = possibleDestinations.some((row) => row.id === moveDestinationId) ? moveDestinationId : ""
 
             const actionQuantity =
               parseInventoryActionQuantity(
@@ -1418,55 +1106,16 @@ export function HoldingsView({
               submittingHoldingAction !== null
 
             return (
-              <tr key={holding.id}>
-                <td data-label={t("Wine")}>
-                  {isPendingNewWine ? (
-                    <div>
-                      {holding.producer} — {holding.cuvee}
-                    </div>
-                  ) : (
-                    <button
-                      className="wine-detail-link"
-                      onClick={() =>
-                        onOpenWine(holding.wine_id)
-                      }
-                      type="button"
-                    >
-                      {holding.producer} — {holding.cuvee}
-                    </button>
-                  )}
-                  <small>
-                    {[
-                      holding.appellation,
-                      holding.area,
-                      t(holding.color),
-                      formatWineVolume(holding.format_ml),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </small>
-                </td>
-                <td className="inventory-holding" data-label={t("Holding")}>
-                  <div>
-                    <strong>{holding.vintage ?? t("NV")}</strong>
-                    {" · "}
-                    {currentLocationLabel}
-                  </div>
-                  <small>
-                    {formatLocalizedNumber(holding.quantity, language)}{t(" ")}{t("bottle")}{holding.quantity === 1 ? "" : "s"}
-                    {holding.pending_delta !== 0 ? (
-                      <span>
-                        {" · "}
-                        {holding.pending_delta > 0 ? "+" : ""}
-                        {formatLocalizedNumber(holding.pending_delta, language)}{t("pending")}</span>
-                    ) : null}
-                    {" · "}{t("Rev")}{t(" ")}{holding.revision}
-                  </small>
-                </td>
-                <td
-                  className="inventory-actions"
-                  data-label={t("Actions")}
-                >
+              <div key={holding.id} className="dinner-position">
+                <div className="dinner-place">
+                  <strong>{currentLocationLabel}</strong>
+                  <span>{holding.quantity} {holding.quantity === 1 ? t("bottle") : t("bottles")}
+                  {holding.pending_operation_count > 0 && <> · {t("Pending")}</>}</span>
+                </div>
+                {canManageInventory && !isPendingNewWine && currentLocation && <OpenBottle holding={holding} place={currentLocationLabel}
+                  deviceId={deviceRegistration.deviceIdByHousehold[holding.household_id]} userId={userId} disabled={actionsBusy} />}
+                {canManageInventory && <details className="dinner-manage">
+                  <summary aria-label={t("Manage {place}", { place: currentLocationLabel })}>•••</summary>
                   <div className="inventory-action-cell-content">
                     <div
                       aria-label={`Actions for ${holding.producer} ${holding.cuvee}`}
@@ -1502,18 +1151,18 @@ export function HoldingsView({
                           holding.quantity < 1 ||
                           isPendingNewWine ||
                           !hasRegisteredDevice ||
-                          possibleDestinations.length === 0 ||
+                          !hasDestination ||
                           actionsBusy
                         }
                         onClick={() =>
                           selectHoldingAction(
                             holding.id,
                             "move",
-                            possibleDestinations[0]?.id ?? "",
+                            "",
                           )
                         }
                         title={
-                          possibleDestinations.length === 0
+                          !hasDestination
                             ? "Create another location before moving bottles"
                             : isPendingNewWine
                               ? "Wait for this new wine to synchronize before moving it"
@@ -1623,6 +1272,7 @@ export function HoldingsView({
                                 required
                                 value={destinationLocationId}
                               >
+                                <option value="">{t("Select a destination location")}</option>
                                 {possibleDestinations.map(
                                   (location) => (
                                     <option
@@ -1733,13 +1383,17 @@ export function HoldingsView({
                       </div>
                     ) : null}
                   </div>
-                </td>
-              </tr>
+                </details>}
+              </div>
             )
           })}
-        </tbody>
-      </table>
-
+            {elsewhere > 0 && <small className="dinner-elsewhere">{t("{count} elsewhere", { count: String(elsewhere) })}</small>}
+            </div>
+          </article>
+        })}
+      </div>
+      {visible.length > browse.limit && <button type="button" className="dinner-more"
+        onClick={() => setBrowse((state) => ({ ...state, limit: state.limit + inventoryPageSize }))}>{t("Show more wines")}</button>}
     </main>
   )
 }

@@ -1,3 +1,4 @@
+import type { ProjectedHolding } from "./inventoryProjection"
 import { matchesSearch } from "./searchFilters"
 import { formatWineVolume } from "./wineCatalog"
 
@@ -20,8 +21,11 @@ export interface InventoryBrowseLocation {
   id: string
 }
 
-interface InventoryBrowseFilters {
-  cellarId: string | null
+export interface InventoryBrowseFilters {
+  cellarIds: string[]
+  color: string
+  order: "wine" | "location" | "vintage" | "quantity"
+  ready: boolean
   locationId: string | null
   search: string
 }
@@ -29,11 +33,12 @@ interface InventoryBrowseFilters {
 export function matchesInventoryBrowseFilters(
   holding: InventoryBrowseHolding,
   location: InventoryBrowseLocation | undefined,
-  filters: InventoryBrowseFilters,
+  filters: Pick<InventoryBrowseFilters, "cellarIds" | "search" | "locationId"> & { color?: string },
+  colorLabel?: string,
 ): boolean {
   if (
-    filters.cellarId !== null &&
-    location?.cellar_id !== filters.cellarId
+    filters.cellarIds.length > 0 &&
+    (!location || !filters.cellarIds.includes(location.cellar_id))
   ) {
     return false
   }
@@ -45,12 +50,15 @@ export function matchesInventoryBrowseFilters(
     return false
   }
 
+  if (filters.color && holding.color !== filters.color) return false
+
   return matchesSearch(
     [
       holding.producer,
       holding.cuvee,
       holding.vintage ?? "NV",
       holding.color,
+      colorLabel,
       holding.appellation,
       holding.area,
       formatWineVolume(holding.format_ml),
@@ -60,4 +68,50 @@ export function matchesInventoryBrowseFilters(
     ],
     filters.search,
   )
+}
+
+export const inventoryPageSize = 40
+
+export interface InventoryBrowseState extends Omit<InventoryBrowseFilters, "cellarIds"> {
+  limit: number
+}
+
+export const initialBrowse: InventoryBrowseState = {
+  color: "", search: "", locationId: null,
+  order: "wine", ready: false, limit: inventoryPageSize,
+}
+
+export function groupStock(
+  holdings: ProjectedHolding[],
+  locations: ReadonlyMap<string, InventoryBrowseLocation>,
+  filters: InventoryBrowseFilters,
+  colorLabel: (value: string) => string,
+  isReady: (wineId: string) => boolean,
+  language: string,
+) {
+  const groups = new Map<string, { wine: ProjectedHolding; positions: ProjectedHolding[]; quantity: number }>()
+  const totals = new Map<string, number>()
+  const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" })
+  for (const row of holdings) {
+    if (row.quantity <= 0) continue
+    totals.set(row.wine_id, (totals.get(row.wine_id) ?? 0) + row.quantity)
+    if (!matchesInventoryBrowseFilters(row, locations.get(row.location_id), filters, colorLabel(row.color))) continue
+    if (filters.ready && !isReady(row.wine_id)) continue
+    const group = groups.get(row.wine_id) ?? { wine: row, positions: [], quantity: 0 }
+    group.positions.push(row)
+    group.quantity += row.quantity
+    groups.set(row.wine_id, group)
+  }
+
+  const comparePlace = (a: ProjectedHolding, b: ProjectedHolding) =>
+    collator.compare(locations.get(a.location_id)?.cellar_name ?? "", locations.get(b.location_id)?.cellar_name ?? "") ||
+    collator.compare(a.location_code, b.location_code)
+  const result = Array.from(groups.values(), (group) => ({
+    ...group, positions: group.positions.sort(comparePlace),
+    elsewhere: (totals.get(group.wine.wine_id) ?? 0) - group.quantity,
+  }))
+  if (filters.order === "vintage") result.sort((a, b) => (a.wine.vintage ?? Infinity) - (b.wine.vintage ?? Infinity))
+  if (filters.order === "quantity") result.sort((a, b) => b.quantity - a.quantity)
+  if (filters.order === "location") result.sort((a, b) => comparePlace(a.positions[0], b.positions[0]))
+  return result
 }

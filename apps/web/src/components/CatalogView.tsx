@@ -30,13 +30,10 @@ import {
 import {
   updateWineCatalog,
 } from "../data/wineCatalogMutations"
-import {
-  getHouseholdMaturityOverview,
-  maturityCalibrationLabel,
-  maturityAssessmentReasonLabel,
-  type MaturityOverviewItem,
-  type MaturityState,
-} from "../data/wineMaturity"
+import { maturityAssessmentReasonLabel, type MaturityState } from "../data/wineMaturity"
+import { MaturityBadge } from "./MaturityBadge"
+import { useMaturityOverview } from "./useMaturity"
+import { useCellarStock } from "./useCellarStock"
 import {
   enrichmentResearchCurationAction,
   findEnrichmentResearchForCurationItem,
@@ -77,11 +74,11 @@ interface CatalogWineRow {
   wine_reference_type: string | null
   merged_into_wine_id: string | null
   format_ml: number
-  quantity: number
-  position_count: number
 }
 
 interface CatalogWine extends CatalogWineRow {
+  quantity: number
+  position_count: number
   facts: WineFacts
 }
 
@@ -92,7 +89,8 @@ type StockFilter =
 
 type MaturityFilter =
   | "ALL"
-  | "DRINK_SOON"
+  | "PAST"
+  | "TRIAL"
   | "READY"
   | "HOLD"
   | "UNASSESSED"
@@ -105,10 +103,12 @@ function matchesMaturityFilter(
   filter: MaturityFilter,
 ): boolean {
   switch (filter) {
-    case "DRINK_SOON":
+    case "PAST":
       return state === "priority" || state === "assess-now"
     case "READY":
-      return state === "assess" || state === "ready"
+      return state === "ready"
+    case "TRIAL":
+      return state === "assess"
     case "HOLD":
       return state === "hold"
     case "UNASSESSED":
@@ -175,35 +175,10 @@ const CATALOG_QUERY = `
     w.wine_reference_id,
     w.wine_reference_type,
     w.merged_into_wine_id,
-    w.format_ml,
-    coalesce(sum(h.quantity), 0) as quantity,
-    coalesce(sum(case when h.quantity > 0 then 1 else 0 end), 0)
-      as position_count
+    w.format_ml
   from wines w
-  left join holdings h
-    on h.wine_id = w.id
   where w.household_id = ?
     and w.merged_into_wine_id is null
-  group by
-    w.id,
-    w.household_id,
-    w.producer,
-    w.cuvee,
-    w.vintage,
-    w.color,
-    w.appellation,
-    w.area,
-    w.country,
-    w.classification,
-    w.vineyard,
-    w.grape_composition,
-    w.sweetness_category,
-    w.alcohol_percent,
-    w.certifications,
-    w.wine_reference_id,
-    w.wine_reference_type,
-    w.merged_into_wine_id,
-    w.format_ml
   order by
     w.producer,
     w.cuvee,
@@ -213,6 +188,8 @@ const CATALOG_QUERY = `
 `
 
 interface CatalogViewProps {
+  userId?: string
+  canManageInventory?: boolean
   householdId: string
   isOnline: boolean
   mode?: "catalog" | "review"
@@ -222,6 +199,8 @@ interface CatalogViewProps {
 }
 
 export function CatalogView({
+  userId,
+  canManageInventory = false,
   householdId,
   isOnline,
   mode = "catalog",
@@ -240,14 +219,14 @@ export function CatalogView({
     window.addEventListener("popstate", refreshEditorial)
     return () => window.removeEventListener("popstate", refreshEditorial)
   }, [])
-  const {
-    data: wines,
-    error,
-    isLoading,
-  } = useQuery<CatalogWineRow>(
+  const stock = useCellarStock(householdId, canManageInventory)
+  const { data: wines, error: catalogError, isLoading: catalogLoading } = useQuery<CatalogWineRow>(
     CATALOG_QUERY,
     [householdId],
   )
+
+  const error = catalogError ?? stock.error
+  const isLoading = catalogLoading || stock.isLoading
 
   const [search, setSearch] = useState("")
   const [stockFilter, setStockFilter] =
@@ -265,11 +244,9 @@ export function CatalogView({
     useState<ProfileFilter>("ALL")
   const [curationItemId, setCurationItemId] =
     useState<string | null>(null)
-  const [maturityOverview, setMaturityOverview] =
-    useState<MaturityOverviewItem[]>([])
-  const [maturityLoading, setMaturityLoading] = useState(false)
-  const [maturityError, setMaturityError] =
-    useState<string | null>(null)
+  const { maturityByWineId, loading: maturityLoading, error: maturityError, refresh } =
+    useMaturityOverview(householdId, isOnline, userId)
+  const maturityOverview = useMemo(() => [...maturityByWineId.values()], [maturityByWineId])
   const [researchInbox, setResearchInbox] =
     useState<ResearchInbox | null>(null)
   const [researchLoading, setResearchLoading] = useState(false)
@@ -309,55 +286,30 @@ export function CatalogView({
     setMutationError(null)
   }, [householdId])
 
-  const catalogWines = useMemo<CatalogWine[]>(
-    () =>
-      wines.map((wine) => ({
-        ...wine,
-        facts: parseWineFacts(wine),
-      })),
-    [wines],
-  )
+  const catalogWines = useMemo<CatalogWine[]>(() => {
+    if (error || isLoading) return []
+    const balances = new Map<string, { quantity: number; position_count: number }>()
+    for (const row of stock.holdings) {
+      if (row.household_id !== householdId || row.quantity <= 0) continue
+      const balance = balances.get(row.wine_id) ?? { quantity: 0, position_count: 0 }
+      balance.quantity += row.quantity
+      balance.position_count += 1
+      balances.set(row.wine_id, balance)
+    }
+    return wines.filter((wine) => wine.household_id === householdId).map((wine) => ({
+      ...wine,
+      ...(balances.get(wine.id) ?? { quantity: 0, position_count: 0 }),
+      facts: parseWineFacts(wine),
+    }))
+  }, [wines, stock.holdings, householdId, error, isLoading])
 
   useEffect(() => {
-    setMaturityOverview([])
-    setMaturityError(null)
-
-    if (!isOnline) {
+    if (!isOnline || maturityError) {
       setMaturityFilter("ALL")
       setProfileFilter("ALL")
       setCurationItemId(null)
-      setMaturityLoading(false)
-      return
     }
-
-    let cancelled = false
-    setMaturityLoading(true)
-
-    void getHouseholdMaturityOverview(householdId)
-      .then((overview) => {
-        if (!cancelled) {
-          setMaturityOverview(overview)
-        }
-      })
-      .catch((caughtError: unknown) => {
-        if (!cancelled) {
-          setMaturityError(
-            caughtError instanceof Error
-              ? caughtError.message
-              : "Unable to load maturity guidance",
-          )
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setMaturityLoading(false)
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [householdId, isOnline])
+  }, [isOnline, maturityError])
 
   useEffect(() => {
     setResearchInbox(null)
@@ -403,14 +355,6 @@ export function CatalogView({
       })
     }
   }, [curationItemId])
-
-  const maturityByWineId = useMemo(
-    () =>
-      new Map(
-        maturityOverview.map((item) => [item.wineId, item]),
-      ),
-    [maturityOverview],
-  )
 
   const curationQueue = useMemo(
     () =>
@@ -653,8 +597,8 @@ export function CatalogView({
         return (
           (rightMaturity?.urgencyScore ?? 0) -
             (leftMaturity?.urgencyScore ?? 0) ||
-          (leftMaturity?.drinkByYear ?? Number.MAX_SAFE_INTEGER) -
-            (rightMaturity?.drinkByYear ?? Number.MAX_SAFE_INTEGER)
+          (leftMaturity?.bestEndYear ?? Number.MAX_SAFE_INTEGER) -
+            (rightMaturity?.bestEndYear ?? Number.MAX_SAFE_INTEGER)
         )
       }),
     [
@@ -963,7 +907,7 @@ export function CatalogView({
         </label>
 
         <label>{t("When to drink")}<select
-            disabled={!isOnline || maturityLoading}
+            disabled={!isOnline || maturityLoading || maturityError}
             onChange={(event) =>
               setMaturityFilter(
                 event.target.value as MaturityFilter,
@@ -972,10 +916,11 @@ export function CatalogView({
             value={maturityFilter}
           >
             <option value="ALL">{t("All maturity states")}</option>
-            <option value="DRINK_SOON">{t("Drink sooner")}</option>
-            <option value="READY">{t("Assess or ready")}</option>
-            <option value="HOLD">{t("Keep aging")}</option>
-            <option value="UNASSESSED">{t("Not assessed")}</option>
+            <option value="HOLD">{t("Wait to open")}</option>
+            <option value="TRIAL">{t("Worth trying")}</option>
+            <option value="READY">{t("At its best")}</option>
+            <option value="PAST">{t("Past estimated optimum")}</option>
+            <option value="UNASSESSED">{t("Window unknown")}</option>
           </select>
         </label>
 
@@ -1069,7 +1014,7 @@ export function CatalogView({
             </label>
 
             <label>{t("Profile depth")}<select
-                disabled={!isOnline || maturityLoading}
+                disabled={!isOnline || maturityLoading || maturityError}
                 onChange={(event) =>
                   setProfileFilter(event.target.value as ProfileFilter)
                 }
@@ -1093,7 +1038,8 @@ export function CatalogView({
       </section> : null}
 
       {maturityError ? (
-        <Notice role="alert" tone="warning">{t("Maturity guidance is temporarily unavailable:")}{maturityError}
+        <Notice role="alert" tone="warning">{t("Maturity guidance is temporarily unavailable.")}
+          <button type="button" onClick={refresh}>{t("Retry")}</button>
         </Notice>
       ) : null}
 
@@ -1133,7 +1079,7 @@ export function CatalogView({
 
         {!isOnline ? (
           <p className="catalog-coverage__offline">{t("Core fact coverage remains available offline. Reconnect to refresh profile coverage and the curation queue.")}</p>
-        ) : maturityLoading ? (
+        ) : maturityError ? null : maturityLoading ? (
           <p className="catalog-coverage__offline">{t("Checking the reviewed profile layers…")}</p>
         ) : (
           <details className="catalog-curation-queue">
@@ -1301,7 +1247,7 @@ export function CatalogView({
           : ""}
       </p>
 
-      {!isLoading && catalogWines.length === 0 ? (
+      {!isLoading && !error && catalogWines.length === 0 ? (
         <p>{t("No synchronized wines found.")}</p>
       ) : null}
 
@@ -1373,37 +1319,12 @@ export function CatalogView({
                   ) : (
                     <div className="catalog-wine-cuvee">
                       <span>{wine.cuvee}</span>
-                      {maturity?.state ? (
-                        <span
-                          className={`maturity-badge maturity-badge--${maturity.state}`}
-                        >
-                          {maturity.stateLabel ? t(maturity.stateLabel) : ""}
-                          {maturity.effectiveSource === "reviewed_reference"
-                            ? ` · ${t("Reviewed reference")}`
-                            : maturity.effectiveSource === "model_estimate"
-                              ? ` · ${t("Model estimate")}`
-                              : ""}
-                          {maturity.drinkByYear
-                            ? ` · ${t("Suggested drink-by")} ${maturity.drinkByYear}`
-                            : ""}
-                          {maturity.isPersonalized
-                            ? ` · ${t(maturityCalibrationLabel(
-                                maturity.personalYearShift,
-                              ))} ${t("for you")}`
-                            : ""}
-                          {maturity.moveNeeded
-                            ? ` · ${t("move suggested")}`
-                            : ""}
-                        </span>
-                      ) : maturity?.assessmentReason ? (
-                        <span className="maturity-badge maturity-badge--unassessed">
-                          {maturityAssessmentReasonLabel(
-                            maturity.assessmentReason,
-                          )}
-                        </span>
-                      ) : null}
+                      <MaturityBadge item={maturity} isOnline={isOnline} />
+                      {maturity?.assessmentReason ? <small>
+                        {t(maturityAssessmentReasonLabel(maturity.assessmentReason))}
+                      </small> : null}
                       <span className="catalog-wine-coverage">{t("Core facts")}{t(" ")}{factCoverage.presentCoreFactCount}/3
-                        {isOnline && !maturityLoading
+                        {isOnline && !maturityLoading && !maturityError
                           ? ` · ${profileCoverageLabel(maturity)}`
                           : ""}
                       </span>
