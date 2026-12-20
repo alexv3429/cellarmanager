@@ -1,4 +1,5 @@
 import { cleanWineText } from "../wineCatalog"
+import type { ProjectedHolding } from "../inventoryProjection"
 import { powerSyncDatabase } from "./database"
 
 interface QueueInventoryOperationInput {
@@ -34,7 +35,12 @@ export type RemoveReason =
   | "LOST"
   | "OTHER"
 
-type ExpectedStock = { revision: number; quantity: number; pending: number }
+// Wine and location edits do not increment the stock revision. Compare the
+// displayed identity as well as the balance under the same SQLite write lock.
+export type ExpectedStock = Pick<ProjectedHolding,
+  "id" | "producer" | "cuvee" | "vintage" | "color" | "format_ml" | "appellation" | "area" |
+  "location_code" | "revision" | "quantity" | "authoritative_quantity"
+> & { cellar_id: string; cellar_name: string; sweetness_category: string | null; pending: number }
 
 export interface QueueRemoveInput
   extends QueueInventoryOperationInput {
@@ -488,7 +494,10 @@ export function createInventoryOperationQueue(
 // and confirming. Serialize the last local check and the durable queue write.
 // The existing server transaction remains authoritative across devices.
 export const openingStockQuery = `
-  select coalesce(h.revision, 0) as revision,
+  select coalesce(h.id, 'optimistic:' || w.id || ':' || l.id) as id,
+    w.producer, w.cuvee, w.vintage, w.color, w.format_ml, w.appellation, w.area, w.sweetness_category,
+    l.code as location_code, c.id as cellar_id, c.name as cellar_name,
+    coalesce(h.quantity, 0) as authoritative_quantity, coalesce(h.revision, 0) as revision,
     coalesce(h.quantity, 0) + coalesce(sum(case
       when o.source_location_id = l.id then -o.quantity
       when o.destination_location_id = l.id then o.quantity else 0 end), 0) as quantity,
@@ -523,8 +532,9 @@ const inventoryOperationQueue =
         const current = await tx.getOptional<ExpectedStock>(openingStockQuery, [
           input.wineId, input.sourceLocationId, input.householdId, input.userId, input.userId, input.deviceId,
         ])
-        if (!current || !input.expected || current.revision !== input.expected.revision ||
-            current.quantity !== input.expected.quantity || current.pending !== input.expected.pending ||
+        const expected = input.expected
+        if (!current || !expected ||
+            (Object.keys(current) as (keyof ExpectedStock)[]).some((key) => current[key] !== expected[key]) ||
             current.quantity < input.quantity) throw new Error("Local stock or access changed")
         await tx.execute(sql, values)
       })

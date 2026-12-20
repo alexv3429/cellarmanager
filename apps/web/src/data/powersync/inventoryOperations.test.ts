@@ -186,7 +186,12 @@ describe("opening a bottle against the synchronized SQLite stock", () => {
     ...commonInput,
     sourceLocationId: "a",
     removeReason: "DRANK" as const,
-    expected: { revision: 7, quantity: 1, pending: 0 },
+    expected: {
+      id: "first", revision: 7, quantity: 1, authoritative_quantity: 1, pending: 0,
+      producer: "Hill", cuvee: "Spring", vintage: 2020, color: "red", format_ml: 750,
+      appellation: null, area: null, sweetness_category: null,
+      location_code: "A2", cellar_id: "north", cellar_name: "Patio",
+    },
   }
   let db: DatabaseSync
   let beforeWrite: string | undefined
@@ -212,9 +217,12 @@ describe("opening a bottle against the synchronized SQLite stock", () => {
       insert into devices (id, household_id, user_id)
         values ('device-current-browser', 'household-1', 'user-1');
       insert into wines (id, household_id) values ('wine-1', 'household-1'), ('wine-2', 'household-1');
+      update wines set producer = 'Hill', cuvee = 'Spring', vintage = 2020, color = 'red', format_ml = 750;
       insert into cellars (id, household_id) values ('north', 'household-1'), ('south', 'household-1');
+      update cellars set name = case id when 'north' then 'Patio' else 'Terrace' end;
       insert into locations (id, household_id, cellar_id) values
         ('a', 'household-1', 'north'), ('b', 'household-1', 'south'), ('empty', 'household-1', 'south');
+      update locations set code = case id when 'a' then 'A2' when 'b' then 'B4' else 'B6' end;
       insert into holdings (id, household_id, wine_id, location_id, quantity, revision) values
         ('first', 'household-1', 'wine-1', 'a', 1, 7), ('second', 'household-1', 'wine-1', 'b', 3, 10),
         ('other-wine', 'household-1', 'wine-2', 'a', 6, 1);
@@ -263,15 +271,15 @@ describe("opening a bottle against the synchronized SQLite stock", () => {
       wine_id: "wine-1", quantity: 1, source_location_id: "a", destination_location_id: null,
       remove_reason: "DRANK", status: "PENDING",
     })])
-    expect(stock("a")).toEqual({ revision: 7, quantity: 0, pending: 1 })
-    expect(stock("b")).toEqual({ revision: 10, quantity: 3, pending: 0 })
+    expect(stock("a")).toMatchObject({ revision: 7, quantity: 0, pending: 1 })
+    expect(stock("b")).toMatchObject({ revision: 10, quantity: 3, pending: 0 })
     expect(db.prepare("select quantity from holdings where id = 'first'").get()).toEqual({ quantity: 1 })
 
     db.exec(`
       update holdings set quantity = 0, revision = 8 where id = 'first';
       update inventory_operations set status = 'ACCEPTED';
     `)
-    expect(stock("a")).toEqual({ revision: 8, quantity: 0, pending: 0 })
+    expect(stock("a")).toMatchObject({ revision: 8, quantity: 0, pending: 0 })
     await expect(queueRemove(opening)).rejects.toThrow("Local stock or access changed")
     expect(removals()).toHaveLength(1)
   })
@@ -283,17 +291,20 @@ describe("opening a bottle against the synchronized SQLite stock", () => {
     expect(stock("a")).toEqual(opening.expected)
     const retry = await queueRemove(opening)
     expect(retry).not.toBe(first)
-    expect(stock("a")).toEqual({ revision: 7, quantity: 0, pending: 1 })
+    expect(stock("a")).toMatchObject({ revision: 7, quantity: 0, pending: 1 })
   })
 
   it("counts pending transfers on both sides, including a destination without a synchronized holding", async () => {
     await queueMove({ ...commonInput, sourceLocationId: "a", destinationLocationId: "empty" })
-    expect(stock("a")).toEqual({ revision: 7, quantity: 0, pending: 1 })
+    expect(stock("a")).toMatchObject({ revision: 7, quantity: 0, pending: 1 })
     await expect(queueRemove(opening)).rejects.toThrow("Local stock or access changed")
-    const incoming = { revision: 0, quantity: 1, pending: 1 }
+    const incoming = {
+      ...opening.expected, id: "optimistic:wine-1:empty", revision: 0, quantity: 1, authoritative_quantity: 0,
+      pending: 1, location_code: "B6", cellar_id: "south", cellar_name: "Terrace",
+    }
     expect(stock("empty")).toEqual(incoming)
     await queueRemove({ ...opening, sourceLocationId: "empty", expected: incoming })
-    expect(stock("empty")).toEqual({ revision: 0, quantity: 0, pending: 2 })
+    expect(stock("empty")).toMatchObject({ revision: 0, quantity: 0, pending: 2 })
     expect(removals()).toEqual([expect.objectContaining({ source_location_id: "empty" })])
   })
 
@@ -311,6 +322,18 @@ describe("opening a bottle against the synchronized SQLite stock", () => {
   })
 
   it.each([
+    ["new producer", "update wines set producer = 'Fields'"],
+    ["new cuvée", "update wines set cuvee = 'Snow'"],
+    ["new color", "update wines set color = 'white'"],
+    ["new vintage", "update wines set vintage = 2022"],
+    ["new bottle format", "update wines set format_ml = 1500"],
+    ["new sweetness", "update wines set sweetness_category = 'liquoreux'"],
+    ["new appellation", "update wines set appellation = 'Mont'"],
+    ["new area", "update wines set area = 'Rives'"],
+    ["new position ID", "update holdings set id = 'new' where id = 'first'"],
+    ["new cellar name", "update cellars set name = 'Vault' where id = 'north'"],
+    ["new cellar ID", "update cellars set name = 'Patio'; update locations set cellar_id = 'south' where id = 'a'"],
+    ["new location code", "update locations set code = 'A3' where id = 'a'"],
     ["new revision", "update holdings set revision = 8 where id = 'first'"],
     ["new quantity", "update holdings set quantity = 2 where id = 'first'"],
     ["demotion", "update household_members set role = 'member'"],

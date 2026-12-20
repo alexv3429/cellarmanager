@@ -451,7 +451,7 @@ async function rpcResult(
       retryDelay === undefined ||
       !isFutureJwtTimingError(error.message)
     ) {
-      throw new Error(error.message)
+      throw new Error(error.message, { cause: error })
     }
 
     await wait(retryDelay)
@@ -524,6 +524,9 @@ export async function getDinnerPairings(
   const seen = new Set<string>()
   if (result.dish.key !== dishKey || total < 0 || Math.min(total, limit) !== result.suggestions.length ||
       total > result.assessedCandidates || (result.status === "suggestions") !== (total > 0) ||
+      result.preferredStyle !== preferredStyle ||
+      result.preferredColors.length !== preferredColors.length ||
+      preferredColors.some((color) => !result.preferredColors.includes(color)) ||
       PAIRING_ATTRIBUTE_KEYS.some((key) => result.dish.attributes[key] !== dishAttributes[key])) {
     throw new Error("Incomplete pairing results")
   }

@@ -1,7 +1,10 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react"
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import { formatLocalizedDate } from "../i18n/formatting"
 import { useLanguage } from "../i18n/useLanguage"
-import { SnapshotContext, maturityLabel, maturitySourceLabel, type Decision, type Snapshot } from "./useMaturity"
+import {
+  SnapshotContext, emptySnapshot, maturityLabel, maturitySourceLabel, useMaturitySnapshot,
+  type Decision, type Snapshot,
+} from "./useMaturity"
 import "./MaturityBadge.css"
 
 // Mounted inside the authenticated household and keyed by user, household and
@@ -9,24 +12,47 @@ import "./MaturityBadge.css"
 export function MaturityScope({ children }: { children: ReactNode }) {
   const [snapshot, save] = useState<Snapshot | null>(null)
   const [revision, setRevision] = useState(0)
+  const sequence = useRef(0)
+  const beginRead = useCallback(() => ++sequence.current, [])
   const invalidate = useCallback(() => {
-    save(null)
+    const barrier = beginRead()
+    save((previous) => emptySnapshot(previous?.identity ?? "", barrier))
     setRevision((value) => value + 1)
-  }, [])
-  const value = useMemo(() => ({ snapshot, save, revision, invalidate }), [snapshot, revision, invalidate])
+  }, [beginRead])
+  const value = useMemo(() => ({ snapshot, save, revision, beginRead, invalidate }),
+    [snapshot, revision, beginRead, invalidate])
   return <SnapshotContext.Provider value={value}>{children}</SnapshotContext.Provider>
 }
 
-export function MaturityBadge({ item, isOnline = true, loading, error }: {
+// The details panel owns the RPC. The header observes the same decision,
+// including while the panel is collapsed or the phone is disconnected.
+export function WineMaturitySummary({ householdId, userId, wineId, isOnline }: {
+  householdId: string; userId: string; wineId: string; isOnline: boolean
+}) {
+  const { t } = useLanguage()
+  const item = useMaturitySnapshot(householdId, userId).cached.get(wineId)
+  const start = item?.bestStartYear
+  const end = item?.bestEndYear
+  return <div className="wine-maturity-summary">
+    <MaturityBadge item={item} isOnline={isOnline} />
+    {start != null && end != null && <span>
+      {t(item?.effectiveSource === "manual" ? "Manual optimum" : "Estimated optimum")}{" "}
+      {start === end ? start : `${start}–${end}`}
+    </span>}
+  </div>
+}
+
+export function MaturityBadge({ item, isOnline = true, loading, error, dinner }: {
   item?: Decision | null
   isOnline?: boolean
   loading?: boolean
   error?: boolean
+  dinner?: boolean
 }) {
   const { language, t } = useLanguage()
   const row = loading || error || (!isOnline && !item?.asOfDate) ? undefined : item
   const state = row?.state ?? (row ? "unknown" : "pending")
-  const label = t(maturityLabel(row))
+  const label = t(maturityLabel(row, dinner))
   const source = maturitySourceLabel(row?.effectiveSource)
   const description = row?.state
     ? [source ? t(source) : "", row.firstTrialYear, `${row.bestStartYear}–${row.bestEndYear}`].filter(Boolean).join(" · ")

@@ -81,11 +81,15 @@ describe("dinner", () => {
     expect(live({ ...position, quantity: 0, pending_delta: -1 })).toEqual([])
     expect(live({ ...position, revision: 9 })).toEqual([])
     expect(live({ ...position, format_ml: 1500 })).toEqual([])
+    expect(live({ ...position, color: "red" })).toEqual([])
     expect(livePairings(suggestions, [elsewhere], locations, [])).toEqual([])
   })
 
   it.each([
     { ...data, total_count: 4 },
+    { ...data, preferred_style: "fresh" },
+    { ...data, preferred_colors: ["white"] },
+    { ...data, dish: { ...data.dish, attributes: { ...attributes, umami: 0 } } },
     { ...data, total_count: 2, suggestions: [wine, wine] },
     { ...data, suggestions: [{ ...wine, maturity_state: "hold" }] },
     { ...data, suggestions: [{ ...wine, maturity: { ...wine.maturity, wine_id: "other" } }] },

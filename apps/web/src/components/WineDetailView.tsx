@@ -1,3 +1,5 @@
+import { WineIdentity } from "./WineIdentity"
+import { WineMaturitySummary } from "./MaturityBadge"
 import { useQuery } from "@powersync/react"
 import {
   type FormEvent,
@@ -712,29 +714,25 @@ export function WineDetailView({
       </button>
 
       <header className="wine-detail-hero">
-        <div>
-          <p className="wine-detail-hero__eyebrow">
-            {wine.vintage ?? t("NV")} · {t(wine.color)} ·{" "}
-            {formatWineVolume(wine.format_ml)}
-          </p>
-          <h1>{wine.producer}</h1>
-          <p className="wine-detail-hero__cuvee">
-            {wine.cuvee}
-          </p>
-          {wine.appellation ? <p>{wine.appellation}</p> : null}
-        </div>
-
-        <div className="wine-detail-total" aria-live="polite">
-          <strong>{formatLocalizedNumber(totalBottles, language)}</strong>
-          <span>{t("bottle")}{totalBottles === 1 ? "" : t("s")}{t(" ")}{t("in stock")}</span>
-          <small>
-            {" · "}{formatLocalizedNumber(positions.length, language)}{t(" ")}{t(positions.length === 1 ? "physical position" : "physical positions")}
-            {pendingOperations.length > 0
-              ? t(" · {value1} pending operation{value2}", { value1: formatLocalizedNumber(pendingOperations.length, language), value2: String(pendingOperations.length === 1 ? "" : "s") })
-              : ""}
-          </small>
-        </div>
+        <div id="current-wine"><WineIdentity wine={wine} heading="h1" /></div>
+        <WineMaturitySummary householdId={householdId} userId={userId} wineId={wine.id} isOnline={isOnline} />
       </header>
+
+      <details className="window-details">
+        <summary>{t("Understand these dates")}</summary>
+        <WineMaturityPanel
+          stockVersion={JSON.stringify(holdings.map((row) => [row.location_id, row.quantity, row.revision, row.pending_delta]))}
+          stockPending={pendingOperations.length > 0}
+          userId={userId}
+          canManageCellar={canManageCellar}
+          bottleCount={totalBottles}
+          referenceKnowledge={knowledgeItems}
+          householdId={householdId}
+          isOnline={isOnline}
+          key={`${wine.id}:${identityRevision}`}
+          wineId={wine.id}
+        />
+      </details>
 
       {!isOnline ? (
         <Notice tone="warning">{t("Offline · inventory actions remain available, but wine reference editing is disabled.")}</Notice>
@@ -770,32 +768,14 @@ export function WineDetailView({
       >
         <div className="wine-detail-section-heading">
           <div>
-            <h2 id="wine-stock-heading">{t("Stock positions")}</h2>
+            <h2 id="wine-stock-heading" aria-live="polite">
+              {formatLocalizedNumber(totalBottles, language)} {t(totalBottles === 1 ? "bottle" : "bottles")} {t("in stock")}
+            </h2>
+            {pendingOperations.length > 0 && <small>{t("Pending")} · {pendingOperations.length}</small>}
             {!canManageCellar && <p>{t("Synchronized bottle quantities and storage locations. Only an Owner can add, move, or remove bottles.")}</p>}
             {elsewhere > 0 && <small>{t("{count} here", { count: String(totalBottles - elsewhere) })} · {t("{count} elsewhere", { count: String(elsewhere) })}</small>}
           </div>
-
-          {canManageCellar ? <button
-            aria-controls={`wine-action-${DETAIL_ADD_ACTION_ID}`}
-            aria-expanded={
-              activeAction?.holdingId ===
-                DETAIL_ADD_ACTION_ID &&
-              activeAction.action === "add"
-            }
-            disabled={
-              locations.length === 0 ||
-              !deviceId ||
-              submittingAction !== null
-            }
-            onClick={() =>
-              selectAction(
-                DETAIL_ADD_ACTION_ID,
-                "add",
-                locations[0]?.id ?? "",
-              )
-            }
-            type="button"
-          >{t("Add bottles")}</button> : null}
+          <small>{formatLocalizedNumber(positions.length, language)} {t(positions.length === 1 ? "physical position" : "physical positions")}</small>
         </div>
 
         {canManageCellar && !deviceId && locations.length > 0 ? (
@@ -805,12 +785,6 @@ export function WineDetailView({
         {canManageCellar && locations.length === 0 ? (
           <Notice tone="warning">{t("Create a cellar location before adding bottles.")}</Notice>
         ) : null}
-
-        {renderActionPanel(
-          DETAIL_ADD_ACTION_ID,
-          null,
-          locations,
-        )}
 
         {positions.length === 0 ? (
           <p>{t("No bottles are currently held for this wine.")}</p>
@@ -852,7 +826,7 @@ export function WineDetailView({
                     </div>
                   </div>
 
-                  {canManageCellar && inScope(holding) && currentLocation && <OpenBottle holding={holding} place={currentLocationLabel}
+                  {canManageCellar && inScope(holding) && currentLocation && <OpenBottle describedBy="current-wine" holding={holding} location={currentLocation} place={currentLocationLabel}
                     deviceId={deviceId} userId={userId} disabled={isBusy} />}
                   {canManageCellar ? <details className="dinner-manage">
                     <summary aria-label={t("Manage {place}", { place: currentLocationLabel })}>•••</summary>
@@ -937,23 +911,39 @@ export function WineDetailView({
             })}
           </div>
         )}
+        {canManageCellar ? <button className="wine-detail-add"
+            aria-controls={`wine-action-${DETAIL_ADD_ACTION_ID}`}
+            aria-expanded={
+              activeAction?.holdingId ===
+                DETAIL_ADD_ACTION_ID &&
+              activeAction.action === "add"
+            }
+            disabled={
+              locations.length === 0 ||
+              !deviceId ||
+              submittingAction !== null
+            }
+            onClick={() =>
+              selectAction(
+                DETAIL_ADD_ACTION_ID,
+                "add",
+                locations[0]?.id ?? "",
+              )
+            }
+            type="button"
+          >＋ {t("Add bottles")}</button> : null}
+        {renderActionPanel(
+          DETAIL_ADD_ACTION_ID,
+          null,
+          locations,
+        )}
       </section>
 
-      <WineMaturityPanel
-        stockVersion={JSON.stringify(holdings.map((row) => [row.location_id, row.quantity, row.revision, row.pending_delta]))}
-        stockPending={pendingOperations.length > 0}
-        userId={userId}
-        canManageCellar={canManageCellar}
-        bottleCount={totalBottles}
-        referenceKnowledge={knowledgeItems}
-        householdId={householdId}
-        isOnline={isOnline}
-        key={`${wine.id}:${identityRevision}`}
-        wineId={wine.id}
-      />
-
-      <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
-        knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={setKnowledgeItems} />} />
+      <details className="wine-detail-facts">
+        <summary>{t("Wine facts")}</summary>
+        <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
+          knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={setKnowledgeItems} />} />
+      </details>
 
       <WinePersonalGuidancePanel canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} referenceKnowledge={knowledgeItems} />
 

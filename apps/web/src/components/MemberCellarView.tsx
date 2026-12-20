@@ -1,3 +1,5 @@
+import { appearanceLabel, wineAppearance } from "../data/wineAppearance"
+import { WineIdentity } from "./WineIdentity"
 import { useQuery } from "@powersync/react"
 import { useMemo, useState } from "react"
 
@@ -17,6 +19,7 @@ export interface MemberCellarRow {
   cuvee: string
   vintage: number | null
   color: string
+  sweetness_category?: string | null
   appellation: string | null
   area: string | null
   format_ml: number
@@ -29,7 +32,7 @@ export interface MemberCellarRow {
 // Authoritative synchronized stock only. A former Owner's pending writes do
 // not become apparent stock in the Member's read-only view.
 const CELLAR_QUERY = `
-  select w.id, w.producer, w.cuvee, w.vintage, w.color,
+  select w.id, w.producer, w.cuvee, w.vintage, w.color, w.sweetness_category,
     w.appellation, w.area, w.format_ml, coalesce(h.quantity, 0) as quantity,
     c.id as cellar_id, c.name as cellar_name, l.code as location_code
   from wines w
@@ -70,7 +73,7 @@ export function MemberCellarView({ userId, householdId, isOnline, onOpenWine }: 
     ? [{ cellar_id: row.cellar_id, cellar_name: row.cellar_name }] : [])
   const visible = wines.filter(({ wine, quantity, positions }) =>
     (includeEmpty || quantity > 0) && (!color || wine.color === color) &&
-    matchesSearch([wine.producer, wine.cuvee, wine.appellation, wine.area, wine.vintage ?? "NV", wine.color, t(wine.color), formatWineVolume(wine.format_ml), wine.format_ml, ...positions.map((position) => `${position.cellar_name} ${position.location_code}`)], search),
+    matchesSearch([wine.producer, wine.cuvee, wine.appellation, wine.area, wine.vintage ?? "NV", wine.color, appearanceLabel(wineAppearance(wine), t), formatWineVolume(wine.format_ml), wine.format_ml, ...positions.map((position) => `${position.cellar_name} ${position.location_code}`)], search),
   )
 
   return (
@@ -82,7 +85,7 @@ export function MemberCellarView({ userId, householdId, isOnline, onOpenWine }: 
         </label>
         <label>{t("Wine color")}<select value={color} onChange={(event) => { setColor(event.target.value); setVisibleLimit(30) }}>
             <option value="">{t("All colors")}</option>
-            {[...new Set(rows.map((row) => row.color))].sort().map((value) => <option key={value} value={value}>{t(value)}</option>)}
+            {[...new Set(rows.map((row) => row.color))].sort().map((value) => <option key={value} value={value}>{appearanceLabel(wineAppearance({ color: value }), t)}</option>)}
           </select>
         </label>
         <CellarPicker locations={cellars} onChange={() => setVisibleLimit(30)} />
@@ -100,7 +103,7 @@ export function MemberCellarView({ userId, householdId, isOnline, onOpenWine }: 
         {visible.slice(0, visibleLimit).map(({ wine, quantity, positions }) => {
           const advice = maturityByWineId.get(wine.id)
           return <article className="member-cellar__wine" key={wine.id}>
-            <div><h2>{wine.producer} — {wine.cuvee}</h2><p>{wine.vintage ?? t("NV")} · {t(wine.color)} · {formatWineVolume(wine.format_ml)}</p><p>{[wine.appellation, wine.area].filter(Boolean).join(" · ")}</p></div>
+            <WineIdentity wine={wine} heading="h2" />
             <strong>{formatLocalizedNumber(quantity, language)}{t(" ")}{t("bottle")}{quantity === 1 ? "" : "s"}</strong>
             {positions.length ? <ul aria-label={t("Bottle locations")}>{positions.map((position, index) => <li key={index}>{position.cellar_name} / {position.location_code} · {formatLocalizedNumber(position.quantity, language)}{t(" ")}{t("bottle")}{position.quantity === 1 ? "" : "s"}</li>)}</ul> : <p>{t("No bottles currently in stock.")}</p>}
             <MaturityBadge item={advice} isOnline={isOnline} loading={loading} error={adviceError} />

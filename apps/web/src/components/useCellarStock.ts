@@ -20,6 +20,7 @@ const HOLDINGS_QUERY = `
     w.cuvee,
     w.vintage,
     w.color,
+    w.sweetness_category,
     w.appellation,
     w.area,
     w.format_ml,
@@ -34,7 +35,7 @@ const HOLDINGS_QUERY = `
     and (? is null or h.wine_id = ?)
   union all
   select o.id, o.household_id, o.wine_id, null, null, null, null,
-    null, null, null, null, null, null, null,
+    null, null, null, null, null, null, null, null,
     json_object(
       'id', o.id, 'household_id', o.household_id, 'wine_id', o.wine_id,
       'operation_type', o.operation_type, 'quantity', o.quantity, 'status', o.status,
@@ -74,6 +75,7 @@ const WINE_CATALOG_QUERY = `
     cuvee,
     vintage,
     color,
+    sweetness_category,
     appellation,
     area,
     format_ml

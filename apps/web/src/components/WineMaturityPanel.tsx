@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react"
+import { type FormEvent, useCallback, useEffect, useState } from "react"
 
 import {
   LOCATION_STORAGE_PURPOSES,
@@ -206,8 +206,17 @@ function MaturityDetails({
   wineId,
 }: WineMaturityPanelProps & { date: string }) {
   const { language, t } = useLanguage()
-  const { cached, rememberWine, clear, invalidate } = useMaturitySnapshot(householdId, userId)
-  const [result, setResult] = useState<WineMaturity | null>(null)
+  const { cached, shared, beginRead, rememberWine, rejectRead, invalidate } = useMaturitySnapshot(householdId, userId)
+  const [details, setDetails] = useState<WineMaturity | null>(null)
+  const latest = cached.get(wineId)
+  const row = details?.effectiveMaturity
+  // Details include source explanations and placement. Do not mix those
+  // with a different decision from a newer pairing or overview.
+  const sameDecision = latest && row && row.state === latest.state &&
+    row.effectiveSource === latest.effectiveSource && row.asOfDate === latest.asOfDate &&
+    row.firstTrialYear === latest.firstTrialYear && row.bestStartYear === latest.bestStartYear &&
+    row.bestEndYear === latest.bestEndYear
+  const result = !shared || !row || sameDecision ? details : null
   const [isLoading, setIsLoading] = useState(isOnline)
   const [loadedStock, setLoadedStock] = useState<string>()
   const [busyAction, setBusyAction] = useState<string | null>(null)
@@ -221,8 +230,20 @@ function MaturityDetails({
   >([])
   const [reviewTarget, setReviewTarget] = useState<IssueReviewTarget | null>(null)
 
+  const accept = useCallback((next: WineMaturity, ticket: number) => {
+    if (next.wineId !== wineId) throw new Error("Invalid maturity response: mismatched wine")
+    if (next.effectiveMaturity) rememberWine(next.effectiveMaturity, ticket)
+    setDetails(next)
+  }, [rememberWine, wineId])
+
+  async function reloadAfterChange() {
+    invalidate()
+    setDetails(null)
+    const ticket = beginRead()
+    accept(await getWineMaturity(wineId), ticket)
+  }
+
   useEffect(() => {
-    setThreeMilestoneEditing(false)
     if (!isOnline || !canManageCellar) return
     let active = true
     void supportsThreeMilestoneManualOverrides().then((supported) => {
@@ -235,20 +256,19 @@ function MaturityDetails({
     if (!isOnline) return
 
     let cancelled = false
-    setIsLoading(true)
+    const ticket = beginRead()
 
     void getWineMaturity(wineId)
       .then((nextResult) => {
         if (!cancelled) {
-          if (nextResult.wineId !== wineId) throw new Error("Invalid maturity response: mismatched wine")
+          accept(nextResult, ticket)
           setLoadedStock(stockVersion)
-          setResult(nextResult)
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!cancelled) {
-          clear()
-          setResult(null)
+          rejectRead(error, ticket)
+          setDetails(null)
           setError(t("Maturity guidance is temporarily unavailable."))
         }
       })
@@ -261,16 +281,9 @@ function MaturityDetails({
     return () => {
       cancelled = true
     }
-  }, [isOnline, wineId, clear, t, stockVersion])
+  }, [isOnline, wineId, accept, beginRead, rejectRead, t, stockVersion])
 
   useEffect(() => {
-    if (result?.effectiveMaturity) rememberWine(result.effectiveMaturity)
-  }, [result, rememberWine])
-
-  useEffect(() => {
-    setProfileReviewInbox(null)
-    setProfileReviewTargets([])
-    setReviewTarget(null)
     if (!isOnline) return
 
     let cancelled = false
@@ -310,9 +323,8 @@ function MaturityDetails({
     setMessage(null)
 
     try {
-      setResult(
-        await reviewWineMaturity(projectionId, verdict, ""),
-      )
+      const ticket = beginRead()
+      accept(await reviewWineMaturity(projectionId, verdict, ""), ticket)
       setMessage(t("Your review was saved for this model result."))
     } catch (caughtError: unknown) {
       setError(
@@ -344,22 +356,21 @@ function MaturityDetails({
     setMessage(null)
 
     try {
-      setResult(
-        await setWineMaturityOverride(
-          wineId,
-          {
-            bestEndYear: yearInput(form, "bestEndYear"),
-            bestStartYear: yearInput(form, "bestStartYear"),
-            drinkByYear: threeMilestoneEditing
-              ? optionalYearInput(form, "drinkByYear")
-              : yearInput(form, "drinkByYear"),
-            firstTrialYear: yearInput(form, "firstTrialYear"),
-          },
-          purpose,
-          String(data.get("note") ?? ""),
-        ),
+      const next = await setWineMaturityOverride(
+        wineId,
+        {
+          bestEndYear: yearInput(form, "bestEndYear"),
+          bestStartYear: yearInput(form, "bestStartYear"),
+          drinkByYear: threeMilestoneEditing
+            ? optionalYearInput(form, "drinkByYear")
+            : yearInput(form, "drinkByYear"),
+          firstTrialYear: yearInput(form, "firstTrialYear"),
+        },
+        purpose,
+        String(data.get("note") ?? ""),
       )
       invalidate()
+      accept(next, beginRead())
       setMessage(t("Your manual window now takes priority."))
     } catch (caughtError: unknown) {
       setError(
@@ -383,8 +394,9 @@ function MaturityDetails({
     setMessage(null)
 
     try {
-      setResult(await clearWineMaturityOverride(wineId))
+      const next = await clearWineMaturityOverride(wineId)
       invalidate()
+      accept(next, beginRead())
       setMessage(t("Shared guidance is active again."))
     } catch (caughtError: unknown) {
       setError(
@@ -412,9 +424,7 @@ function MaturityDetails({
 
     try {
       await setMemberMaturityCalibration(yearShift)
-      invalidate()
-      setResult(null)
-      setResult(await getWineMaturity(wineId))
+      await reloadAfterChange()
       setMessage(t(
         yearShift === 0
           ? "Your recommendations now use canonical timing."
@@ -444,9 +454,7 @@ function MaturityDetails({
 
     try {
       await clearMemberMaturityCalibration()
-      invalidate()
-      setResult(null)
-      setResult(await getWineMaturity(wineId))
+      await reloadAfterChange()
       setMessage(t("Your recommendations now use canonical timing."))
     } catch (caughtError: unknown) {
       setError(
@@ -478,9 +486,7 @@ function MaturityDetails({
         },
         String(data.get("note") ?? ""),
       )
-      invalidate()
-      setResult(null)
-      setResult(await getWineMaturity(wineId))
+      await reloadAfterChange()
       setMessage(t("Your cellar producer rule was saved. It does not change the shared database."))
     } catch (caughtError: unknown) {
       setError(caughtError instanceof Error ? caughtError.message : "Unable to save the producer rule")
@@ -496,9 +502,7 @@ function MaturityDetails({
     setMessage(null)
     try {
       await clearHouseholdProducerWindowRule(ruleId)
-      invalidate()
-      setResult(null)
-      setResult(await getWineMaturity(wineId))
+      await reloadAfterChange()
       setMessage(t("The cellar producer rule was removed. The next applicable source is restored."))
     } catch (caughtError: unknown) {
       setError(caughtError instanceof Error ? caughtError.message : "Unable to remove the producer rule")
@@ -595,7 +599,6 @@ function MaturityDetails({
       currentYear < legacyYears.bestStartYear ? "assess" as const :
         currentYear <= legacyYears.bestEndYear ? "ready" as const : "assess-now" as const,
   } : null)
-  const offline = !isOnline ? cached.get(wineId) : undefined
   // A cellar-wide rule must never silently inherit this member's personal shift.
   const producerRuleSuggestedYears = result?.producerRules?.selected ?? override ?? activeReference ?? activeEditorial ?? model
   const inlineProfileIds = new Set(
@@ -641,11 +644,11 @@ function MaturityDetails({
         </div>
       </div>
 
-      {!isOnline && offline ? <>
-        <MaturityBadge item={offline} isOnline={false} />
-        {offline.state ? <p>{t(maturitySourceLabel(offline.effectiveSource))} · {offline.firstTrialYear} / {offline.bestStartYear}–{offline.bestEndYear}</p> : null}
+      {!result && latest ? <>
+        <MaturityBadge item={latest} isOnline={isOnline} />
+        {latest.state ? <p>{t(maturitySourceLabel(latest.effectiveSource))} · {latest.firstTrialYear} / {latest.bestStartYear}–{latest.bestEndYear}</p> : null}
       </> : null}
-      {!isOnline && !offline ? <Notice tone="warning">{t("Maturity advice requires a connection. Your wine and inventory remain available offline.")}</Notice> : null}
+      {!isOnline && !latest ? <Notice tone="warning">{t("Maturity advice requires a connection. Your wine and inventory remain available offline.")}</Notice> : null}
 
       {isLoading ? <Notice role="status">{t("Loading maturity advice…")}</Notice> : null}
 

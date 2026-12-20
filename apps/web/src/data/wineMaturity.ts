@@ -785,7 +785,7 @@ async function rpcResult(
   const { data, error } = await client.rpc(functionName, parameters)
 
   if (error) {
-    throw new Error(error.message)
+    throw new Error(error.message, { cause: error })
   }
 
   return data

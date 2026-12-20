@@ -47,6 +47,33 @@ show dated advice already received in that session and projected quantities.
 Reloading offline keeps the local inventory and queue. A new recommendation
 or comparison needs a connection. See the [SQL changes and test evidence](../../docs/drinking-window-release-plan.md).
 
+### Recognizing a bottle
+
+The glass and its visible text describe the wine. The maturity badge answers
+when to open it. `wineAppearance.ts` reads the explicit type in `wines.color`
+and the synchronized `sweetness_category`. It accepts complete known type
+labels, including explicit combinations from imports. A name, appellation
+or numerical pairing trait cannot set the glass. The decorative SVG is
+hidden from assistive technology. The text remains part of the wine button.
+
+The current form uses one field for colour, sparkling, sweet, fortified or
+other. It cannot independently express every combination. The five stored
+sweetness levels have no separate liqueur-sweet category. The French UI
+renders `off-dry` as “Demi-sec” and `medium-sweet` as “Moelleux”. Generic
+`sweet` alone never sets a droplet. An explicit “liquoreux” label can show
+two. Orange, mutage and a sparkling wine's tint require explicit data.
+Independent fields with source provenance and unknown values are a future
+model consideration. No form, sync schema or classification changes are
+required to display existing labels.
+
+The confirmation and SQLite writer both compare the displayed wine and
+location with the live local rows. Refusals take precedence over successes.
+The owner can dismiss each refusal once. On resuming, the existing operation
+journal supplies pending openings and refusals since the browser first
+enabled tracking. Only that timestamp and dismissed operation IDs are
+persisted separately. An edit that has yet to reach the device cannot be
+detected by this local check.
+
 ## Configuration
 
 Copy the environment template and set the three public client endpoints/keys:

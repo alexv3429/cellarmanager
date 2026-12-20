@@ -1,5 +1,24 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-21 — Dinner follow-up, PR #247
+
+**Gate 5 integration, local evidence only.** Pairing, detail and overview
+reads now contribute to the same in-memory decision per private wine.
+The SQL date and client request order protect a later decision against a
+delayed response from the same day. A role, account or household switch
+isolates the session. A denied read clears the relevant cached advice.
+The client keeps the dated decision offline and omits outdated maturity
+reasons from an earlier pairing when its state has changed.
+
+The six supplied React checks went from one passing control and five failures
+on `efd2624` to six passes in a disposable copy. The regression suites cover
+both navigation directions, a late multi-wine read, loss of access, changed
+identity at constant stock, two successive removals and slow preference
+writes. The browser probes use synthetic data and a simulated remote
+transport. Server changes unseen on the device remain outside the local
+confirmation check. Full offline reload retains inventory but clears the
+advice cache. This follow-up adds no migration or change to the scorer.
+
 ## 2026-12-20 — Dinner workflow, local verification
 
 **Gate 5 integration change under review.** Inventory, detail, the activity

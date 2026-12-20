@@ -535,9 +535,10 @@ function AuthenticatedApp({
     )
   }
 
+  const role = households.find((household) => household.id === activeHouseholdId)?.role
   return (
-    <MaturityScope key={`${userId}:${activeHouseholdId}:${households.find((household) => household.id === activeHouseholdId)?.role}`}>
-      <DinnerProvider householdId={activeHouseholdId} userId={userId}>
+    <MaturityScope key={`${userId}:${activeHouseholdId}:${role}`}>
+      <DinnerProvider householdId={activeHouseholdId} userId={userId} canManageInventory={role === "owner"}>
         <ReadyAuthenticatedApp
           onAccessChanged={applyOwnAccess}
           activeHouseholdId={activeHouseholdId}

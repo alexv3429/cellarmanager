@@ -85,7 +85,7 @@ export function groupStock(
   holdings: ProjectedHolding[],
   locations: ReadonlyMap<string, InventoryBrowseLocation>,
   filters: InventoryBrowseFilters,
-  colorLabel: (value: string) => string,
+  typeLabel: (row: ProjectedHolding) => string,
   isReady: (wineId: string) => boolean,
   language: string,
 ) {
@@ -95,7 +95,7 @@ export function groupStock(
   for (const row of holdings) {
     if (row.quantity <= 0) continue
     totals.set(row.wine_id, (totals.get(row.wine_id) ?? 0) + row.quantity)
-    if (!matchesInventoryBrowseFilters(row, locations.get(row.location_id), filters, colorLabel(row.color))) continue
+    if (!matchesInventoryBrowseFilters(row, locations.get(row.location_id), filters, filters.search ? typeLabel(row) : undefined)) continue
     if (filters.ready && !isReady(row.wine_id)) continue
     const group = groups.get(row.wine_id) ?? { wine: row, positions: [], quantity: 0 }
     group.positions.push(row)
