@@ -1,3 +1,5 @@
+import { normalizeSearchText } from "./searchFilters"
+
 export interface WineCatalogEntry {
   id: string
   household_id: string
@@ -26,6 +28,33 @@ export function cleanWineText(value: string): string {
 
 function wineTextKey(value: string): string {
   return cleanWineText(value).toLowerCase()
+}
+
+// Keep in step with private.bottle_label_key. Normalisation helps retrieval,
+// but an explicit geographic contradiction must survive any selected UUID.
+export function bottleLabelKey(value?: string | null): string {
+  return normalizeSearchText(value ?? "").replaceAll("œ", "oe").replaceAll("æ", "ae")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim()
+    .replace(/\b(?:1c|1er cru|1ercru|1 cru)\b/gu, "premier cru")
+}
+
+type Geography = { appellation?: string | null; area?: string | null }
+
+export function compatibleGeography(left: Geography, right: Geography): boolean {
+  return (["appellation", "area"] as const).every((field) => {
+    const a = bottleLabelKey(left[field])
+    const b = bottleLabelKey(right[field])
+    return !a || !b || a === b
+  })
+}
+
+export function inventoryWineKey(
+  producer: string, cuvee: string, vintage: number | null, color: string, formatMl: number,
+  geography?: Geography,
+): string | null {
+  const core = getWineIdentityKey(bottleLabelKey(producer), bottleLabelKey(cuvee), vintage, color, formatMl)
+  return !core || !geography ? core :
+    JSON.stringify([core, bottleLabelKey(geography.appellation), bottleLabelKey(geography.area)])
 }
 
 export function getWineIdentityKey(
@@ -119,8 +148,9 @@ export function findMatchingWines(
   vintage: number | null,
   color: string,
   formatMl: number,
+  geography: Geography = {},
 ): WineCatalogEntry[] {
-  const identityKey = getWineIdentityKey(
+  const identityKey = inventoryWineKey(
     producer,
     cuvee,
     vintage,
@@ -136,7 +166,8 @@ export function findMatchingWines(
     (wine) =>
       wine.household_id === householdId &&
       !wine.merged_into_wine_id &&
-      getWineIdentityKey(
+      compatibleGeography(wine, geography) &&
+      inventoryWineKey(
         wine.producer,
         wine.cuvee,
         wine.vintage,
@@ -154,6 +185,7 @@ export function findExactWine(
   vintage: number | null,
   color: string,
   formatMl: number,
+  geography: Geography = {},
 ): WineCatalogEntry | undefined {
   const matches = findMatchingWines(
     wines,
@@ -163,6 +195,7 @@ export function findExactWine(
     vintage,
     color,
     formatMl,
+    geography,
   )
 
   return matches.length === 1 ? matches[0] : undefined

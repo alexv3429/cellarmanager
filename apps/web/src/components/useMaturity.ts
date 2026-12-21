@@ -1,9 +1,10 @@
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type Dispatch, type SetStateAction,
 } from "react"
 import type { WineCatalogEntry } from "../data/wineCatalog"
 import type { ProjectedHolding } from "../data/inventoryProjection"
+import { useLibrary } from "./useLibrary"
 
 import {
   getHouseholdMaturityOverview,
@@ -53,8 +54,10 @@ function bottleInputs(wine: Omit<Wine, "id">) {
 // Compare the local rows already used by the screen, before the next paint.
 export function useMaturityWines(
   householdId: string, userId: string | undefined, { wines = noWines, holdings, isLoading }: InventoryInputs,
+  isOnline?: boolean,
 ) {
   const { observe, forgetWines } = useContext(SnapshotContext) ?? {}
+  const { wines: evidence } = useLibrary()
   const identity = JSON.stringify([userId, householdId])
   const inputs = useMemo(() => {
     const keys = new Map<string, string | null>()
@@ -64,22 +67,32 @@ export function useMaturityWines(
       bottles.set(wine.id, wine)
       keys.set(wine.id, JSON.stringify([...bottleInputs(wine), wine.classification, wine.wine_reference_type,
         wine.wine_reference_id, wine.country, wine.vineyard, wine.grape_composition,
-        wine.alcohol_percent, wine.merged_into_wine_id]))
+        wine.alcohol_percent, wine.merged_into_wine_id, evidence[wine.id]?.version]))
     }
     // PowerSync may publish the two queries in either order. Do not attach
     // advice to a mixed version of a bottle while they are converging.
     for (const row of holdings ?? []) {
       if (row.authoritative_quantity <= 0) continue
       const catalog = bottles.get(row.wine_id)
-      if (!catalog) keys.set(row.wine_id, JSON.stringify(bottleInputs(row)))
+      if (!catalog) keys.set(row.wine_id, JSON.stringify([...bottleInputs(row), evidence[row.wine_id]?.version]))
       else {
         const values = bottleInputs(catalog)
         if (bottleInputs(row).some((value, i) => (value ?? null) !== (values[i] ?? null))) keys.set(row.wine_id, null)
       }
     }
     return keys
-  }, [wines, holdings, isLoading])
+  }, [wines, holdings, isLoading, evidence])
   useLayoutEffect(() => { observe?.(identity, inputs) }, [observe, identity, inputs])
+  // Keep the dated offline advice until reconnecting. While the library and
+  // the fresh reads are in flight, it must not appear as a current decision.
+  const previousOnline = useRef(isOnline)
+  useLayoutEffect(() => {
+    if (isOnline && previousOnline.current === false) {
+      const linked = [...inputs.keys()].filter((id) => evidence[id])
+      if (linked.length) forgetWines?.(identity, linked)
+    }
+    previousOnline.current = isOnline
+  }, [isOnline, identity, inputs, evidence, forgetWines])
   return { inputs, forgetWine: (id: string) => forgetWines?.(identity, [id]) }
 }
 
@@ -168,7 +181,7 @@ export function useMaturityDate() {
 export function useMaturityOverview(
   householdId: string, isOnline: boolean, userId?: string, stock: InventoryInputs = {},
 ) {
-  const { inputs } = useMaturityWines(householdId, userId, stock)
+  const { inputs } = useMaturityWines(householdId, userId, stock, isOnline)
   const version = useMemo(() => stock.isLoading || [...inputs.values()].includes(null)
     ? null : JSON.stringify([...inputs]), [inputs, stock.isLoading])
   const { cached, shared, remember, beginRead, rejectRead } = useMaturitySnapshot(householdId, userId)
@@ -220,10 +233,12 @@ export function useMaturityOverview(
 }
 
 export type Decision = Pick<MaturityOverviewItem, "asOfDate" | "asOfYear" | "effectiveSource" |
-  "state" | "firstTrialYear" | "bestStartYear" | "bestEndYear">
+  "state" | "firstTrialYear" | "bestStartYear" | "bestEndYear" | "windowConflict" | "optimumOnly">
 
 export function maturityLabel(item: Decision | undefined | null, dinner = false) {
   if (!item) return "Guidance pending"
+  if (item.windowConflict) return "Diverging opinions"
+  if (item.optimumOnly && !item.state) return "First tasting unknown"
   switch (item.state) {
     case "hold": return "Wait to open"
     case "assess": return dinner ? "Worth trying now" : "Worth trying"

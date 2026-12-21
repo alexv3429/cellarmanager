@@ -114,8 +114,9 @@ export function useCellarStock(householdId: string, canManage: boolean, wineId: 
       else if (canManage) pendingOperations.push(JSON.parse(row.operation) as InventoryOperation)
     }
     const holdings = projectHoldings({ holdings: balances, locations, operations: pendingOperations, wines })
+    const knownWineIds = new Set(wines.map((wine) => wine.id))
     const pendingNewWineIds = new Set(pendingOperations
-      .filter((op) => op.operation_type === "ADD" && op.wine_producer && op.wine_cuvee)
+      .filter((op) => op.operation_type === "ADD" && op.wine_producer && op.wine_cuvee && !knownWineIds.has(op.wine_id))
       .map((op) => op.wine_id))
     return { holdings, pendingOperations, pendingNewWineIds }
   }, [snapshot.data, locations, wines, canManage, householdId, wineId])

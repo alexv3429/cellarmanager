@@ -1,27 +1,38 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { getWineLibraryKnowledge, type KnowledgeScope, type WineKnowledgeItem } from "../data/wineLibraryKnowledge"
 import type { WineCatalogEntry } from "../data/wineCatalog"
 import { useLanguage } from "../i18n/useLanguage"
+import { useLibrary } from "./useLibrary"
 
 interface Props { wine: WineCatalogEntry; isOnline: boolean; canCurate: boolean; canManageCellar?: boolean; onItems?: (items: WineKnowledgeItem[]) => void }
 
 export function WineLibraryKnowledge({ wine, isOnline, canCurate, canManageCellar = false, onItems }: Props) {
   const { language, t } = useLanguage()
-  const [items, setItems] = useState<WineKnowledgeItem[]>([])
-  const [loading, setLoading] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [partial, setPartial] = useState(false)
+  const { version } = useLibrary()
+  const [retry, setRetry] = useState(0)
+  const request = useMemo(() => ({ wine, canCurate, canManageCellar, isOnline, version, retry }),
+    [wine, canCurate, canManageCellar, isOnline, version, retry])
+  const [reply, setReply] = useState<{
+    request: typeof request
+    data: Awaited<ReturnType<typeof getWineLibraryKnowledge>> | null
+  }>()
+  const current = reply?.request === request ? reply.data : undefined
+  const { items = [], partial = false } = current ?? {}
+  const failed = current === null
 
   useEffect(() => {
-    setItems([]); setFailed(false); setPartial(false); onItems?.([])
-    if (!isOnline) { setLoading(false); return }
+    onItems?.([])
+    if (!request.isOnline) return
     let cancelled = false
-    setLoading(true)
-    void getWineLibraryKnowledge(wine, canCurate, canManageCellar).then((result) => {
-      if (!cancelled) { setItems(result.items); setPartial(result.partial); onItems?.(result.items) }
-    }).catch(() => { if (!cancelled) setFailed(true) }).finally(() => { if (!cancelled) setLoading(false) })
+    void getWineLibraryKnowledge(request.wine, request.canCurate, request.canManageCellar).then((data) => {
+      if (cancelled) return
+      setReply({ request, data })
+      // Partial facts are useful context, but an incomplete read cannot
+      // establish that a service suggestion is the only one in the dossier.
+      onItems?.(data.partial ? data.items.filter((item) => !item.service && !item.dishKey) : data.items)
+    }).catch(() => { if (!cancelled) setReply({ request, data: null }) })
     return () => { cancelled = true }
-  }, [wine, isOnline, canCurate, canManageCellar, onItems])
+  }, [request, onItems])
 
   function scopeLabel(scope: KnowledgeScope): string {
     switch (scope) {
@@ -39,15 +50,18 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, canManageCella
     return t(labels[category.toLowerCase()] ?? category)
   }
   if (!isOnline) return <p className="wine-library-knowledge__note">{t("Connect to see shared wine knowledge.")}</p>
-  if (loading) return <p role="status">{t("Loading shared wine knowledge…")}</p>
-  if (failed) return <p role="status">{t("Shared wine knowledge is temporarily unavailable.")}</p>
-  if (!items.length) return partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null
+  if (current === undefined) return <p role="status">{t("Loading shared wine knowledge…")}</p>
+  const incomplete = failed || partial ? <p role="status">
+    {failed ? t("Shared wine knowledge is temporarily unavailable.") : t("Some shared wine knowledge could not be loaded.")}{" "}
+    <button type="button" onClick={() => setRetry((n) => n + 1)}>{t("Retry")}</button>
+  </p> : null
+  if (failed || !items.length) return incomplete
   const ordered = items.filter((item) => item.category !== "drinking-window-candidate" && item.category !== "editorial-service" && item.category !== "editorial-pairing" && item.category !== "Grape" &&
     !(item.category === "grapes" && (item.scope === "product" || item.scope === "release"))).sort((a, b) => {
     const rank = { release: 0, product: 1, producer: 2, appellation: 3, region: 4 }
     return Number(b.published) - Number(a.published) || rank[a.scope] - rank[b.scope]
   })
-  if (!ordered.length) return partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null
+  if (!ordered.length) return incomplete
   const render = (item: WineKnowledgeItem, index: number) => <li key={`${item.scope}-${item.category}-${index}`}>
     <strong>{scopeLabel(item.scope)} · {categoryLabel(item.category)}</strong>
     {item.provisionalIdentity ? <> · <span>{t("Unconfirmed exact documentary match")}</span></> : null}
@@ -75,7 +89,7 @@ export function WineLibraryKnowledge({ wine, isOnline, canCurate, canManageCella
   </div> : null
   return <div className="wine-library-knowledge">
     <h3>{t("About this wine")}</h3>
-    {partial ? <p role="status">{t("Some shared wine knowledge could not be loaded.")}</p> : null}
+    {incomplete}
     {ordered.some((item) => item.language && item.language.toLowerCase().split("-")[0] !== language) ?
       <p>{t("Some information is shown in its original language because no translation is available.")}</p> : null}
     {group("Published reference", published)}

@@ -147,8 +147,8 @@ select is(
             'Reference',
             2023,
             'red',
-            'Different metadata does not redefine identity',
-            'Different area',
+            '  MORGON  ',
+            null,
             1500,
             '00000000-0000-4000-8000-000000000121',
             1,
@@ -173,7 +173,7 @@ select is(
           and format_ml = 1500
     ),
     1::bigint,
-    'Appellation and area do not create a duplicate identity'
+    'Compatible or missing geography does not create a duplicate identity'
 );
 
 select is(

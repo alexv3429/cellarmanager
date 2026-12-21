@@ -43,7 +43,6 @@ import {
   queueAdd,
   queueMove,
   queueRemove,
-  type QueueAddInput,
   type QueueMoveInput,
   type QueueRemoveInput,
   type RemoveReason,
@@ -54,6 +53,8 @@ import { LocationQrScanner } from "./LocationQrScanner"
 import { WineBarcodePanel } from "./WineBarcodePanel"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedNumber } from "../i18n/formatting"
+import { defaultAddLocation, lastAddLocation } from "../data/bottleFinder"
+import { AddReceipt, FindBottle, type AddReceiptData, type BottleRequest } from "./FindBottle"
 
 interface HoldingsViewProps {
   userId: string
@@ -140,7 +141,9 @@ export function HoldingsView({
   const [activeCaptureSessionId, setActiveCaptureSessionId] = useState<string | null>(null)
   const [completedCaptureSessionIds, setCompletedCaptureSessionIds] = useState<string[]>([])
   const [batchQueuedCount, setBatchQueuedCount] = useState(0)
-  const [addEntryMode, setAddEntryMode] = useState<"choose" | "photo" | "manual">("choose")
+  const [addEntryMode, setAddEntryMode] = useState<"choose" | "photo" | "manual" | "barcode">("choose")
+  const [receipt, setReceipt] = useState<AddReceiptData>()
+  const [previousLocation, setPreviousLocation] = useState(() => lastAddLocation(userId, householdId))
 
   const applyCapturePrefill = (details: {
     captureSessionId: string
@@ -170,8 +173,8 @@ export function HoldingsView({
     }, 0)
   }
 
-  const selectedAddLocationId =
-    addLocationId || locations[0]?.id || ""
+  const selectedAddLocationId = defaultAddLocation(locations, householdId, cellarIds,
+    addLocationId || browse.locationId, previousLocation)
 
   const selectedAddLocation = locations.find(
     (location) => location.id === selectedAddLocationId,
@@ -222,6 +225,7 @@ export function HoldingsView({
           parsedAddVintage,
           addColor,
           parsedAddFormatMl,
+          { appellation: addAppellation, area: addArea },
         )
       : []
 
@@ -235,6 +239,7 @@ export function HoldingsView({
           parsedAddVintage,
           addColor,
           parsedAddFormatMl,
+          { appellation: addAppellation, area: addArea },
         )
       : undefined
 
@@ -245,7 +250,7 @@ export function HoldingsView({
     && addColor.length > 0 && addVintageError === null && addFormatError === null
   const captureCreatesWine = captureWineChoice?.kind === "new" && addWineIdentityReady
     && matchingWineCandidates.length === 0
-  const captureChoiceRequired = capturePrefillMessage.length > 0
+  const captureChoiceRequired = capturePrefillMessage.length > 0 || matchingWineCandidates.length > 1
   const captureChoiceUnresolved = captureChoiceRequired && !chosenCaptureWine && !captureCreatesWine
   const ambiguousWineIdentity =
     matchingWineCandidates.length > 1 && !chosenCaptureWine
@@ -334,6 +339,29 @@ export function HoldingsView({
     }
   }
 
+  async function storeBottle(request: BottleRequest) {
+    const location = locations.find(row => row.id === request.destinationLocationId && row.household_id === householdId)
+    const deviceId = deviceRegistration.deviceIdByHousehold[householdId]
+    if (!location || !deviceId || !canManageInventory || adding) return false
+    setOperationError(null)
+    setOperationMessage(null)
+    setAdding(true)
+    try {
+      const id = await queueAdd({ ...request, householdId, deviceId, userId })
+      setReceipt({ id, householdId, userId, title: [request.wineCuvee, request.wineVintage].filter(Boolean).join(" "),
+        location: locationLabel(location), quantity: request.quantity })
+      lastAddLocation(userId, householdId, location.id)
+      setPreviousLocation(location.id)
+      setAddLocationId(location.id)
+      return true
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : t("Unable to queue add"))
+      return false
+    } finally {
+      setAdding(false)
+    }
+  }
+
   async function handleAdd(
     event: FormEvent<HTMLFormElement>,
   ) {
@@ -371,12 +399,13 @@ export function HoldingsView({
       return
     }
 
-    if (captureChoiceUnresolved) {
+    const deferred = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "defer"
+    if (captureChoiceUnresolved && !deferred) {
       setOperationError(t("Choose an existing wine or confirm a new one before adding bottles."))
       return
     }
 
-    if (ambiguousWineIdentity) {
+    if (ambiguousWineIdentity && !deferred) {
       setOperationError(
         t("Multiple catalog wines share this identity. Select the existing reference explicitly before adding stock."),
       )
@@ -407,51 +436,16 @@ export function HoldingsView({
       return
     }
 
-    const existingWine = captureChoiceRequired ? chosenCaptureWine : findExactWine(
-      wines,
-      selectedAddLocation.household_id,
-      cleanedAddProducer,
-      cleanedAddCuvee,
-      parsedAddVintage,
-      addColor,
-      parsedAddFormatMl,
-    )
-
-    const add: QueueAddInput = existingWine
-      ? {
-          householdId: selectedAddLocation.household_id,
-          deviceId,
-          userId,
-          wineId: existingWine.id,
-          destinationLocationId: selectedAddLocation.id,
-          quantity,
-        }
-      : {
-          householdId: selectedAddLocation.household_id,
-          deviceId,
-          userId,
-          wineId: crypto.randomUUID(),
-          destinationLocationId: selectedAddLocation.id,
-          quantity,
-          wineProducer: cleanedAddProducer,
-          wineCuvee: cleanedAddCuvee,
-          wineVintage: parsedAddVintage,
-          wineColor: addColor,
-          wineAppellation:
-            cleanWineText(addAppellation) || null,
-          wineArea: cleanWineText(addArea) || null,
-          wineFormatMl: parsedAddFormatMl,
-        }
-
-    setAdding(true)
-
-    try {
-      const operationId = await queueAdd(add)
-
-      setOperationMessage(
-        `Add ${operationId.slice(0, 8)} queued locally`,
-      )
-
+    const existingWine = captureChoiceRequired ? chosenCaptureWine : matchingWine
+    if (await storeBottle({
+      wineId: !deferred && existingWine ? existingWine.id : crypto.randomUUID(),
+      destinationLocationId: selectedAddLocation.id, quantity,
+      selection: deferred ? { deferred: true } : undefined,
+      wineProducer: cleanedAddProducer, wineCuvee: cleanedAddCuvee,
+      wineVintage: parsedAddVintage, wineColor: addColor,
+      wineAppellation: cleanWineText(addAppellation) || null,
+      wineArea: cleanWineText(addArea) || null, wineFormatMl: parsedAddFormatMl,
+    })) {
       setAddProducer("")
       setAddCuvee("")
       setAddVintage("")
@@ -469,60 +463,18 @@ export function HoldingsView({
         setBatchQueuedCount((current) => current + 1)
         setAddEntryMode("photo")
       }
-    } catch (caughtError: unknown) {
-      setOperationError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Unable to queue add",
-      )
-    } finally {
-      setAdding(false)
     }
   }
 
-  async function handleAddMore(
-    holding: HoldingRow,
-    quantity: number,
-  ) {
-    setOperationMessage(null)
-    setOperationError(null)
-
-    const deviceId =
-      deviceRegistration.deviceIdByHousehold[
-        holding.household_id
-      ]
-
-    if (!deviceId) {
-      setOperationError(
-        t("This browser is not registered for this household yet"),
-      )
-      return
-    }
-
-    const add: QueueAddInput = {
-      householdId: holding.household_id,
-      deviceId,
-      userId,
-      wineId: holding.wine_id,
-      destinationLocationId: holding.location_id,
-      quantity,
-    }
-
+  async function handleAddMore(holding: HoldingRow, quantity: number) {
     setSubmittingHoldingAction("add")
-
     try {
-      const operationId = await queueAdd(add)
-
-      setOperationMessage(
-        `Add ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
-      setHoldingActionQuantity("1")
-    } catch (caughtError: unknown) {
-      setOperationError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Unable to queue add",
-      )
+      if (await storeBottle({
+        wineId: holding.wine_id, destinationLocationId: holding.location_id, quantity,
+        wineProducer: holding.producer, wineCuvee: holding.cuvee, wineVintage: holding.vintage,
+        wineColor: holding.color, wineAppellation: holding.appellation, wineArea: holding.area,
+        wineFormatMl: holding.format_ml,
+      })) setHoldingActionQuantity("1")
     } finally {
       setSubmittingHoldingAction(null)
     }
@@ -639,6 +591,33 @@ export function HoldingsView({
     }
   }
 
+  const barcodePanel = (
+      <WineBarcodePanel
+        key={householdId}
+        householdId={householdId}
+        wines={wines}
+        isOnline={isOnline}
+        canManageInventory={canManageInventory}
+        catalogueLoading={winesLoading}
+        catalogueError={Boolean(winesError)}
+        onOpenWine={onOpenWine}
+        onUseWine={(wine) => {
+          setAddProducer(wine.producer)
+          setAddCuvee(wine.cuvee)
+          setAddVintage(wine.vintage === null ? "" : String(wine.vintage))
+          setAddColor(wine.color)
+          setAddAppellation(wine.appellation ?? "")
+          setAddArea(wine.area ?? "")
+          setAddFormatMl(String(wine.format_ml))
+          setCaptureWineChoice({ kind: "existing", wineId: wine.id })
+          setCapturePrefillMessage(t("Barcode-linked wine selected. Review the bottle quantity and location before confirming."))
+          setActiveCaptureSessionId(null)
+          setAddEntryMode("manual")
+          setShowAdd(true)
+        }}
+      />
+  )
+
   return (
     <main className="inventory-view">
       <header className="dinner-heading">
@@ -646,7 +625,7 @@ export function HoldingsView({
         {canManageInventory && <button className="dinner-primary" type="button" aria-expanded={showAdd}
           aria-controls="inventory-add" disabled={adding} onClick={() => {
             if (!showAdd && addEntryMode === "choose") setAddLocationId(browse.locationId ?? "")
-            if (showAdd && addEntryMode === "photo") setAddEntryMode("choose")
+            if (showAdd && addEntryMode !== "manual") setAddEntryMode("choose")
             setShowAdd(!showAdd)
           }}>{showAdd ? t("Close") : "+ " + t("Add")}</button>}
       </header>
@@ -661,6 +640,7 @@ export function HoldingsView({
         </Notice>
       ) : null}
 
+      {canManageInventory && receipt?.householdId === householdId && receipt.userId === userId && <AddReceipt receipt={receipt} />}
       {operationMessage && !activeHoldingAction ? (
         <Notice role="status" tone="success">
           {operationMessage}
@@ -701,8 +681,14 @@ export function HoldingsView({
 
       <div id="inventory-add" hidden={!showAdd} className="inventory-add-panel">
         {addEntryMode === "choose" ? (
+          <>
+          {showAdd && canManageInventory && <FindBottle key={householdId} wines={wines}
+            householdId={householdId} online={isOnline} locations={locations}
+            disabled={adding || isLoading || Boolean(error) || !deviceRegistration.deviceIdByHousehold[householdId]}
+            locationId={selectedAddLocationId} onLocation={setAddLocationId} onStore={storeBottle} />}
           <div className="inventory-add-methods" aria-label={t("Choose how to add bottles")}>
-            <h3>{t("Choose how to add bottles")}</h3>
+            <span className="visually-hidden">{t("Choose how to add bottles")}</span>
+            <button type="button" onClick={() => setAddEntryMode("barcode")}>{t("Scan a barcode")}</button>
             {canManageInventory ? (
               <button type="button" onClick={() => setAddEntryMode("photo")}>
                 {t("Use a label photo")}
@@ -717,6 +703,7 @@ export function HoldingsView({
               {t("Enter details manually")}
             </button>
           </div>
+          </>
         ) : (
           <button type="button" className="button-secondary inventory-add-method-back" onClick={() => {
             setAddEntryMode("choose")
@@ -729,6 +716,7 @@ export function HoldingsView({
           </button>
         )}
 
+        {canManageInventory && addEntryMode === "barcode" && barcodePanel}
         {canManageInventory && addEntryMode === "photo" && batchQueuedCount > 0 ? (
           <div className="inventory-batch-progress" role="status">
             <p>{t("Additions queued in this batch: {count}. Photograph the next bottle, or finish for now.", { count: String(batchQueuedCount) })}</p>
@@ -816,6 +804,7 @@ export function HoldingsView({
             <option value="red">{t("Red")}</option>
             <option value="white">{t("White")}</option>
             <option value="rose">{t("Rosé")}</option>
+            <option value="orange">{t("Orange")}</option>
             <option value="sparkling">{t("Sparkling")}</option>
             <option value="other">{t("Other")}</option>
           </select>
@@ -983,6 +972,9 @@ export function HoldingsView({
         >
           {adding ? t("Queuing…") : t("Add bottles")}
         </button>
+        {captureChoiceUnresolved && addWineIdentityReady && <button type="submit"
+          disabled={adding || !selectedAddLocation || isLoading || Boolean(error)}
+          className="button-secondary" value="defer">{t("Store and identify later")}</button>}
       </form> : null}
       </div>
 
@@ -1021,30 +1013,7 @@ export function HoldingsView({
         </div>
       </section>
       {showTools && <div className="dinner-barcode">
-      <WineBarcodePanel
-        key={householdId}
-        householdId={householdId}
-        wines={wines}
-        isOnline={isOnline}
-        canManageInventory={canManageInventory}
-        catalogueLoading={winesLoading}
-        catalogueError={Boolean(winesError)}
-        onOpenWine={onOpenWine}
-        onUseWine={(wine) => {
-          setAddProducer(wine.producer)
-          setAddCuvee(wine.cuvee)
-          setAddVintage(wine.vintage === null ? "" : String(wine.vintage))
-          setAddColor(wine.color)
-          setAddAppellation(wine.appellation ?? "")
-          setAddArea(wine.area ?? "")
-          setAddFormatMl(String(wine.format_ml))
-          setCaptureWineChoice({ kind: "existing", wineId: wine.id })
-          setCapturePrefillMessage(t("Barcode-linked wine selected. Review the bottle quantity and location before confirming."))
-          setActiveCaptureSessionId(null)
-          setAddEntryMode("manual")
-          setShowAdd(true)
-        }}
-      />
+      {addEntryMode !== "barcode" && barcodePanel}
 
       </div>}
       <div className="dinner-summary">

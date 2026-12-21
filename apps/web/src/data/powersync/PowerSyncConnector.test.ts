@@ -104,6 +104,27 @@ describe("PowerSync inventory upload", () => {
     supabaseMocks.rpc.mockReset()
   })
 
+  it.each([{ deferred: true }, { product_id: "item", version: "v1", non_vintage: true }])(
+    "replays the exact confirmed private and library context after losing the receipt: %j", async selection => {
+      const { database, complete } = createDatabase([putOperation("intention", {
+        ...commonData, operation_type: "ADD", wine_producer: "Mas du Levant", wine_cuvee: "Éclipse",
+        destination_location_id: "A", wine_color: "orange", wine_vintage: null, wine_format_ml: 500,
+        wine_area: "Nord", wine_appellation: "Rives", wine_selection: JSON.stringify(selection),
+      })])
+      const upload = new PowerSyncConnector()
+      supabaseMocks.rpc.mockRejectedValueOnce(new TypeError("receipt lost")).mockResolvedValue({ data: [], error: null })
+      await expect(upload.uploadData(database)).rejects.toThrow("receipt lost")
+      expect(complete).not.toHaveBeenCalled()
+      await upload.uploadData(database)
+      expect(supabaseMocks.rpc.mock.calls[0]).toEqual(supabaseMocks.rpc.mock.calls[1])
+      expect(supabaseMocks.rpc).toHaveBeenCalledWith("apply_contextual_inventory_add", expect.objectContaining({
+        p_operation_id: "intention", p_requested_wine_id: "wine-1", p_selection: selection,
+        p_wine_color: "orange", p_wine_appellation: "Rives", p_wine_area: "Nord", p_wine_format_ml: 500,
+      }))
+      expect(complete).toHaveBeenCalledOnce()
+    },
+  )
+
   it("uploads ADD MOVE and REMOVE before completing the transaction", async () => {
     supabaseMocks.rpc.mockResolvedValue({
       data: null,

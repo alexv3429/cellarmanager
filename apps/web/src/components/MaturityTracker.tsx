@@ -108,8 +108,8 @@ export function MaturityTracker({ householdId, userId, canManageInventory, isOnl
               <small>{positions.join(" · ")}</small>
               <div>
                 <MaturityBadge item={maturity} isOnline={isOnline} loading={loading} />
-                {maturity?.state ? <small>
-                  {source ? t(source) + " · " : ""}{maturity.firstTrialYear} / {maturity.bestStartYear}–{maturity.bestEndYear}
+                {maturity?.state || maturity?.optimumOnly ? <small>
+                  {source ? t(source) + " · " : ""}{maturity.firstTrialYear ?? t("First tasting unknown")} / {maturity.bestStartYear}–{maturity.bestEndYear}
                 </small> : null}
               </div>
             </li>

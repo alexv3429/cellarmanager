@@ -57,6 +57,23 @@ function maturity(
 }
 
 describe("catalog knowledge coverage", () => {
+  it("uses linked inventory independently of an empty summary and never requests a missing page", () => {
+    const linked = maturity({ profileLayers: [], decisionVersion: "complete",
+      profileInventory: { vintage: "known", producer: "known", cuvee: "known" } })
+    expect(getCatalogProfileCoverage(linked)).toEqual({ status: "full", missingLayers: [] })
+    const absent = maturity({ ...linked, profileInventory: { vintage: "known", producer: "known", cuvee: "absent" } })
+    expect(getCatalogProfileCoverage(absent)).toEqual({ status: "needs-refinement", missingLayers: ["cuvee"] })
+    const partial = maturity({ ...linked, profileInventory: { vintage: "known", producer: "known", cuvee: "unknown" } })
+    const stock = { id: linked.wineId, producer: "Maison du Dôme", cuvee: "Granit", vintage: 2017, quantity: 1,
+      appellation: null, area: null, color: "red", alcoholPercent: 12, facts: facts() }
+    for (const row of [linked, partial, maturity({ profileLayers: [] }), maturity({ decisionVersion: "truncated" })]) {
+      expect(buildCatalogCurationQueue([stock], new Map([[row.wineId, row]]))
+        .filter((entry) => entry.category === "shared-profile")).toEqual([])
+    }
+    expect(getCatalogProfileCoverage(partial).status).toBe("pending")
+    expect(buildCatalogCurationQueue([stock], new Map([[absent.wineId, absent]]))
+      .filter((entry) => entry.category === "shared-profile").map((entry) => entry.gap)).toEqual(["profile-cuvee"])
+  })
   it("uses only country, grapes, and sweetness as useful core facts", () => {
     expect(
       getCatalogFactCoverage(

@@ -1,5 +1,5 @@
 import { getCommonSubjectFacts, getPublishedCommonSubjectFacts, getSharedEditorialSubjectFacts, type CommonFact } from "./commonLibraryFacts"
-import { getCommonLibrarySubject, searchCommonLibrary, type CommonSubjectKind } from "./commonLibrary"
+import { getCommonLibrarySubject, searchCommonLibrary, type CommonPage, type CommonSubjectKind } from "./commonLibrary"
 import { exportFullProfileExchange, getReviewedProfileMappings, listFullProfileExchanges } from "./drinkingWindowProfileExchange"
 import { getWineMaturity } from "./wineMaturity"
 import { getHouseholdProducerSources } from "./householdProducerPreferences"
@@ -51,10 +51,29 @@ function factItems(subject: Subject, fact: CommonFact, wine: WineCatalogEntry): 
     sources: fact.sources.map((source) => ({ name: source.name, url: safeUrl(source.url) })) }))
 }
 
+// A page boundary is not the end of the inventory. Keep the entries already
+// read after an interruption, but do not infer uniqueness from a partial set.
+async function readPages<T extends { id: string }>(read: (offset: number) => Promise<CommonPage<T>>): Promise<CommonPage<T>> {
+  const items: T[] = []
+  const seen = new Set<string>()
+  for (;;) {
+    let page: CommonPage<T>
+    try { page = await read(items.length) } catch { return { items, hasMore: true } }
+    if (!Array.isArray(page?.items) || typeof page.hasMore !== "boolean" ||
+      (!page.items.length && (page.hasMore || items.length > 0))) return { items, hasMore: true }
+    for (const item of page.items) {
+      if (seen.has(item.id)) return { items, hasMore: true }
+      seen.add(item.id)
+      items.push(item)
+    }
+    if (!page.hasMore) return { items, hasMore: false }
+  }
+}
+
 async function uniquePlace(kind: "region" | "appellation", query: string | null, parentId: string | null): Promise<Subject | null> {
   if (!query) return null
-  const page = await searchCommonLibrary(kind, query, parentId)
-  if (page.hasMore) return null
+  const page = await readPages((offset) => searchCommonLibrary(kind, query, parentId, offset))
+  if (page.hasMore) throw new Error("Incomplete place search")
   const matches = page.items.filter((item) => normalized(item.name) === normalized(query))
   return matches.length === 1 ? matches[0] : null
 }
@@ -219,7 +238,12 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
       const { supabase } = await import("./supabase")
       const result = await supabase.rpc("get_wine_editorial_identity", { p_wine_id: wine.id })
       if (result.error) throw new Error(result.error.message)
-      return object(result.data)
+      const identity = object(result.data)
+      if (["producer_id", "product_id", "release_id", "region_id", "appellation_id"].some((key) =>
+        !(key in identity) || (identity[key] !== null && !valueText(identity[key])))) {
+        throw new Error("Incomplete wine identity")
+      }
+      return identity
     })(), {})
     for (const [kind, field] of [["region", "region"], ["appellation", "appellation"], ["producer", "producer"], ["product", "product"]] as const) {
       if (!subjects.some((item) => item.kind === kind)) add(kind, valueText(identity[`${field}_id`]), valueText(identity[`${field}_name`]))
@@ -259,17 +283,20 @@ export async function getWineLibraryKnowledge(wine: WineCatalogEntry, canCurate:
 
   // The curator reader can also return published rows whose rights have since
   // expired. Only the public reader determines what may be called published.
-  const emptyPage = { items: [], hasMore: false }
-  const pages = await Promise.all(subjects.map((subject) => attempt(getPublishedCommonSubjectFacts(subject.kind, subject.id), emptyPage)))
-  const editorialPages = await Promise.all(subjects.map((subject) => attempt(getSharedEditorialSubjectFacts(subject.kind, subject.id), emptyPage)))
-  if (editorialPages.some((page) => page.hasMore)) partial = true
-  if (pages.some((page) => page.hasMore)) partial = true
+  const fetchFacts = async (reader: typeof getPublishedCommonSubjectFacts) => {
+    const pages = await Promise.all(subjects.map(({ kind, id }) =>
+      readPages((offset) => reader(kind, id, offset))))
+    if (pages.some((page) => page.hasMore)) partial = true
+    return pages
+  }
+  const [pages, editorialPages] = await Promise.all([
+    fetchFacts(getPublishedCommonSubjectFacts), fetchFacts(getSharedEditorialSubjectFacts),
+  ])
   const items = pages.flatMap((page, index) => page.items.flatMap((fact) => factItems(subjects[index], fact, wine)))
   items.push(...editorialPages.flatMap((page, index) => page.items.flatMap((fact) => factItems(subjects[index], fact, wine))))
   if (!canCurate) return { items: uniqueKnowledge(items), partial }
 
-  const draftPages = await Promise.all(subjects.map((subject) => attempt(getCommonSubjectFacts(subject.kind, subject.id), emptyPage)))
-  if (draftPages.some((page) => page.hasMore)) partial = true
+  const draftPages = await fetchFacts(getCommonSubjectFacts)
   items.push(...draftPages.flatMap((page, index) => page.items.filter((fact) => !fact.published)
     .flatMap((fact) => factItems(subjects[index], fact, wine))))
 

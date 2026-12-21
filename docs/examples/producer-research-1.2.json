@@ -1,0 +1,59 @@
+{
+  "format": "cellarmanager.producer_research",
+  "schema_version": "1.2.0",
+  "dataset_version": "1.0.0",
+  "generated_on": "2026-03-19",
+  "language": "fr",
+  "status": "draft_for_curator_review",
+  "scope": "producer_independent_of_any_household",
+  "producer": {
+    "id": "saulaie",
+    "name": "Domaine de la Saulaie Haute",
+    "aliases": [],
+    "country": "France",
+    "region": "Collines de Lucine",
+    "source_ids": ["catalogue"]
+  },
+  "cuvees": [{
+    "id": "lueur",
+    "name": "Lueur d'aube",
+    "aliases": [],
+    "appellation": "Coteaux de Lucine",
+    "region": "Collines de Lucine",
+    "color": "rose",
+    "identity_status": "research_candidate_not_reviewed",
+    "name_history": [],
+    "source_ids": ["catalogue"],
+    "vintage_existence_policy": "never_infer_from_vintage_effect_or_name_history"
+  }],
+  "editions": [{
+    "cuvee_id": "lueur",
+    "status": "produced",
+    "vintage": 2023,
+    "traits": { "color": "rose", "sparkling": true, "sweetness": "off-dry", "fortification": null },
+    "source_ids": ["catalogue"]
+  }],
+  "vintage_effects": [],
+  "exact_release_calibrations": [],
+  "sources": [{
+    "id": "catalogue",
+    "title": "Catalogue fictif de la Saulaie Haute, édition 2023",
+    "url": "https://example.invalid/saulaie/lueur-2023",
+    "type": "producer",
+    "checked_on": "2026-03-18",
+    "reuse": {
+      "status": "rights_not_reviewed",
+      "store_raw_content": false,
+      "normalized_claim_publication": "requires_curator_and_rights_review",
+      "pointer_candidate_only": true
+    }
+  }],
+  "import_policy": {
+    "canonical_source_of_truth": "cellarmanager_postgresql",
+    "review_required": true,
+    "no_direct_household_inventory_write": true,
+    "no_direct_production_publication": true,
+    "release_existence": "never_generate_releases_by_cartesian_product_of_cuvees_and_vintages",
+    "unknown_dates": "omit_dates_entirely_rather_than_synthesize_when_uncorroborated"
+  }
+}

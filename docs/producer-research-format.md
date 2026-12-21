@@ -1,6 +1,109 @@
-# Producer research exchange — JSON contract 1.1.0 (draft)
+# Produire une fiche de domaine pour la bibliothèque
 
-CellarManager accepts **one independent, versioned JSON file per producer** for **research review only**. It is neither a cellar import nor a source of automatic shared drinking-window publication.
+Utiliser le [schéma producteur 1.2.0](schemas/producer_exchange_v1_2.schema.json)
+et son [exemple minimal fictif](examples/producer-research-1.2.json). Cet exemple
+montre un rosé effervescent demi-sec dont le millésime est attesté. Son format,
+sa fortification et ses dates de consommation restent inconnus. Le domaine,
+l’appellation et l’URL d’exemple sont à remplacer intégralement.
+
+Dans **Bibliothèque → Déposer des fiches**, chaque fichier est indépendant.
+Un même dépôt peut mélanger les producteurs
+[1.1.0](schemas/producer_exchange_v1.schema.json) et 1.2.0 et les
+[lieux 1.0.0](schemas/place_exchange_v1.schema.json). La fiche reste un
+brouillon. L’activation des informations dépend des
+[droits du destinataire et des sources vérifiées](library-deposit-rights.md).
+Une règle préalable peut couvrir les apports d’un émetteur habilité.
+Chaque révision est contrôlée séparément. Modifier le JSON ne confère
+aucun droit. Le dépôt préserve le stock.
+
+## Modèle de demande à ChatGPT
+
+Joindre le schéma 1.2.0 et l’exemple minimal. Remplacer les deux indications
+entre crochets. Pour une révision, joindre également le brouillon précédent
+si son partage est permis. Ne transmettre aucune donnée de cave.
+
+> Prépare un fichier JSON par producteur pour [domaine et zone], sur
+> [périmètre souhaité]. Respecte exactement le schéma
+> `cellarmanager.producer_research` 1.2.0 fourni. L’exemple illustre le format
+> uniquement. Écarte toutes ses données. Garde le statut de brouillon, les
+> restrictions de réutilisation et les règles d’import. Pour une correction,
+> conserve les identités et incrémente `dataset_version`. Indique la vraie
+> date de préparation dans `generated_on`.
+>
+> Ne retiens que les informations vérifiables. Utilise des identifiants
+> locaux uniques et enregistre chaque source consultée dans `sources`, avec
+> intitulé, adresse HTTPS exacte et vraie date de consultation. Cite les
+> sources pertinentes sur chaque objet, y compris les périodes, les éditions
+> et les plats. Vérifie tous les renvois dans les deux sens et la concordance
+> des URL. Reformule brièvement les faits. N’inclus aucun texte brut issu
+> d’une source, aucune information privée et aucune autorisation supposée.
+> Si un champ obligatoire reste invérifiable, signale la lacune hors du
+> fichier au lieu d’inventer une donnée ou un lien.
+>
+> Ne crée une édition datée que si une source établit la production de cette
+> cuvée cette année-là ou en documente explicitement l’absence. Préserve
+> l’incertitude, les vins non millésimés et les variantes. N’attribue jamais
+> de contenance par défaut. Consigne séparément les caractéristiques
+> étayées, à la bonne portée. Une indication de douceur ne prouve pas qu’un
+> vin soit liquoreux. Limite les noms historiques et les classements à leurs
+> périodes documentées. Ne déduis aucun millésime d’un historique de nom,
+> d’un commentaire météorologique ou d’une liste d’années.
+>
+> Distingue les faits, les conseils publiés et les estimations. Garde les
+> bornes ouvertes et les formats d’origine. N’invente ni premier essai ni
+> optimum. Conserve les avis divergents avec leur provenance. Si aucun
+> calibrage complet n’est étayé, laisse `exact_release_calibrations` vide.
+> Contrôle le schéma, les renvois et l’ordre des dates avant remise.
+
+## Comment renseigner une édition
+
+Dans `editions[]`, `cuvee_id` renvoie à `cuvees[].id` dans le même fichier.
+`source_ids` est toujours requis. Le statut fixe la présence de l’année.
+
+| `status` | Sens | `vintage` | `format_ml` |
+| --- | --- | --- | --- |
+| `produced` | Production attestée | Requis | Si prouvé |
+| `not_produced` | Non-production attestée | Requis | Interdit, comme `traits` |
+| `unknown` | Année inconnue | Absent | Si prouvé |
+| `non_vintage` | Vin explicitement non millésimé | Absent | Si prouvé |
+
+Une cuvée sans renseignement sur la production peut rester seule. Les
+informations propres à une édition non millésimée restent liées à cette
+édition. Les caractéristiques d’une année inconnue ne sont pas projetées
+sur les autres années. Une édition peut porter `name` et `classification`.
+Pour une évolution plus longue, utiliser `producer.name_history[]` ou
+`cuvees[].name_history[]` avec `from_vintage` et `through_vintage`, et
+`cuvees[].classification_history[]` avec `from_year` et, si connu, `to_year`.
+Chaque période a ses propres `source_ids`.
+
+### Caractéristiques cumulables
+
+Utiliser `traits` sur la cuvée pour une propriété durable, ou sur l’édition
+pour une propriété particulière. Chaque axe peut être absent ou `null`.
+Les sources sont celles de l’objet qui porte les caractéristiques. Si elles
+diffèrent entre deux apports, isoler les assertions dans des révisions
+distinctes pour conserver leur provenance.
+
+| Champ | Valeurs connues |
+| --- | --- |
+| `color` | `red`, `white`, `rose`, `orange` |
+| `sparkling` | `true` pour effervescent, `false` pour tranquille attesté |
+| `sweetness` | `bone-dry`, `dry`, `off-dry` (demi-sec), `medium-sweet` (moelleux), `sweet` (doux), `liquoreux` (explicitement établi) |
+| `fortification` | `none` (absence établie), `fortified`, `muted` (muté) |
+
+Le champ historique obligatoire `cuvees[].color` reprend la couleur connue
+ou `other` si elle est inconnue. Les anciennes catégories `sparkling`,
+`sweet` et `fortified` renseignent leur axe respectif. Elles ne fixent
+aucune couleur de liquide. Une propriété absente ne vaut jamais `false`.
+
+## Référence historique du circuit de revue 1.1.0
+
+Les indications suivantes décrivent le format précédent et son outil de
+revue en lecture seule. Cet outil en ligne de commande reste limité à la
+version 1.1.0. Pour les deux versions, le dépôt de la bibliothèque applique
+les contrôles serveur et les règles de partage décrits ci-dessus.
+
+The original review tool accepts one independent versioned JSON file per producer for research review only.
 
 The normative machine-readable specification is [producer_exchange_v1.schema.json](schemas/producer_exchange_v1.schema.json) (JSON Schema Draft 2020-12). The previous Burgaud ZIP format (`cellarmanager.research.domaine.v1`) and its inlined relative cuvée ages are **retired**. Any earlier Burgaud file using `schema_version: 1.0.0` needs explicit migration to `1.1.0`; renaming the envelope alone is insufficient.
 
@@ -50,6 +153,6 @@ The Burgaud research prototype has an unapproved 750 ml James 2022 proposal of *
 
 ## Safe integration boundary
 
-This PR adds documentation, a schema, a read-only validator and tests. It must not add Supabase migrations, alter household inventory, stage draft candidates automatically, or publish any shared maturity advice. Review workflow, canonical identity matching, source-policy approval, shadow comparison, curator approval and publication remain separate existing CellarManager processes.
+The legacy validator only produces review material. The database retains the canonical identities, source permissions and separately approved publications.
 
 Schema version `1.1.0` is intentionally incompatible with `1.0.0` because it requires bottle size and food-pairing provenance. Dataset versions evolve independently (the current local Burgaud revision is `1.0.2`).

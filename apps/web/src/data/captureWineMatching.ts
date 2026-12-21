@@ -1,5 +1,5 @@
 import type { CaptureWineSuggestion } from "./capturePhotos"
-import type { WineCatalogEntry } from "./wineCatalog"
+import { compatibleGeography, type WineCatalogEntry } from "./wineCatalog"
 import maturityKnowledge from "../../../../scripts/enrichment/maturity_knowledge_v2.json"
 
 export interface CaptureWineMatchCandidate {
@@ -112,6 +112,25 @@ function canonicalAppellation(value: string): string {
   return findReviewedAppellation(value)?.appellation ?? value
 }
 
+// Keep labelled evidence even if the model has left a field empty.
+export function printedGeography(pages: readonly { text: string }[]) {
+  const label: { appellation?: string; area?: string } = {}
+  for (const page of pages) {
+    for (const line of page.text.split(/[\n;]+/u)) {
+      const field = line.trim().match(/^(appellation|aoc|aop|région|region|area|zone)\s*[:=]\s*(.+)$/iu)
+      if (field) label[/^a(?:ppellation|oc|op)$/iu.test(field[1]) ? "appellation" : "area"] = field[2].trim()
+    }
+  }
+  return label
+}
+
+export function captureGeography(candidate: CaptureWineSuggestion, wine: WineCatalogEntry) {
+  // Preserve the established cross-role OCR repair only for a verbatim cuvée.
+  const unassigned = (value: string | null) => value && sameText(value, wine.cuvee) ? null : value
+  const appellation = unassigned(candidate.appellation.value)
+  return { area: unassigned(candidate.area.value), appellation: appellation && canonicalAppellation(appellation) }
+}
+
 /** Identify one producer/cuvée product across vintages and bottle formats. */
 export function findCaptureWineProductMatches(
   suggestion: CaptureWineSuggestion,
@@ -123,19 +142,12 @@ export function findCaptureWineProductMatches(
     .map((field) => normalizedWords(suggestion[field].value ?? "").join(""))
     .filter((value) => value.length >= 5)
   if (printedFields.length === 0) return []
-  const claimedAppellation = suggestion.appellation.value
   const matches = wines.filter((wine) => {
     if (wine.household_id !== householdId || wine.merged_into_wine_id) return false
     if (similarity(suggestion.producer.value ?? "", wine.producer) < 0.78) return false
     const cuveeKey = normalizedWords(wine.cuvee).join("")
     if (cuveeKey.length < 5 || !printedFields.includes(cuveeKey)) return false
-    if (claimedAppellation && wine.appellation && !sameText(claimedAppellation, wine.cuvee)) {
-      const printed = normalizedWords(canonicalAppellation(claimedAppellation)).join("")
-      const stored = normalizedWords(canonicalAppellation(wine.appellation)).join("")
-      if (printed !== stored && !isOneEditApart(printed, stored)
-        && suggestion.appellation.confidence === "high" && suggestion.appellation.evidence.length > 0) return false
-    }
-    return true
+    return compatibleGeography(wine, captureGeography(suggestion, wine))
   })
   const products = new Set(matches.map((wine) => JSON.stringify([
     normalizedWords(wine.producer).join(""), normalizedWords(wine.cuvee).join(""),
@@ -191,8 +203,7 @@ export function enrichCaptureWineSuggestion(
     if (area) {
       if (!original.area.value) setText("area", area, "inherited")
       else if (sameText(original.area.value, area)) setText("area", area, "exact")
-      else if (sameText(original.area.value, original.cuvee.value ?? "")
-        || original.area.confidence !== "high" || original.area.evidence.length === 0) setText("area", area, "corrected")
+      else if (sameText(original.area.value, suggestion.cuvee.value ?? "")) setText("area", area, "corrected")
       else statuses.area = "conflict"
     }
   }
@@ -223,7 +234,7 @@ export function findCaptureWineCrossRoleMatch(
     .filter(({ value }) => value.length > 0)
   const matches = wines.filter((wine) => {
     if (wine.household_id !== householdId || wine.merged_into_wine_id) return false
-    if (wine.vintage !== suggestion.vintage.value) return false
+    if (wine.vintage !== suggestion.vintage.value || !compatibleGeography(wine, captureGeography(suggestion, wine))) return false
     if (similarity(suggestion.producer.value ?? "", wine.producer) < 0.78) return false
     if (suggestion.format_ml.value !== null && suggestion.format_ml.value !== wine.format_ml) return false
     if (suggestion.color.value && suggestion.color.value !== "other"
@@ -260,10 +271,11 @@ export function findCaptureWineMatchesFromTranscript(
 ): WineCatalogEntry[] {
   const transcript = normalizedWords(pages.map((page) => page.text).join(" ")).join(" ")
   if (!transcript) return []
+  const geography = printedGeography(pages)
   const years = new Set((transcript.match(/\b(?:18|19|20)\d{2}\b/gu) ?? []).map(Number))
   return wines
     .filter((wine) => wine.household_id === householdId && !wine.merged_into_wine_id)
-    .filter((wine) => containsPrintedPhrase(transcript, wine.producer)
+    .filter((wine) => compatibleGeography(wine, geography) && containsPrintedPhrase(transcript, wine.producer)
       && containsPrintedPhrase(transcript, wine.cuvee))
     .filter((wine) => years.size === 0 || (years.size === 1 && wine.vintage === [...years][0]))
     .map((wine) => ({
@@ -311,7 +323,7 @@ function similarity(left: string, right: string): number {
   return Math.max(wordDice, trigramDice, containment)
 }
 
-function explicitConflict(
+export function explicitConflict(
   candidate: CaptureWineSuggestion,
   wine: WineCatalogEntry,
 ): boolean {
@@ -320,7 +332,7 @@ function explicitConflict(
   if (candidate.color.value && candidate.color.value !== "other"
       && wine.color !== "other" && candidate.color.value !== wine.color) return true
   if (candidate.format_ml.value !== null && candidate.format_ml.value !== wine.format_ml) return true
-  return false
+  return !compatibleGeography(wine, captureGeography(candidate, wine))
 }
 
 function scoreCandidate(

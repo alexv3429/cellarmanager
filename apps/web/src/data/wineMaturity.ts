@@ -22,6 +22,11 @@ export type MaturityAssessmentReason =
 export interface MaturityOverviewItem {
   asOfDate?: string
   asOfYear?: number
+  decisionVersion?: string
+  windowConflict?: boolean
+  windowOpinions?: WindowOpinion[]
+  optimumOnly?: boolean
+  otherFormats?: boolean
   assessmentReason: MaturityAssessmentReason | null
   bestEndYear: number | null
   bestStartYear: number | null
@@ -39,6 +44,7 @@ export interface MaturityOverviewItem {
   moveNeeded: boolean
   personalYearShift: number
   profileLayers: string[]
+  profileInventory?: Record<"vintage" | "producer" | "cuvee", "known" | "absent" | "unknown">
   profileWarnings: string[]
   projectionId: string | null
   specificity: string | null
@@ -49,6 +55,17 @@ export interface MaturityOverviewItem {
   urgencyScore: number
   wineId: string
   effectiveSource?: DrinkingWindowSource
+}
+
+export interface WindowOpinion {
+  claimId: string
+  version: string
+  vintage: number
+  formatMl: number
+  firstTrialYear: number | null
+  bestStartYear: number
+  bestEndYear: number
+  sources: { title: string; url?: string }[]
 }
 
 export type DrinkingWindowSource =
@@ -558,6 +575,63 @@ function decisionDate(value: unknown) {
   return date
 }
 
+function parseWindowOpinions(value: unknown): WindowOpinion[] {
+  if (!Array.isArray(value) || !value.length) throw new Error("Invalid maturity response: opinions")
+  return value.map((raw) => {
+    const item = record(raw, "opinion")
+    const firstTrialYear = optionalInteger(item.first_trial_year, "first trial")
+    const bestStartYear = integer(item.best_start_year, "optimum start")
+    const bestEndYear = integer(item.best_end_year, "optimum end")
+    if (item.kind !== (firstTrialYear === null ? "explicit_optimum" : "estimate") ||
+      (firstTrialYear !== null && firstTrialYear > bestStartYear) || bestStartYear > bestEndYear ||
+      !Array.isArray(item.sources) || !item.sources.length) {
+      throw new Error("Invalid maturity response: incomplete opinion")
+    }
+    return {
+      claimId: text(item.claim_id, "claim ID"), version: text(item.version, "claim version"),
+      vintage: integer(item.vintage, "vintage"), formatMl: integer(item.format_ml, "format"),
+      firstTrialYear, bestStartYear, bestEndYear,
+      sources: item.sources.map((entry) => {
+        const source = record(entry, "opinion source")
+        return { title: text(source.title ?? source.name, "source title"),
+          url: typeof source.url === "string" && source.url.startsWith("https://") ? source.url : undefined }
+      }),
+    }
+  })
+}
+
+function checkOpinions(row: MaturityOverviewItem) {
+  const opinions = row.windowOpinions
+  if (!opinions) {
+    if (row.windowConflict || row.optimumOnly) throw new Error("Invalid maturity response: missing opinions")
+    return
+  }
+  const first = opinions.find((opinion) => opinion.firstTrialYear !== null)?.firstTrialYear ?? null
+  const { bestStartYear: start, bestEndYear: end, vintage, formatMl } = opinions[0]
+  const conflict = opinions.some((opinion) => opinion.bestStartYear !== start || opinion.bestEndYear !== end ||
+    (opinion.firstTrialYear !== null && opinion.firstTrialYear !== first))
+  const shift = row.personalYearShift
+  if (!row.decisionVersion || !row.asOfDate || row.drinkByYear !== null ||
+    new Set(opinions.map((o) => o.claimId)).size !== opinions.length ||
+    opinions.some((opinion) => opinion.formatMl !== formatMl || opinion.vintage !== vintage) ||
+    conflict !== Boolean(row.windowConflict) || (conflict
+      ? row.effectiveSource !== "unavailable" || row.state !== null || row.optimumOnly
+      : row.effectiveSource !== "editorial_estimate" || Boolean(row.optimumOnly) !== (first === null) ||
+        row.firstTrialYear !== (first === null ? null : first + shift) ||
+        row.bestStartYear !== start + shift || row.bestEndYear !== end + shift)) {
+    throw new Error("Invalid maturity response: inconsistent opinions")
+  }
+}
+
+function profileInventory(value: unknown): MaturityOverviewItem["profileInventory"] {
+  if (value === undefined) return undefined
+  const entry = (key: string) => {
+    const status = value && typeof value === "object" ? (value as Record<string, unknown>)[key] : null
+    return status === "known" || status === "absent" ? status : "unknown"
+  }
+  return { producer: entry("producer"), cuvee: entry("cuvee"), vintage: entry("vintage") }
+}
+
 export function parseMaturityOverview(value: unknown): MaturityOverviewItem[] {
   if (!Array.isArray(value)) {
     throw new Error("Invalid maturity overview response")
@@ -569,6 +643,11 @@ export function parseMaturityOverview(value: unknown): MaturityOverviewItem[] {
     const row: MaturityOverviewItem = {
       asOfDate: dated ? decisionDate(item.as_of_date) : undefined,
       asOfYear: dated ? integer(item.as_of_year, "decision year") : undefined,
+      decisionVersion: item.decision_version === undefined ? undefined : text(item.decision_version, "decision version"),
+      windowConflict: item.window_conflict === true,
+      optimumOnly: item.optimum_only === true,
+      windowOpinions: item.window_opinions === undefined ? undefined : parseWindowOpinions(item.window_opinions),
+      otherFormats: item.other_formats === true,
       assessmentReason: optionalAssessmentReason(item.assessment_reason),
       bestEndYear: optionalInteger(item.best_end_year, "best end year"),
       bestStartYear: optionalInteger(item.best_start_year, "best start year"),
@@ -593,6 +672,7 @@ export function parseMaturityOverview(value: unknown): MaturityOverviewItem[] {
           ? 0
           : integer(item.personal_year_shift, "personal year shift"),
       profileLayers: optionalStringArray(item.profile_layers, "profile layers"),
+      profileInventory: profileInventory(item.profile_inventory),
       profileWarnings: optionalStringArray(
         item.profile_warnings,
         "profile warnings",
@@ -613,10 +693,20 @@ export function parseMaturityOverview(value: unknown): MaturityOverviewItem[] {
           ? undefined
           : parseDrinkingWindowSource(item.effective_source),
     }
+    checkOpinions(row)
+    if (row.decisionVersion) {
+      const ids = row.windowOpinions?.map((opinion) => opinion.claimId) ?? []
+      if (!Array.isArray(item.claim_ids) || item.claim_ids.length !== ids.length ||
+        item.claim_ids.some((id, i) => id !== ids[i])) {
+        throw new Error("Invalid maturity response: incomplete sources")
+      }
+    }
     if (dated) {
       const { firstTrialYear: first, bestStartYear: start, bestEndYear: end, asOfYear: year } = row
       if (!year || Number(row.asOfDate?.slice(0, 4)) !== year || row.effectiveSource === undefined ||
-        (row.state === null
+        (row.optimumOnly
+          ? start === null || end === null || row.state !== (year < start ? null : year <= end ? "ready" : "assess-now")
+          : row.state === null
           ? first !== null || start !== null || end !== null
           : first === null || start === null || end === null || first > start || start > end ||
             row.effectiveSource === "unavailable" ||
@@ -734,6 +824,15 @@ export function parseWineMaturity(value: unknown): WineMaturity {
   if (effectiveMaturity && (effectiveMaturity.wineId !== item.wine_id || !effectiveMaturity.asOfDate ||
     effectiveMaturity.effectiveSource !== item.effective_source)) {
     throw new Error("Invalid maturity response: mismatched wine decision")
+  }
+  if (effectiveMaturity?.decisionVersion && item.effective_storage != null) {
+    const placement = record(record(item.effective_storage, "effective storage").decision, "placement input")
+    const decision = record(item.effective_maturity, "placement decision")
+    if (["decision_version", "wine_id", "state", "as_of_date", "as_of_year", "effective_source", "first_trial_year",
+      "best_start_year", "best_end_year"].some((key) => placement[key] !== decision[key]) ||
+      JSON.stringify(placement.claim_ids) !== JSON.stringify(decision.claim_ids)) {
+      throw new Error("Invalid maturity response: stale placement")
+    }
   }
   return {
     effectiveMaturity,

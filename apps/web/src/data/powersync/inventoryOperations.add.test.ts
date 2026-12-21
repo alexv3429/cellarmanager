@@ -55,6 +55,7 @@ describe("new-wine ADD queue", () => {
       "Morgon",
       "Beaujolais",
       1500,
+      null,
       "2026-08-07T14:30:00.000Z",
     ])
   })
@@ -92,5 +93,21 @@ describe("new-wine ADD queue", () => {
     )
 
     expect(execute).not.toHaveBeenCalled()
+  })
+
+  it("writes the library decision with the label or nothing", async () => {
+    const execute = vi.fn(async (_sql: string, _args: (string | number | null)[]) => undefined)
+    const queue = createInventoryOperationQueue({
+      getRole: async () => "owner", isDeviceActive: async () => true,
+      execute, createOperationId: () => "op", now: () => new Date("2026-03-26"),
+    })
+    const request = { householdId: "h", userId: "u", deviceId: "d", wineId: "w", destinationLocationId: "A",
+      quantity: 1, selection: { product_id: "target", version: "known" } }
+    await expect(queue.queueAdd(request)).rejects.toThrow("must include producer")
+    expect(execute).not.toHaveBeenCalled()
+    await queue.queueAdd({ ...request, wineProducer: "Alta", wineCuvee: "Orme",
+      wineVintage: null, wineColor: "white", wineFormatMl: 750 })
+    expect(execute).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("wine_selection"),
+      expect.arrayContaining([JSON.stringify(request.selection)]))
   })
 })

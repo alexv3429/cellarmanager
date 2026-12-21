@@ -1,10 +1,11 @@
 import { appearanceLabel, wineAppearance, type WineAppearance } from "../data/wineAppearance"
 import { formatWineVolume, type WineCatalogEntry } from "../data/wineCatalog"
 import { useLanguage } from "../i18n/useLanguage"
+import { useLibrary } from "./useLibrary"
 import "./WineIdentity.css"
 
 type Wine = Pick<WineCatalogEntry, "cuvee" | "producer" | "vintage" | "format_ml" | "color" |
-  "sweetness_category" | "appellation" | "area">
+  "sweetness_category" | "appellation" | "area"> & { id?: string; wine_id?: string }
 
 function Glass({ type }: { type: WineAppearance }) {
   const drops = type.sweetness === "liquoreux" ? 2 : type.sweetness === "medium-sweet" ? 1 : 0
@@ -26,12 +27,15 @@ function Glass({ type }: { type: WineAppearance }) {
 
 export function WineIdentity({ wine, heading }: { wine: Wine; heading?: "h1" | "h2" }) {
   const { t } = useLanguage()
-  const type = wineAppearance(wine)
+  const { wines } = useLibrary()
+  const traits = wines[wine.wine_id ?? wine.id ?? ""]?.traits
+  const type = wineAppearance(wine, traits)
   const Container = heading ? "div" : "span"
   const Name = heading ?? "span"
   return <Container className="wine-identity">
     <Glass type={type} />
-    <Name className="wine-name">{wine.cuvee} <b>{wine.vintage ?? t("NV")}</b></Name>
+    <Name className="wine-name">{wine.cuvee} <b>{wine.vintage ?? traits?.vintage ??
+      (traits?.non_vintage ? t("NV") : t("Vintage not documented"))}</b></Name>
     <span className="wine-producer">{wine.producer}</span>
     <span className="wine-meta">{[wine.appellation ?? wine.area, appearanceLabel(type, t),
       formatWineVolume(wine.format_ml)].filter(Boolean).join(" · ")}</span>

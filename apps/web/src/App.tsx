@@ -8,6 +8,8 @@ import { useSession } from "./auth/useSession"
 import { LanguageProvider } from "./i18n/LanguageProvider"
 import { useLanguage } from "./i18n/useLanguage"
 import { MaturityScope } from "./components/MaturityBadge"
+import { LibraryProvider } from "./components/LibraryProvider"
+import { LibraryView } from "./components/LibraryView"
 import { DinnerProvider } from "./components/DinnerProvider"
 import { AppShell } from "./components/AppShell"
 import { useAccountRoute } from "./navigation/useAccountRoute"
@@ -266,7 +268,7 @@ function ReadyAuthenticatedApp({
   const displayedView = route.view === "wine" ? wineDetailReturnView : route.view
   const translatedPageLabels = {
     inventory: t("nav.inventory"), cellar: t("nav.cellar"), pairing: t("nav.pairing"),
-    activity: t("nav.activity"), catalog: t("nav.catalog"), catalogReview: t("Improve my catalogue"),
+    activity: t("nav.activity"), library: t("Library"), catalog: t("nav.catalog"), catalogReview: t("Improve my catalogue"),
     referenceAdmin: t("Shared database administration"), import: t("nav.data"), setup: t("nav.setup"),
   }
   const pageLabel = translatedPageLabels[displayedView as keyof typeof translatedPageLabels]
@@ -353,6 +355,8 @@ function ReadyAuthenticatedApp({
         </div>
       ) : null}
 
+      {route.view === "library" && <LibraryView householdId={activeHouseholdId} isOnline={isOnline}
+        onCatalog={permissions.canManageInventory ? () => changeView("catalog") : undefined} />}
       {route.view === "catalog" || route.view === "catalogReview" ? (
         <CatalogView
           canManageInventory={permissions.canManageInventory}
@@ -538,6 +542,7 @@ function AuthenticatedApp({
   const role = households.find((household) => household.id === activeHouseholdId)?.role
   return (
     <MaturityScope key={`${userId}:${activeHouseholdId}:${role}`}>
+      <LibraryProvider householdId={activeHouseholdId} userId={userId} isOnline={isOnline}>
       <DinnerProvider householdId={activeHouseholdId} userId={userId} canManageInventory={role === "owner"}>
         <ReadyAuthenticatedApp
           onAccessChanged={applyOwnAccess}
@@ -556,6 +561,7 @@ function AuthenticatedApp({
           userId={userId}
         />
       </DinnerProvider>
+      </LibraryProvider>
     </MaturityScope>
   )
 }

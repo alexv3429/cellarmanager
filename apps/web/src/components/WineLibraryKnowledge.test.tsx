@@ -47,6 +47,23 @@ describe("wine card shared knowledge", () => {
     expect(container.textContent).toContain("Connect to see shared wine knowledge.")
   })
 
+  it("offers a read-only retry after a truncated response and clears the warning on recovery", async () => {
+    const relay = vi.fn()
+    vi.mocked(getWineLibraryKnowledge).mockResolvedValueOnce({ items: [{
+      scope: "product", category: "editorial-service", text: "8–11 °C", language: "en", reviewed: false,
+      published: false, sources: [], service: { temperatureMinC: 8, temperatureMaxC: 11,
+        aerationMinMinutes: null, aerationMaxMinutes: null },
+    }], partial: true })
+      .mockResolvedValueOnce({ items: [{ scope: "producer", category: "history", text: "Recovered note",
+        language: "en", reviewed: true, published: true, sources: [] }], partial: false })
+    await act(async () => root.render(<WineLibraryKnowledge wine={wine} isOnline canCurate={false} onItems={relay} />))
+    expect(relay).toHaveBeenLastCalledWith([])
+    expect(container.textContent).toContain("Some shared wine knowledge could not be loaded.")
+    await act(async () => container.querySelector("button")!.click())
+    expect(container.textContent).toContain("Recovered note")
+    expect(container.querySelector("[role=status]")).toBeNull()
+  })
+
   it("keeps documented serving and pairing visible without repeating the warning", async () => {
     vi.mocked(getWineLibraryKnowledge).mockResolvedValue({ items: [
       { scope: "appellation", category: "Serving", text: "15–17 °C", language: "en", published: false, reviewed: false, sources: [] },

@@ -1,5 +1,5 @@
 import type { CsvImportPreviewRow } from "./csvImportPreview"
-import { getWineIdentityKey } from "./wineCatalog"
+import { compatibleGeography, inventoryWineKey } from "./wineCatalog"
 
 export const CSV_IMPORT_COMMIT_ROW_LIMIT = 100_000
 export const CSV_IMPORT_PENDING_STORAGE_PREFIX =
@@ -214,7 +214,7 @@ export function createCsvImportCommitPlan(
       previewRow.storage?.location?.id,
       `Source record ${recordNumber} has no destination`,
     )
-    const identityKey = getWineIdentityKey(
+    const identityKey = inventoryWineKey(
       producer,
       cuvee,
       fields.vintage,
@@ -236,7 +236,9 @@ export function createCsvImportCommitPlan(
       if (
         !existingWine ||
         existingWine.household_id !== householdId ||
-        getWineIdentityKey(
+        existingWine.merged_into_wine_id ||
+        !compatibleGeography(existingWine, fields) ||
+        inventoryWineKey(
           existingWine.producer,
           existingWine.cuvee,
           existingWine.vintage,
@@ -251,12 +253,13 @@ export function createCsvImportCommitPlan(
 
       requestedWineId = existingWine.id
     } else if (previewRow.wineAction === "create") {
+      const creationKey = inventoryWineKey(producer, cuvee, fields.vintage, color, formatMl, fields)!
       const sharedWineId =
-        requestedWineIdByIdentity.get(identityKey)
+        requestedWineIdByIdentity.get(creationKey)
 
       requestedWineId = sharedWineId ?? dependencies.createUuid()
       requestedWineIdByIdentity.set(
-        identityKey,
+        creationKey,
         requestedWineId,
       )
     } else {

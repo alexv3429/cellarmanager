@@ -204,9 +204,11 @@ export class PowerSyncConnector implements PowerSyncBackendConnector {
           "wine_format_ml",
         )
 
+        const selection = optionalString(data, "wine_selection")
         const { error } = await supabase.rpc(
-          "apply_add_inventory_operation",
+          selection === null ? "apply_add_inventory_operation" : "apply_contextual_inventory_add",
           {
+            ...(selection === null ? {} : { p_selection: JSON.parse(selection) }),
             p_operation_id: operation.id,
             p_household_id: householdId,
             p_device_id: deviceId,

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react"
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import {
   clearWineServingOverride,
@@ -19,6 +19,7 @@ import { useLanguage } from "../i18n/useLanguage"
 import { formatLegacyGuidanceNote } from "../i18n/legacyGuidanceNote"
 import { formatLocalizedDate } from "../i18n/formatting"
 import type { WineKnowledgeItem } from "../data/wineLibraryKnowledge"
+import { useLibrary } from "./useLibrary"
 
 interface WinePersonalGuidancePanelProps {
   canManageCellar?: boolean
@@ -127,15 +128,26 @@ function ratingSummary(observation: WineObservation): string[] {
     .map(([label, value]) => `${label} ${value}/5`)
 }
 
-export function WinePersonalGuidancePanel({
+export function WinePersonalGuidancePanel(props: WinePersonalGuidancePanelProps) {
+  return <PersonalGuidance key={JSON.stringify([props.wineId, props.isOnline])} {...props} />
+}
+
+function PersonalGuidance({
   canManageCellar = false,
   referenceKnowledge = [],
   isOnline,
   wineId,
 }: WinePersonalGuidancePanelProps) {
   const { language, t } = useLanguage()
-  const [result, setResult] = useState<WinePersonalGuidance | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
+  const version = useLibrary().wines[wineId]?.version
+  const [loaded, setLoaded] = useState<{ data: WinePersonalGuidance; version?: string } | null>(null)
+  const [refresh, reload] = useState(0)
+  const result = isOnline && loaded?.data.wineId === wineId ? loaded.data : null
+  const current = loaded?.version === version
+  const activeVersion = useRef(version)
+  useLayoutEffect(() => { activeVersion.current = version }, [version])
+  const [finished, setFinished] = useState<{ version?: string; refresh: number; failure?: string }>()
+  const isLoading = isOnline && (finished?.refresh !== refresh || finished.version !== version)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -146,44 +158,33 @@ export function WinePersonalGuidancePanel({
     useState<WineObservationType>("tasting")
 
   useEffect(() => {
-    setResult(null)
-    setError(null)
-    setMessage(null)
-    setEditingObservation(null)
-    setIsAddingObservation(false)
-
-    if (!isOnline) {
-      setIsLoading(false)
-      return
-    }
-
+    if (!isOnline) return
     let cancelled = false
-    setIsLoading(true)
     void getWinePersonalGuidance(wineId)
       .then((nextResult) => {
         if (!cancelled) {
-          setResult(nextResult)
+          setLoaded({ data: nextResult, version })
+          setFinished({ version, refresh })
         }
       })
       .catch((caughtError: unknown) => {
         if (!cancelled) {
-          setError(
-            caughtError instanceof Error
-              ? caughtError.message
-              : "Unable to load notes and serving guidance",
-          )
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsLoading(false)
+          setFinished({ version, refresh, failure: caughtError instanceof Error
+            ? caughtError.message : "Unable to load notes and serving guidance" })
         }
       })
 
     return () => {
       cancelled = true
     }
-  }, [isOnline, wineId])
+  }, [isOnline, wineId, version, refresh])
+
+  function setResult(data: WinePersonalGuidance) {
+    // A personal note can finish while shared evidence is withdrawn. Refetch
+    // it without reviving the serving advice from the earlier version.
+    if (activeVersion.current !== version) reload((value) => value + 1)
+    else setLoaded({ data, version })
+  }
 
   function beginObservation(observation: WineObservation | null) {
     setError(null)
@@ -341,15 +342,15 @@ export function WinePersonalGuidancePanel({
     }
   }
 
-  const model = result?.serving.model ?? null
+  const model = current ? result?.serving.model ?? null : null
   const override = result?.serving.override ?? null
   const serving = override ?? model
   const serviceCandidates = referenceKnowledge.filter((item) => item.service && !item.provisionalIdentity)
   const uniqueServices = new Map(serviceCandidates.map((item) => [JSON.stringify(item.service), item]))
-  const editorialService = !override && uniqueServices.size === 1 ? [...uniqueServices.values()][0] : null
+  const editorialService = current && !override && uniqueServices.size === 1 ? [...uniqueServices.values()][0] : null
   const editorialPairings = referenceKnowledge.filter((item) => item.dishKey && !item.provisionalIdentity)
-  const sharedService = !override ? result?.editorialGuidance?.service ?? [] : []
-  const sharedPairing = result?.editorialGuidance?.pairing ?? []
+  const sharedService = current && !override ? result?.editorialGuidance?.service ?? [] : []
+  const sharedPairing = current ? result?.editorialGuidance?.pairing ?? [] : []
   const dishLabels: Record<string, string> = { aperitif: "Aperitif", beef_roast: "Roast beef", beef_stew: "Beef stew",
     charcuterie: "Charcuterie", duck_breast: "Duck breast", game_roast: "Roast game", grilled_vegetables: "Grilled vegetables",
     hard_cheese: "Hard cheese", lamb_herbs: "Lamb with herbs", mushroom_dish: "Mushrooms", pork_roast: "Roast pork",
@@ -375,6 +376,7 @@ export function WinePersonalGuidancePanel({
         <Notice tone="warning">{t("Notes and serving guidance require a connection. Wine and inventory remain available offline.")}</Notice>
       ) : null}
       {isLoading ? <Notice role="status">{t("Loading your notes…")}</Notice> : null}
+      {!isLoading && finished?.failure ? <Notice role="alert" tone="error">{finished.failure}</Notice> : null}
       {error ? (
         <Notice role="alert" tone="error">
           {error}
@@ -480,6 +482,8 @@ export function WinePersonalGuidancePanel({
                 {!override && model ? (
                   <details className="wine-serving__explanation">
                     <summary>{t("Why this serving estimate?")}</summary>
+                    {result.serving.structureSources?.length ?
+                      <p>{t("Shared editorial estimate")} · {result.serving.structureSources.join(", ")}</p> : null}
                     <ul>
                   {model.reasons.map((reason) => (
                         <li key={reason}>{t(reason)}</li>

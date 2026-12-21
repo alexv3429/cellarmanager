@@ -5,6 +5,7 @@ import { supabase } from "../data/supabase"
 import { clearAllPendingCsvImportPlans } from "../data/csvImportCommit"
 import { clearActiveHouseholds } from "../households/activeHousehold"
 import { clearLocalAccess } from "./localAccess"
+import { clearPendingDocuments } from "../data/libraryOutbox"
 
 export async function signOutAndClearLocalData(): Promise<void> {
   const { error } = await supabase.auth.signOut({
@@ -23,5 +24,5 @@ export async function signOutAndClearLocalData(): Promise<void> {
   clearActiveHouseholds(window.localStorage)
   clearAllPendingCsvImportPlans(window.localStorage)
 
-  await clearPowerSyncForSignOut()
+  await Promise.all([clearPowerSyncForSignOut(), clearPendingDocuments()])
 }

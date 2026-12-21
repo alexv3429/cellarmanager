@@ -10,7 +10,7 @@ interface Props { userId: string; householdId: string | null; isOnline: boolean;
 export const QUEUE_QUERY = `
   select o.id, o.household_id, o.user_id, o.device_id, o.operation_type, o.wine_id,
     o.source_location_id, o.destination_location_id, o.quantity, o.remove_reason, o.created_at_client,
-    o.wine_producer, o.wine_cuvee, o.wine_vintage, o.wine_color, o.wine_appellation, o.wine_area, o.wine_format_ml,
+    o.wine_producer, o.wine_cuvee, o.wine_vintage, o.wine_color, o.wine_appellation, o.wine_area, o.wine_format_ml, o.wine_selection,
     coalesce(w.producer, o.wine_producer, 'Unknown producer') || ' — ' || coalesce(w.cuvee, o.wine_cuvee, 'Unknown wine') as wine_label,
     h.name as household_label, d.name as device_label,
     sc.name || ' / ' || s.code as source_label, dc.name || ' / ' || dest.code as destination_label
