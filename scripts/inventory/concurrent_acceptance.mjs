@@ -425,7 +425,8 @@ try {
   await check("a hold invalidates the other device’s count despite an unchanged rack quantity", async () => {
     const f = await fixture(2)
     const ops = [movement(f, 2, "HOLD", { source_revision: 0 }),
-      movement(f, 0, "COUNT", { expected: 2, observed: 1, source_revision: 0, reason: "unknown" })]
+      movement(f, 0, "COUNT", { expected: 2, observed: 1, source_revision: 0, reason: "unknown",
+        reviewed_identity: ["Synthetic Domaine", "Concurrency", 2020, "red", 750, null, null] })]
     const results = receipts(await race(f, ops))
     assert.deepEqual(results.map((r) => r.operation_error_code), [null, "STALE_REVISION"])
     await stock(f, 2, 0, 2)

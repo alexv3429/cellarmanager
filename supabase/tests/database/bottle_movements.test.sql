@@ -43,7 +43,10 @@ returns jsonb language sql stable as $$
     'user_id',auth.uid(),'device_id',pg_temp.b(case when auth.uid()=pg_temp.b(2) then 13 else 12 end),
     'operation_type',k,'wine_id',pg_temp.b(wine),'source_location_id',pg_temp.b(src),
     'destination_location_id',pg_temp.b(dst),'quantity',q,'created_at_client','2026-11-18T16:40:00Z',
-    'movement',terms,'remove_reason',reason)
+    'movement',terms || case when (k='COUNT' and not terms ? 'label') or (k='MOVE' and terms ? 'destination_revision')
+      then (select jsonb_build_object('reviewed_identity',jsonb_build_array(
+        producer,cuvee,vintage,color,format_ml,appellation,area)) from public.wines where id=pg_temp.b(wine))
+      else '{}'::jsonb end,'remove_reason',reason)
 $$;
 create function pg_temp.act(r jsonb)
 returns text language sql as $$
@@ -313,14 +316,76 @@ select is(pg_temp.act(pg_temp.intent(206,'TAKE_OUT',45,31,terms=>'{"source_revis
   'ACCEPTED','Take out the separately counted bottle');
 select is(pg_temp.act(pg_temp.intent(207,'REMOVE',45,31,reason=>'GIFTED',terms=>pg_temp.link(206,1))),
   'ACCEPTED','Resolve the allocation off the rack');
+-- Save the same device's two observations before any edits. Do not fetch
+-- a new stamp at submission time, even if the same wine UUID still exists.
+select is(pg_temp.slot(45,32),array[0,0],'No prior balance at this position');
+select ok(not exists(select from public.holdings where wine_id=pg_temp.b(45) and location_id=pg_temp.b(32)),
+  'There has never been a position for this wine and rack');
+do $$begin
+  perform set_config('test.absent',pg_temp.intent(310,'COUNT',45,32,terms=>
+    '{"source_revision":0,"expected":0,"observed":1,"reason":"unknown"}')::text,true);
+  perform set_config('test.zero',pg_temp.intent(311,'COUNT',45,31,terms=>
+    '{"source_revision":2,"expected":0,"observed":1,"reason":"unknown"}')::text,true);
+end$$;
 reset role;
 update public.wines set format_ml=375 where id=pg_temp.b(45);
 set local role authenticated;
+select is(pg_temp.act(current_setting('test.absent')::jsonb),'WINE_CHANGED','Refuse a count after a format edit without a prior position');
+select is(pg_temp.act(current_setting('test.zero')::jsonb),'WINE_CHANGED','Also refuse a stale count with an existing zero balance');
+select is(pg_temp.slot(45,32),array[0,0],'No wrong-format bottle introduced');
+select is(pg_temp.act(current_setting('test.absent')::jsonb),'WINE_CHANGED','Offline retry replays the original refusal');
+select throws_ok($$ select pg_temp.act(pg_temp.intent(310,'COUNT',45,32,terms=>
+  '{"source_revision":0,"expected":0,"observed":1,"reason":"unknown"}')) $$,
+  '22023',null,'Retry cannot replace the original stamp with an updated one');
 select is(pg_temp.undo(208,207),'WINE_CHANGED','An off-rack exit cannot be restored to an edited variant');
 select is(pg_temp.act(pg_temp.intent(209,'COUNT',45,31,terms=>
   '{"source_revision":2,"expected":0,"observed":1,"reason":"unknown"}')),'STALE_REVISION',
   'Changing the wine variant also invalidates a zero-stock count preview');
 select is(pg_temp.slot(45,31),array[0,0],'Editing the variant did not change quantity');
+
+-- An accepted recheck of this undated wine remains replayable.
+select is(pg_temp.act(pg_temp.intent(312,'COUNT',45,32,terms=>
+  '{"source_revision":0,"expected":0,"observed":1,"reason":"unknown"}') #- '{movement,reviewed_identity}'),
+  'WINE_CHANGED','An old queued count without identity must be rechecked');
+do $$begin
+  perform set_config('test.current',pg_temp.intent(313,'COUNT',45,32,terms=>
+    '{"source_revision":0,"expected":0,"observed":1,"reason":"unknown"}')::text,true);
+end$$;
+select is(pg_temp.act(current_setting('test.current')::jsonb),'ACCEPTED','Fresh count works for an undated wine without a prior row');
+reset role;
+update public.wines set vintage=2010 where id=pg_temp.b(45);
+set local role authenticated;
+select is(pg_temp.act(current_setting('test.current')::jsonb),'ACCEPTED','An accepted request keeps its receipt after an edit');
+select is(pg_temp.slot(45,32),array[1,1],'Receipt replay does not apply the count twice');
+select is(pg_temp.act(current_setting('test.absent')::jsonb),'WINE_CHANGED','The original refusal survives an unrelated success');
+
+-- Each field can change independently while an offline request is waiting.
+-- Neither a rack without a row nor a paired discrepancy may change wine.
+reset role;
+insert into public.wines(id,household_id,producer,cuvee,vintage,color,format_ml)
+  select pg_temp.b(i),pg_temp.b(10),'Cedar Valley','Gravel '||i,2019,'white',750
+  from generate_series(401,407) i;
+insert into public.holdings(household_id,wine_id,location_id,quantity,revision)
+  select pg_temp.b(10),pg_temp.b(i),pg_temp.b(32),1,7 from generate_series(401,407) i;
+create temp table queued_counts as
+  select i,pg_temp.intent(i+100,'COUNT',i,31,terms=>
+    '{"source_revision":0,"expected":0,"observed":1,"reason":"unknown"}') as adjustment,
+    pg_temp.intent(i+200,'MOVE',i,32,1,31,terms=>'{"source_revision":7,"destination_revision":0}') as paired
+  from generate_series(401,407) i;
+grant select on queued_counts to authenticated;
+update public.wines set vintage=null where id=pg_temp.b(401);
+update public.wines set color='red' where id=pg_temp.b(402);
+update public.wines set format_ml=375 where id=pg_temp.b(403);
+update public.wines set producer='Other Valley' where id=pg_temp.b(404);
+update public.wines set cuvee='Clay' where id=pg_temp.b(405);
+update public.wines set appellation='West Point' where id=pg_temp.b(406);
+update public.wines set area='High Ridge' where id=pg_temp.b(407);
+set local role authenticated;
+select is(pg_temp.act(adjustment),'WINE_CHANGED','No stale count at an absent rack for wine '||i) from queued_counts;
+select is(pg_temp.act(paired),'WINE_CHANGED','No stale transfer from paired counts for wine '||i) from queued_counts;
+select ok((select count(*)=7 and sum(h.quantity)=7 and bool_and(h.location_id=pg_temp.b(32))
+  from public.holdings h join queued_counts q on h.wine_id=pg_temp.b(q.i)),
+  'Both legs of every changed observation stay intact');
 set local request.jwt.claim.sub='cb735000-fa21-4000-8100-000000000002';
 select is((select quantity from public.bottle_allocations where id=pg_temp.b(195)),1,'A member sees the remaining bottle');
 select throws_ok($$ select pg_temp.act(pg_temp.intent(201,'RETURN',48,34,1,32,terms=>pg_temp.link(195,2))) $$,

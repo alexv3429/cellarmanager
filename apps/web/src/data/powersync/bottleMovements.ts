@@ -1,4 +1,6 @@
 import type { Transaction } from "@powersync/web"
+import { matchesCountIdentity, type CountIdentity } from "../countIdentity"
+import { stockCheckpoints } from "../stockCheckpoints"
 import { physicalQuantity, type BottleAction, type Movement } from "../inventoryProjection"
 import { locationsQuery, readLocation, readStock, stockSnapshotQuery, type InventoryLocationRow, type RawLocation, type SnapshotRow } from "../inventorySnapshot"
 import type { WineCatalogEntry } from "../wineCatalog"
@@ -21,6 +23,7 @@ export interface QueueMovementInput {
   allocationRevision?: number
   observed?: number
   expectedQuantity?: number
+  reviewedIdentity?: CountIdentity
   reason?: string
   label?: string
   undoOf?: string
@@ -32,6 +35,8 @@ export interface QueueMovementInput {
 export const stockCheckQuery = `
   with arg(wine, origin, home, author, device) as (values (?, ?, ?, ?, ?))
   select arg.wine, arg.origin,
+    (select count(*) from inventory_operations o where o.household_id=arg.home and o.wine_id=arg.wine
+      and o.status='ACCEPTED' and o.movement is null and o.source_location_id=arg.origin) as legacy_debits,
     (select json_group_array(json_object(
        'household_id', household_id, 'wine_id', wine_id, 'kind', kind, 'value', value
      )) from (${stockSnapshotQuery})) as rows,
@@ -53,6 +58,7 @@ export const stockCheckQuery = `
 interface StockCheckRow {
   wine: string
   origin: string
+  legacy_debits: number
   rows: string
   locations: string
   label: string | null
@@ -116,11 +122,23 @@ export async function checkAddition(tx: Transaction, input: QueueAddInput) {
     stockCheckArgs({ ...input, sourceLocationId: input.destinationLocationId }))
   requireCurrent(checked)
   const { row, origin, stock } = readStockCheck(checked)
-  requireCurrent(origin?.active)
+  requireCurrent(origin?.active && !row?.recheck_required)
   const format = stock.wines.find((wine) => wine.id === input.wineId)?.format_ml ?? input.wineFormatMl
   requireCurrent(format && (!origin.allowed_formats_ml || origin.allowed_formats_ml.includes(format)))
   await checkSpace(tx, origin, input.quantity)
-  return JSON.stringify({ destination_revision_after: (row?.projected_revision ?? 0) + 1 })
+  // A new label may resolve to an existing wine. Keep only the relevant
+  // local rack revisions so a later writer cannot hide the original echo.
+  const possible = !checked.label && input.wineProducer && !(input.selection && "deferred" in input.selection)
+    ? await tx.getOptional<{ revisions: string }>(`
+        with scope(home,wine) as (values (?,null)), ${stockCheckpoints(true)}
+        select json_group_object(p.wine_id,p.revision) revisions
+        from stock_positions p join wines w on w.household_id=p.household_id and w.id=p.wine_id
+        where p.location_id=? and w.vintage is ? and w.format_ml=? and lower(w.color)=lower(?)`,
+      [input.householdId, input.destinationLocationId, input.wineVintage ?? null, format, input.wineColor ?? null])
+    : undefined
+  return JSON.stringify({ possible_revisions: possible && JSON.parse(possible.revisions),
+    destination_revision_after: (row?.projected_revision ?? 0) + 1,
+    destination_free_before: row?.quantity ?? 0 })
 }
 
 function prepare(input: QueueMovementInput, checked: StockCheckRow) {
@@ -142,6 +160,12 @@ function prepare(input: QueueMovementInput, checked: StockCheckRow) {
   requireCurrent((action !== "DEPART" && action !== "MOVE") || src !== dst)
   requireCurrent(input.label ? action === "COUNT" && !stock.wines.length && !!input.label.trim() && input.label.length <= 256
     : !!checked.label || !!provisional)
+  const fromCount = action === "COUNT" || (action === "MOVE" && input.destinationRevision !== undefined)
+  if (fromCount && !input.label) {
+    const wine = stock.wines.find(item => item.id === input.wineId)
+    requireCurrent(wine && matchesCountIdentity(wine, input.reviewedIdentity))
+  }
+  requireCurrent(!row?.recheck_required && !dest?.recheck_required && !allocation?.recheck_required)
   if (expected) requireCurrent(opening && (Object.keys(opening) as (keyof ExpectedStock)[])
     .every((key) => opening[key] === expected[key]))
   if (action !== "UNDO") {
@@ -181,6 +205,7 @@ function prepare(input: QueueMovementInput, checked: StockCheckRow) {
   const movement: Movement = {
     ...(!consume && action !== "UNDO" && !provisional && { source_revision: before }),
     ...(input.destinationRevision !== undefined && { destination_revision: input.destinationRevision }),
+    ...(fromCount && !input.label && { reviewed_identity: input.reviewedIdentity }),
     ...(consume && { allocation_id: allocationId, allocation_revision: allocationRevision }),
     ...(action === "COUNT" && {
       expected: input.expectedQuantity, observed: input.observed, reason: input.reason?.trim() || "unknown",
@@ -192,6 +217,10 @@ function prepare(input: QueueMovementInput, checked: StockCheckRow) {
   }
   const projection = {
     source_revision_after: before + 1,
+    source_free_before: row?.quantity ?? 0,
+    legacy_debits_before: checked.legacy_debits,
+    owned_before: stock.holdings.reduce((n, h) => n + (h.owned_quantity ?? h.quantity), 0),
+    destination_free_before: dest?.quantity ?? 0,
     destination_revision_after: (dest?.projected_revision ?? 0) + 1,
     allocation_ids_before: stock.allocations.filter((a) => a.source_location_id === src).map((a) => a.id),
   }

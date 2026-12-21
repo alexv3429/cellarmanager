@@ -85,6 +85,7 @@ const holdings = new Table(
     location_id: column.text,
     quantity: column.integer,
     held_quantity: column.integer,
+    stock_change: column.text,
     revision: column.integer,
     updated_at: column.text
   },
@@ -99,6 +100,7 @@ const bottle_allocations = new Table({
   quantity: column.integer,
   revision: column.integer,
   kind: column.text,
+  stock_change: column.text,
   updated_at: column.text,
 }, { indexes: { by_wine: ['household_id', 'wine_id'] } });
 
@@ -128,6 +130,7 @@ const inventory_operations = new Table(
     // a synchronized stock receipt has no raw library selection.
     wine_selection: column.text,
     movement: column.text,
+    stock_change: column.text,
     // Outbound only. Local per-leg fences, never a server authorization.
     projection: column.text,
     source_location_id: column.text,

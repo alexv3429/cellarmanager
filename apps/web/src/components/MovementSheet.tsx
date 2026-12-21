@@ -38,6 +38,7 @@ export function PositionActions({ row, location, userId, deviceId, describedBy, 
     launch(mode === "count" ? { mode, locationId: row.location_id } : { mode, row, location })
   }
   const label = place(location)
+  if (row.recheck_required) return <small role="status">{t("Wait for stock to refresh.")}</small>
   return <>
     {row.quantity > 0 && <div className="movement-actions">
       <OpenBottle holding={row} location={location} userId={userId} deviceId={deviceId} place={label}
@@ -142,8 +143,8 @@ export function MovementSheet({ intent, close, householdId, userId, deviceId, ca
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   const stock = useCellarStock(householdId, canManage)
-  const receipts = useQuery<Receipt>(movementReceiptQuery, [householdId, userId])
-  const title = results.length ? "Bottle movements" : showActive || intent.mode === "active" ? "Set aside & in transit" :
+  const receipts = useQuery<Receipt>(movementReceiptQuery, [householdId, canManage ? userId : null])
+  const title = canManage && results.length ? "Bottle movements" : showActive || intent.mode === "active" ? "Set aside & in transit" :
     intent.mode === "count" ? "Count a rack" : intent.mode === "move" ? "Move bottles" :
       intent.mode === "prepare" ? "Prepare bottles" : "Other exit"
   const actor = { userId, householdId, deviceId: canManage && deviceId ? deviceId : "" }
@@ -175,7 +176,7 @@ export function MovementSheet({ intent, close, householdId, userId, deviceId, ca
       <fieldset disabled={busy}>
         {!isOnline && <small>{t("Offline · changes depend on stock when you reconnect.")}</small>}
         {canManage && !deviceId && <small>{t("Inventory actions will be available when device registration finishes.")}</small>}
-        {results.length > 0 ? <>
+        {canManage && results.length > 0 ? <>
           {results.map(({ label, id }, i) => <div role="status" key={id ?? i} className="movement-line">
             {label}
             <span>{id ? receiptLabel(receipts.data.find(r => r.id === id), t) :
@@ -216,11 +217,15 @@ function Toggle({ first, second, value, change }: {
   </div>
 }
 
-function useDestinations(stock: MovementStock, omit: Set<string>, formats: number[], quantity: number) {
+function useDestinations(stock: MovementStock, omit: Set<string>, wines: Pick<ProjectedHolding, "wine_id" | "format_ml">[], quantity: number) {
   const used = useMemo(() => occupancy(stock.holdings), [stock.holdings])
   if (!quantity) return []
+  const formats = wines.map(wine => wine.format_ml)
+  const ids = new Set(wines.map(wine => wine.wine_id))
+  const stale = new Set(stock.allRows.filter(row => row.recheck_required && ids.has(row.wine_id)).map(row => row.location_id))
   return stock.locations.filter(l => !omit.has(l.id)).map(location => {
     const current = used.get(location.id) ?? 0
+    if (stale.has(location.id)) return { location, current, blocked: true, reason: "Wait for stock to refresh." }
     return { location, current, ...destinationLimit(location, current, formats, quantity) }
   })
 }
@@ -273,14 +278,14 @@ function FreeStock({ stock, intent, actor, receipts, submit }: Workspace & { int
   const rows = new Map(stock.holdings.map(row => [positionKey(row), row]))
   const picked = new Set(lines.map(({ row }) => positionKey(row)))
   const total = lines.reduce((n, line) => n + (positive(line.amount) ? Number(line.amount) : 0), 0)
-  const options = useDestinations(stock, new Set(lines.map(line => line.location.id)), lines.map(line => line.row.format_ml), moving ? total : 0)
+  const options = useDestinations(stock, new Set(lines.map(line => line.location.id)), lines.map(line => line.row), moving ? total : 0)
   const [destination, setDestination] = useState(() => recentDestination(receipts,
     options.filter(o => !o.blocked).map(o => o.location.id)))
   const available = (location?: InventoryLocationRow) => location?.household_id === actor.householdId &&
     (!cellarIds.length || cellarIds.includes(location.cellar_id))
   function stale(line: Line) {
     const location = stock.locationsById.get(line.row.location_id)
-    return !available(location) || !location || place(location) !== place(line.location) ||
+    return rows.get(positionKey(line.row))?.recheck_required || !available(location) || !location || place(location) !== place(line.location) ||
       !unchanged(line.row, rows.get(positionKey(line.row)))
   }
   const eligible = actor.deviceId && total > 0 && lines.length > 0 &&
@@ -288,7 +293,7 @@ function FreeStock({ stock, intent, actor, receipts, submit }: Workspace & { int
     (!moving || options.some(o => o.location.id === destination && !o.blocked))
   const candidates = adding ? stock.holdings.filter(row => {
     const location = stock.locationsById.get(row.location_id)
-    return row.quantity > 0 && !picked.has(positionKey(row)) && available(location) &&
+    return row.quantity > 0 && !row.recheck_required && !picked.has(positionKey(row)) && available(location) &&
       matchesSearch([row.producer, row.cuvee, row.vintage, row.appellation, row.color, formatWineVolume(row.format_ml),
         location?.cellar_name, row.location_code], search)
   }) : []
@@ -316,8 +321,8 @@ function FreeStock({ stock, intent, actor, receipts, submit }: Workspace & { int
             onClick={() => setLines(lines.filter(item => item !== line))}>{t("Deselect")}</button>}
         </div>
         {stale(line) && <div role="alert">
-          {t("Stock changed. Recheck this position.")}
-          {next && next.quantity > 0 && latestLocation && available(latestLocation) &&
+          {t(next?.recheck_required ? "Wait for stock to refresh." : "Stock changed. Recheck this position.")}
+          {next && !next.recheck_required && next.quantity > 0 && latestLocation && available(latestLocation) &&
             <button type="button" onClick={() => setLines(lines.map(item => item === line ?
               { row: next, location: latestLocation, amount: "1" } : item))}>{t("Review")}</button>}
         </div>}
@@ -363,8 +368,11 @@ function Allocations({ stock, actor, wineId, submit }: Workspace & { wineId?: st
   const { t } = useLanguage()
   const [selected, setSelected] = useState<BottleAllocation>()
   const rows = stock.allocations.filter(row => !wineId || row.wine_id === wineId)
+  const staleOrigins = new Set(stock.allRows.filter(row => row.recheck_required).map(positionKey))
+  const blocked = (row: BottleAllocation) => row.recheck_required ||
+    staleOrigins.has(positionKey({ wine_id: row.wine_id, location_id: row.source_location_id }))
   const current = rows.find(row => row.id === selected?.id)
-  const stale = !!selected && (!current || current.quantity !== selected.quantity || current.revision !== selected.revision)
+  const stale = !!selected && (!current || blocked(current) || current.quantity !== selected.quantity || current.revision !== selected.revision)
   return <>
     {selected && <button type="button" className="movement-link" onClick={() => setSelected(undefined)}>{t("Back to all bottles")}</button>}
     {stale && <p role="alert">{t("Stock changed. Recheck this position.")}</p>}
@@ -381,7 +389,8 @@ function Allocations({ stock, actor, wineId, submit }: Workspace & { wineId?: st
           {row.pending && " · " + t("Pending")}</strong>
         <span>{t(waiting ? "Rack" : "Origin")} · {origin ? place(origin) : t("Unavailable location")}
           {traveling && " → " + (intended ? place(intended) : t("Unavailable location"))}</span>
-        {!selected && actor.deviceId && wine && <button type="button" onClick={() => setSelected(row)}>
+        {blocked(row) && <small role="status">{t("Wait for stock to refresh.")}</small>}
+        {!blocked(row) && !selected && actor.deviceId && wine && <button type="button" onClick={() => setSelected(row)}>
           {t(traveling ? "Receive or return" : "Open or put back")}
         </button>}
       </div>
@@ -402,7 +411,8 @@ function ResolveAllocation({ actor, stock, row, submit }: Pick<Workspace, "actor
   const wine = stock.wines.find(item => item.id === row.wine_id)
   const valid = positive(amount, row.quantity)
   const puttingBack = action === "ARRIVE" || action === "RETURN"
-  const options = useDestinations(stock, new Set(), wine ? [wine.format_ml] : [], valid && puttingBack ? Number(amount) : 0)
+  const options = useDestinations(stock, new Set(), wine ? [{ wine_id: row.wine_id, format_ml: wine.format_ml }] : [],
+    valid && puttingBack ? Number(amount) : 0)
   const allowed = !!wine && valid && (!puttingBack || options.some(o => o.location.id === destination && !o.blocked))
   const actions: [Action, string][] = traveling ? [["ARRIVE", "Receive or return"]] : [["OPEN", "Open bottle"]]
   if (waiting) actions.push(["PICK_UP", "Take out"], ["RELEASE", "Release in place"])
@@ -437,10 +447,27 @@ function ResolveAllocation({ actor, stock, row, submit }: Pick<Workspace, "actor
   </>
 }
 
+interface UndoTarget {
+  wine_id: string; source_location_id: string; destination_location_id: string | null; quantity: number
+}
+
+// Subscribe only for the open dialog, never once per activity entry.
+function UndoConfirmation({ householdId, operation, disabled, undo }: {
+  householdId: string; operation: UndoTarget; disabled: boolean; undo: () => void
+}) {
+  const { t } = useLanguage()
+  const stock = useCellarStock(householdId, true, operation.wine_id)
+  const stale = stock.allRows.some(row => row.recheck_required &&
+    (row.location_id === operation.source_location_id || row.location_id === operation.destination_location_id))
+  return <>
+    {(stock.error || stale) && <p role="alert">{t(stock.error ? "Stock unavailable" : "Wait for stock to refresh.")}</p>}
+    <footer><button className="dinner-primary" type="button" disabled={disabled || stock.isLoading || !!stock.error || stale}
+      onClick={undo}>{t("Confirm reversal")}</button></footer>
+  </>
+}
+
 export function UndoMovement({ householdId, userId, deviceId, operationId, summary, operation }: Scope & {
-  operationId: string; summary: string; operation: {
-    wine_id: string; source_location_id: string; destination_location_id: string | null; quantity: number
-  }
+  operationId: string; summary: string; operation: UndoTarget
 }) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
@@ -470,9 +497,7 @@ export function UndoMovement({ householdId, userId, deviceId, operationId, summa
       <p>{summary}</p>
       <small>{t("The original stays in activity. The reversal requires unchanged stock and access.")}</small>
       {failed && <p role="alert">{t("Not queued. Recheck stock, position and access.")}</p>}
-      <footer><button className="dinner-primary" type="button" disabled={busy || failed} onClick={() => void undo()}>
-        {t("Confirm reversal")}
-      </button></footer>
+      <UndoConfirmation householdId={householdId} operation={operation} disabled={busy || failed || !deviceId} undo={() => void undo()} />
     </Dialog>}
   </>
 }

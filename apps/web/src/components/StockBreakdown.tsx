@@ -2,7 +2,7 @@ import type { ProjectedHolding } from "../data/inventoryProjection"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedNumber } from "../i18n/formatting"
 
-type Breakdown = Pick<ProjectedHolding, "quantity" | "held_quantity" | "away_quantity" | "transit_quantity">
+type Breakdown = Pick<ProjectedHolding, "quantity" | "held_quantity" | "away_quantity" | "transit_quantity" | "recheck_required">
 
 export function stockBreakdown(row: Breakdown, language: "en" | "fr",
   t: (key: string, values?: Record<string, string>) => string) {
@@ -10,7 +10,7 @@ export function stockBreakdown(row: Breakdown, language: "en" | "fr",
   if (!(held || away || transit)) return ""
   const amount = (label: string, count: number) => t(label, { count: formatLocalizedNumber(count, language) })
   return [
-    amount("Available · {count}", row.quantity),
+    !row.recheck_required && amount("Available · {count}", row.quantity),
     held && amount("Reserved here · {count}", held),
     away && amount("Taken out · {count}", away),
     transit && amount("In transit · {count}", transit),

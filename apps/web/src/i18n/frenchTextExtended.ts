@@ -5,6 +5,7 @@ import { frenchTextRuntime } from "./frenchTextRuntime"
 export const frenchTextExtended: Readonly<Record<string, string>> = {
   ...frenchTextRuntime,
   ...frenchMovements,
+  "Wait for stock to refresh.": "En attente de l’actualisation du stock.",
   "Reversal pending": "Annulation en attente",
   "Finish this wine’s preparations and trips before merging it.": "Terminez les préparations et les trajets de ce vin avant de le fusionner.",
   "Available · {count}": "Disponibles · {count}",

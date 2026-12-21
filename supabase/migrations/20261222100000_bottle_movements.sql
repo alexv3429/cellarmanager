@@ -241,6 +241,7 @@ declare
   destination_formats int[];
   bottle_size int;
   variant jsonb;
+  count_identity jsonb;
   old_count int;
   reserved int;
   observed int:=(m->>'observed')::int;
@@ -256,11 +257,21 @@ declare
   allocation_after bigint;
   created_after bigint;
 begin
-  select format_ml,jsonb_build_array(vintage,color,format_ml) into bottle_size,variant
+  select format_ml,jsonb_build_array(vintage,color,format_ml),
+    jsonb_build_array(producer,cuvee,vintage,color,format_ml,appellation,area)
+    into bottle_size,variant,count_identity
     from public.wines where id=w and household_id=h
     and merged_into_wine_id is null for update;
   if not found then
     raise exception using errcode='P3001',message='WINE_CHANGED',detail='Check the original wine. It has changed.';
+  end if;
+
+  -- The locked wine is the only versioned object available at a never-used
+  -- position. Both adjustments and paired count transfers require evidence
+  -- captured at observation time. Refuse unstamped drafts as a normal receipt.
+  if ((k='COUNT' and not m ? 'label') or (k='MOVE' and m ? 'destination_revision'))
+    and m->'reviewed_identity' is distinct from count_identity then
+    raise exception using errcode='P3001',message='WINE_CHANGED',detail='Recheck the wine before counting this position.';
   end if;
 
   -- Inventory never follows a renamed position code or different wine ID.
@@ -494,7 +505,8 @@ begin
     or needs_parent<>(m ? 'allocation_id') or needs_parent<>(m ? 'allocation_revision')
     or (k='UNDO')<>(m ? 'undo_of')
     or m-array['source_revision','destination_revision','allocation_id','allocation_revision','expected',
-       'observed','reason','label','undo_of','dependencies','add_id']<>'{}'::jsonb
+       'observed','reason','label','undo_of','dependencies','add_id','reviewed_identity']<>'{}'::jsonb
+    or (m ? 'reviewed_identity' and not ((k='COUNT' and not m ? 'label') or (k='MOVE' and m ? 'destination_revision')))
     or (m ? 'dependencies' and jsonb_typeof(m->'dependencies')<>'array')
     or (k<>'COUNT' and m ?| array['expected','observed','label'])
     or length(m->>'reason')>256 or length(m->>'label')>256 then

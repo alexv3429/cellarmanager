@@ -137,6 +137,25 @@ it.each([
   expect(removals()).toHaveLength(1)
 })
 
+it("blocks an already open confirmation and excludes an unverified position from remaining bottles", async () => {
+  await render()
+  await click("#third .dinner-open")
+  const request = db.prepare(`insert into inventory_operations
+    (id,household_id,user_id,device_id,wine_id,source_location_id,operation_type,quantity,remove_reason,status,created_at_client)
+    values ('waiting','home','author','phone','first','c','REMOVE',3,'GIFTED','PENDING','2027-05-01') returning *`).get()
+  db.prepare(`insert into inventory_upload_receipts (id,household_id,user_id,device_id,status,error_code,request)
+    values ('waiting','home','author','phone','REJECTED','INSUFFICIENT_STOCK',?)`).run(JSON.stringify(request))
+  await render()
+  expect(document.querySelector<HTMLButtonElement>("dialog .dinner-open")?.disabled).toBe(true)
+  expect(document.querySelector("dialog")?.textContent).toContain("Wait for stock to refresh.")
+  expect(target.querySelector<HTMLButtonElement>("#third .dinner-open")?.disabled).toBe(true)
+  await act(async () => { document.querySelector("dialog")!.dispatchEvent(new Event("close")) })
+  await open("first")
+  expect(status()).toContain("awaiting sync")
+  expect(status()).not.toContain("elsewhere")
+  expect(removals()).toHaveLength(2)
+})
+
 it("preserves the filter and counts only accessible projected stock elsewhere after the last local bottle", async () => {
   db.exec(`insert into inventory_operations (id,household_id,wine_id,operation_type,quantity,source_location_id,status)
     values ('already-queued','home','first','REMOVE',1,'c','PENDING')`)

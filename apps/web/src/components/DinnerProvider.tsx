@@ -129,7 +129,7 @@ function OpeningReceipt({ householdId, opening, setOpenings, dismissed, latest }
   const { id } = opening
   const stock = useCellarStock(householdId, true, opening.wineId)
   const balances = stock.holdings.filter((item) => item.household_id === householdId &&
-    item.wine_id === opening.wineId && item.quantity > 0 &&
+    item.wine_id === opening.wineId && item.quantity > 0 && !item.recheck_required &&
     stock.locationsById.get(item.location_id)?.household_id === householdId)
   const elsewhere = failed || stock.error || stock.isLoading || balances.some((item) => item.location_id === opening.locationId)
     ? 0 : balances.reduce((sum, item) => sum + item.quantity, 0)

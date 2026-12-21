@@ -22,6 +22,7 @@ export interface AuthoritativeHolding {
   location_code: string
   quantity: number
   held_quantity?: number
+  writer_id?: string | null
   revision: number
 }
 
@@ -41,6 +42,8 @@ export interface BottleAllocation {
   revision: number
   updated_at: string
   pending?: boolean
+  writer_id?: string | null
+  recheck_required?: boolean
 }
 
 export interface Movement {
@@ -50,6 +53,7 @@ export interface Movement {
   allocation_revision?: number
   dependencies?: string[]
   add_id?: string
+  reviewed_identity?: readonly [string, string, number | null, string, number, string | null, string | null]
   expected?: number
   observed?: number
   reason?: string
@@ -92,10 +96,14 @@ export interface InventoryOperation {
   quantity: number
   status: string
   blocked?: boolean
+  refusal?: string | null
   created_at_client?: string
   movement?: Movement | null
   projection?: (Pick<Movement, "source_revision_after" | "destination_revision_after"> & {
     allocation_ids_before?: string[]
+    source_free_before?: number
+    destination_free_before?: number
+    owned_before?: number
   }) | null
 }
 
@@ -110,6 +118,7 @@ export interface ProjectedHolding extends Omit<AuthoritativeHolding, "quantity">
   away_quantity?: number
   transit_quantity?: number
   projected_revision?: number
+  recheck_required?: boolean
 }
 
 export const ownedQuantity = (row: ProjectedHolding) => row.owned_quantity ?? row.quantity
@@ -210,6 +219,14 @@ export function projectCellar(input: ProjectionInput) {
 
   for (const op of operations) {
     const { id, wine_id: wine, operation_type: action, quantity: q, movement: m } = op
+    // A terminal refusal can be saved before the matching checkpoint.
+    // Keep the last confirmed balance visible but do not offer stale stock.
+    if (op.refusal && ["STALE_REVISION", "INSUFFICIENT_STOCK", "WINE_CHANGED", "ALLOCATION_CHANGED", "INACTIVE_LOCATION"].includes(op.refusal)) {
+      const row = position(wine, op.source_location_id)
+      const allocation = m?.allocation_id && allocations.get(m.allocation_id)
+      if (allocation && allocation.revision === m?.allocation_revision) allocation.recheck_required = true
+      if (row && !m?.allocation_id && (m?.source_revision === undefined || row.revision <= m.source_revision)) row.recheck_required = true
+    }
     if (op.status === "REJECTED" || op.status === "STOPPED" || m?.dependencies?.some((d) => refused.has(d))) {
       refused.add(id)
       continue
@@ -233,24 +250,73 @@ export function projectCellar(input: ProjectionInput) {
     const allocation = m?.allocation_id ? allocations.get(m.allocation_id) : undefined
     if (op.household_id && [from, to, allocation].some((row) => row && row.household_id !== op.household_id)) continue
 
-    // A predicted revision can also be won by another device. If its new
-    // allocation arrives before its journal row, do not create an extra
-    // off-rack bottle. An allocation already present at submission is unrelated.
-    const revisionAdvanced = m?.allocation_id
-      ? allocation && m.allocation_revision !== undefined && allocation.revision > m.allocation_revision
-      : from && op.projection?.source_revision_after !== undefined && from.revision >= op.projection.source_revision_after
-    const competing = pending && revisionAdvanced && !allocations.has(id) && input.allocations?.some((a) =>
-      a.wine_id === wine && a.quantity > 0 && a.source_location_id === op.source_location_id &&
-      a.id !== m?.allocation_id && !localIds.has(a.id) && !op.projection?.allocation_ids_before?.includes(a.id))
-    if (pending && (op.blocked || competing)) {
-      refused.add(id)
-      pendingOperations.push({ ...op, blocked: true })
+    // A server stamp covers the whole operation, including the other leg
+    // filled by stockCheckpoints. A predicted revision is never a receipt.
+    if (pending && [from, to, allocation, allocations.get(id)].some(row => row?.writer_id === id)) {
+      pendingOperations.push(op)
       if (from) from.pending_operation_count++
+      if (to && action !== "DEPART") to.pending_operation_count++
       continue
     }
 
-    // A synchronized journal row and a holding can be observed in either
-    // order. Project a leg only until the corresponding revision is visible.
+    const sourceChanged = !!from && fences?.source_revision_after !== undefined && from.revision >= fences.source_revision_after
+    const targetChanged = !!to && fences?.destination_revision_after !== undefined && to.revision >= fences.destination_revision_after
+    const allocationChanged = !!allocation && m?.allocation_revision !== undefined && allocation.revision > m.allocation_revision
+    const competitor = (m?.allocation_id ? allocationChanged : sourceChanged) && !allocations.has(id) && input.allocations?.some((a) =>
+      a.wine_id === wine && a.quantity > 0 && a.source_location_id === op.source_location_id &&
+      a.id !== m?.allocation_id && !localIds.has(a.id) && !op.projection?.allocation_ids_before?.includes(a.id))
+
+    // Older checkpoints have no writer IDs. If a changed source cannot be
+    // this exact debit, or only an unrelated destination advanced, suppress
+    // the entire transfer and its dependents instead of projecting half.
+    const expectedDebit = op.projection?.source_free_before
+    const matchingDebit = from && !from.writer_id && expectedDebit !== undefined && from.authoritative_quantity === expectedDebit - q
+    const matchingTransfer = action === "MOVE" && sourceChanged && targetChanged && matchingDebit &&
+      !to?.writer_id && op.projection?.destination_free_before !== undefined &&
+      to?.authoritative_quantity === op.projection.destination_free_before + q
+    if (pending && matchingTransfer && !op.blocked && !competitor) {
+      // The old unstamped balance already contains both exact changes.
+      // Keep dependencies in order, but wait for the journal before new use.
+      pendingOperations.push(op)
+      if (from) from.pending_operation_count++
+      if (to) {
+        to.pending_operation_count++
+        to.recheck_required = true
+      }
+      continue
+    }
+    // Only an unstamped legacy snapshot can leave a debit with no
+    // allocation. A competing transfer will have moved the same units to
+    // another rack. Do not invent a second copy away from the cellar.
+    const offRackDebit = (action === "TAKE_OUT" || action === "DEPART") && matchingDebit &&
+      op.projection?.owned_before !== undefined && op.projection.owned_before - q ===
+        input.holdings.reduce((n, h) => n + (h.wine_id === wine ? h.quantity : 0), 0) +
+        (input.allocations ?? []).reduce((n, a) => n + (a.wine_id === wine && a.kind !== "HOLD" ? a.quantity : 0), 0)
+    const otherSource = sourceChanged && (!m?.allocation_id || allocation?.kind === "HOLD") &&
+      !allocations.has(id) && !offRackDebit
+    const newLabelEcho = action === "ADD" && !to?.writer_id && !!op.wine_producer &&
+      op.projection?.destination_free_before === 0 && to?.authoritative_quantity === q
+    const otherTarget = targetChanged && ["MOVE", "ARRIVE", "RETURN", "ADD"].includes(action) && !newLabelEcho
+    const insufficient = !m?.allocation_id && ["MOVE", "TAKE_OUT", "DEPART", "HOLD"].includes(action) &&
+      !offRackDebit && (!from || from.authoritative_quantity + from.pending_delta < q)
+    const missingAllocation = m?.allocation_id && !allocation
+    // An older queue has no base revision. Once a stamped writer has
+    // replaced that balance, wait for the journal before spending it.
+    const uncertainLegacy = !m && !fences && (from?.writer_id || to?.writer_id)
+    if (pending && (op.blocked || competitor || otherSource || otherTarget || insufficient ||
+        allocationChanged || missingAllocation || uncertainLegacy)) {
+      refused.add(id)
+      pendingOperations.push({ ...op, blocked: true })
+      if (from) {
+        from.pending_operation_count++
+        if (!sourceChanged && !m?.allocation_id) from.recheck_required = true
+      }
+      if (to && action !== "DEPART") to.pending_operation_count++
+      if (allocation && !allocationChanged) allocation.recheck_required = true
+      continue
+    }
+
+    // Only accepted operations have authoritative per-leg revision numbers.
     const changed = new Set<ProjectedHolding>()
     function apply(row: ProjectedHolding | undefined, after: number | undefined, free: number, held = 0) {
       if (!row || (after === undefined ? !pending : row.revision >= after)) return
@@ -311,6 +377,7 @@ export function projectCellar(input: ProjectionInput) {
         kind: action === "DEPART" ? "DEPART" : action === "HOLD" ? "HOLD" : "TAKE_OUT",
         destination_location_id: action === "DEPART" ? op.destination_location_id : null,
         quantity: q, revision: 1, updated_at: op.created_at_client ?? "", pending: true,
+        recheck_required: pending && sourceChanged && !allocations.has(id),
       })
       changed.add(from)
     }

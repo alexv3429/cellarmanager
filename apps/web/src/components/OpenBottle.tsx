@@ -30,7 +30,7 @@ export function OpenBottle({ holding: preview, describedBy, place, location, dev
   const snapshot = JSON.stringify([userId, deviceId, preview.household_id, preview.wine_id,
     preview.location_id, location?.id, location?.code, place, expected])
   const changed = reviewed !== null && reviewed !== snapshot
-  const unavailable = disabled || !deviceId || preview.quantity < 1 || busy ||
+  const unavailable = disabled || !deviceId || preview.recheck_required || preview.quantity < 1 || busy ||
     (location && (location.household_id !== preview.household_id || location.id !== preview.location_id ||
       location.code !== preview.location_code))
 
@@ -84,7 +84,8 @@ export function OpenBottle({ holding: preview, describedBy, place, location, dev
       <p className="opening-dialog__place"><strong>{place}</strong>
         <span>{preview.quantity} {valid && "→ " + (preview.quantity - quantity)}</span></p>
       {preview.quantity > 1 && <Quantity amount={amount} max={preview.quantity} setAmount={setAmount} disabled={busy} />}
-      {!busy && (unavailable || error || changed) && <p role="alert">{t(changed
+      {!busy && (unavailable || error || changed) && <p role="alert">{t(preview.recheck_required
+        ? "Wait for stock to refresh." : changed
         ? "Bottle or location changed. Check the updated details and confirm again."
         : "Stock or access changed. Check this position before trying again.")}</p>}
       <div>

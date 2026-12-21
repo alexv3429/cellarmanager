@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react"
 import { useQuery } from "@powersync/react"
+import { countIdentity, matchesCountIdentity, type CountIdentity } from "../data/countIdentity"
 import { physicalQuantity, type ProjectedHolding } from "../data/inventoryProjection"
 import { saveRackCountDraft, type QueueMovementInput } from "../data/powersync/inventoryOperations"
 import { matchesSearch } from "../data/searchFilters"
@@ -20,6 +21,7 @@ interface Observation {
   wineId: string
   revision: number
   expected: number
+  reviewedIdentity?: CountIdentity
   value: string
   label?: string
   requestId?: string
@@ -49,8 +51,20 @@ export function RackCount(props: CountProps) {
   return <Editor {...props} key={saved.membership} membership={saved.membership} initial={initial} />
 }
 
-function observation(wineId: string, locationId: string, row?: ProjectedHolding): Observation {
-  return { wineId, locationId, revision: row?.revision ?? 0, expected: row ? physicalQuantity(row) : 0, value: "" }
+function observation(wineId: string, locationId: string, wine?: WineCatalogEntry, row?: ProjectedHolding): Observation {
+  return {
+    wineId, locationId, revision: row?.revision ?? 0, expected: row ? physicalQuantity(row) : 0, value: "",
+    reviewedIdentity: wine && countIdentity(wine),
+  }
+}
+
+function ReviewedWine({ identity }: { identity: CountIdentity }) {
+  const { t } = useLanguage()
+  const [producer, cuvee, vintage, color, format_ml, appellation, area] = identity
+  return <details>
+    <summary>{t("Wine at the time of the count")}</summary>
+    <WineIdentity wine={{ producer, cuvee, vintage, color, format_ml, appellation, area }} />
+  </details>
 }
 
 function delta(entry: Observation) {
@@ -107,7 +121,7 @@ function Editor({ actor, stock, initialLocation, receipts, submit, membership, i
   }
   function add(wine?: WineCatalogEntry) {
     const id = wine?.id ?? crypto.randomUUID()
-    const line = observation(id, locationId, rowAt(id))
+    const line = observation(id, locationId, wine, rowAt(id))
     change(wine ? line : { ...line, label: cleanWineText(search) })
     setSearch("")
     setAdding(false)
@@ -115,7 +129,13 @@ function Editor({ actor, stock, initialLocation, receipts, submit, membership, i
   }
   function check(entry: Observation) {
     const row = rowAt(entry.wineId, entry.locationId)
-    if (!stock.locationsById.has(entry.locationId) || (!entry.label && !wines.has(entry.wineId))) return "Unavailable position"
+    const wine = wines.get(entry.wineId)
+    if (!stock.locationsById.has(entry.locationId) || (!entry.label && !wine)) return "Unavailable position"
+    if (row?.recheck_required) return "Wait for stock to refresh."
+    if (wine && !entry.label && !entry.reviewedIdentity) return "Recheck the wine for this older count."
+    if (wine && !entry.label && !matchesCountIdentity(wine, entry.reviewedIdentity)) {
+      return "Wine changed. Recheck this bottle."
+    }
     if (row?.pending_operation_count || stock.pendingNewWineIds.has(entry.wineId)) return "Wait for pending movements before counting."
     if ((row?.revision ?? 0) !== entry.revision || (row ? physicalQuantity(row) : 0) !== entry.expected) {
       return "Stock changed. Recheck this position."
@@ -132,13 +152,15 @@ function Editor({ actor, stock, initialLocation, receipts, submit, membership, i
   function renderRow(wineId: string) {
     const wine = wines.get(wineId)
     const row = rowAt(wineId)
-    const item = selected.get(wineId) ?? observation(wineId, locationId, row)
+    const current = observation(wineId, locationId, wine, row)
+    const item = selected.get(wineId) ?? current
     const changeBy = delta(item)
     const receipt = item.requestId && receipts.find(r => r.id === item.requestId)
     const settled = receipt && receipt.status === "ACCEPTED"
     const checking = !!item.requestId && (!receipt || receipt.status === "PENDING")
-    const issue = check(item)
-    const recheck = !settled && (item.requestId || issue === "Stock changed. Recheck this position.")
+    const issue = receipt && receipt.error_code === "WINE_CHANGED" ? "Wine changed. Recheck this bottle." : check(item)
+    const changed = issue === "Wine changed. Recheck this bottle." || issue === "Recheck the wine for this older count."
+    const recheck = !settled && (item.requestId || changed || issue === "Stock changed. Recheck this position.")
     const count = row ? physicalQuantity(row) : 0
     const signed = changeBy === null ? "" : (changeBy > 0 ? "+" : "") + changeBy
     const limited = location && changeBy && changeBy > 0 ?
@@ -150,19 +172,20 @@ function Editor({ actor, stock, initialLocation, receipts, submit, membership, i
     // A surplus already confirmed on its own cannot be reused as a transfer.
     const other = entries.find(peer => peer.wineId === wineId && peer.locationId === target?.id && peer.value !== "")
     const targetRow = target && rowAt(wineId, target.id)
-    const blockedTarget = target && ((targetRow?.revision ?? 0) !== found?.revision || targetRow?.pending_operation_count ||
+    const blockedTarget = target && (targetRow?.recheck_required || (targetRow?.revision ?? 0) !== found?.revision || targetRow?.pending_operation_count ||
       (other && (other.requestId || delta(other) !== -(changeBy ?? 0) || check(other))))
     const blocked = !actor.deviceId || !!issue || checking || !!item.requestId || !changeBy || !!limited?.blocked
-    const request = { ...actor, wineId, sourceLocationId: locationId, sourceRevision: item.revision, quantity: Math.abs(changeBy ?? 0) }
-    const current = observation(wineId, locationId, row)
+    const request = { ...actor, wineId, sourceLocationId: locationId, sourceRevision: item.revision,
+      reviewedIdentity: item.reviewedIdentity, quantity: Math.abs(changeBy ?? 0) }
     return <div key={wineId} className="movement-line">
       {wine ? <WineIdentity wine={wine} /> : <strong>{item.label ?? t("Wine unavailable")}</strong>}
+      {(changed || !wine) && item.reviewedIdentity && <ReviewedWine identity={item.reviewedIdentity} />}
       {!wine && item.label && <small>{t("Private label · 75 cl · identify later")}</small>}
       <div className="movement-balance">
         <span>{t("In rack")} · {count}{!!row?.held_quantity && " · " + t("Reserved here · {count}", { count: String(row.held_quantity) })}</span>
         <label className="movement-quantity">{t("Counted")}
           <input type="number" step={1} min={0} max={2147483647} inputMode="numeric"
-            disabled={!!item.requestId || !!recheck} value={item.value} placeholder="—"
+            disabled={!!item.requestId || !!recheck || row?.recheck_required} value={item.value} placeholder="—"
             onChange={event => {
               setFound(undefined)
               change({ ...item, value: event.target.value })
@@ -174,7 +197,7 @@ function Editor({ actor, stock, initialLocation, receipts, submit, membership, i
       {!settled && !checking && issue && <p role="alert">{t(issue)}</p>}
       {failure === wineId && <p role="alert">{t("Not queued. Recheck stock, position and access.")}</p>}
       {(recheck || settled) && !checking && <button type="button" className="movement-link"
-        disabled={!!row?.pending_operation_count || !wine && !item.label}
+        disabled={row?.recheck_required || !!row?.pending_operation_count || !wine && !item.label}
         onClick={() => change({ ...current, label: wine ? undefined : item.label })}>{t("Count again")}</button>}
       {!item.requestId && !issue && !!changeBy && <>
         {!!limited?.reason && <p role="alert">{t(limited.reason)}</p>}
@@ -199,8 +222,9 @@ function Editor({ actor, stock, initialLocation, receipts, submit, membership, i
             <option value="">{t("Select a destination location")}</option>
             {stock.locations.filter(otherRack => otherRack.id !== locationId).map(rack => {
               const limit = destinationLimit(rack, used.get(rack.id) ?? 0, [wine?.format_ml ?? 750], -changeBy)
-              return <option key={rack.id} value={rack.id} disabled={limit.blocked}>
-                {place(rack)}{limit.reason && " · " + t(limit.reason)}
+              const stale = rowAt(wineId, rack.id)?.recheck_required
+              return <option key={rack.id} value={rack.id} disabled={stale || limit.blocked}>
+                {place(rack)}{stale ? " · " + t("Wait for stock to refresh.") : limit.reason && " · " + t(limit.reason)}
               </option>
             })}
           </select></label>
@@ -231,7 +255,7 @@ function Editor({ actor, stock, initialLocation, receipts, submit, membership, i
       }}>{t(settled ? "Clear verified count" : "Clear observation")}</button>}
     </div>
   }
-  const eligible = adding && stock.wines.filter(w => !ids.has(w.id) && !stock.pendingNewWineIds.has(w.id) &&
+  const eligible = adding && stock.wines.filter(w => !ids.has(w.id) && !rowAt(w.id)?.recheck_required && !stock.pendingNewWineIds.has(w.id) &&
     matchesSearch([w.producer, w.cuvee, w.vintage, w.color, w.appellation, formatWineVolume(w.format_ml)], search))
   return <>
     <label>{t("Rack")}<select value={location ? locationId : ""} onChange={e => switchRack(e.target.value)}>

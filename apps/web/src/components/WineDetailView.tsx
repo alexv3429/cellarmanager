@@ -460,7 +460,7 @@ export function WineDetailView({
         <summary>{t("Understand these dates")}</summary>
         {maturityKey != null && <WineMaturityPanel
           stockVersion={JSON.stringify(holdings.map((row) => [row.location_id, row.quantity, row.revision, row.pending_delta]))}
-          stockPending={pendingOperations.length > 0}
+          stockPending={pendingOperations.length > 0 || holdings.some(row => row.recheck_required)}
           userId={userId}
           canManageCellar={canManageCellar}
           bottleCount={holdings.reduce((n, row) => n + row.quantity, 0)}

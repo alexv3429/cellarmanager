@@ -101,7 +101,7 @@ export function groupStock(
     const group = groups.get(row.wine_id) ?? { wine: row, positions: [], quantity: 0, available: 0 }
     group.positions.push(row)
     group.quantity += owned
-    group.available += row.quantity
+    if (!row.recheck_required) group.available += row.quantity
     groups.set(row.wine_id, group)
   }
 

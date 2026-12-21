@@ -26,6 +26,15 @@ const location: InventoryBrowseLocation = {
 }
 
 describe("inventory browsing", () => {
+  it("keeps last confirmed quantities visible but excludes unverified bottles from availability", () => {
+    const row = { ...holding, household_id: "family", wine_id: "one", id: "waiting", quantity: 2,
+      revision: 3, authoritative_quantity: 2, pending_delta: 0, pending_operation_count: 0, recheck_required: true }
+    const groups = (ready: boolean) => groupStock([row], new Map([[location.id, location]]),
+      { ...initialBrowse, cellarIds: [], ready }, () => "", () => true, "en")
+    expect(groups(false)).toMatchObject([{ quantity: 2, available: 0 }])
+    expect(groups(true)).toEqual([])
+  })
+
   it("counts unavailable stock at its origin and keeps peak suggestions within scope", () => {
     const row = { ...holding, household_id: "family", wine_id: "one", id: "in-use",
       cuvee: "Stone River", producer: "Greengate", vintage: null, format_ml: 375, quantity: 0,

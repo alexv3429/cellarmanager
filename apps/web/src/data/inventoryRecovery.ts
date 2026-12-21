@@ -113,7 +113,12 @@ export function describeInventoryRejection(code: string | null): { title: string
     explanation: "This action depends on an earlier change that was not accepted.",
     nextStep: "Review the affected position before trying again.",
   }
-  if (code === "STALE_REVISION" || code === "ALLOCATION_CHANGED" || code === "WINE_CHANGED") return {
+  if (code === "WINE_CHANGED") return {
+    title: "Wine changed",
+    explanation: "The original wine could not be verified.",
+    nextStep: "Check the wine and its format before trying again.",
+  }
+  if (code === "STALE_REVISION" || code === "ALLOCATION_CHANGED") return {
     title: "Stock changed",
     explanation: "The quantity or allocation changed.",
     nextStep: "Check the remaining bottles before trying again.",

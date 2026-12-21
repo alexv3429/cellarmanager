@@ -11,6 +11,7 @@ import {
 } from "vitest"
 
 import { PowerSyncConnector } from "./PowerSyncConnector"
+import { matchesReviewedInventoryRequest } from "../inventoryRecovery"
 
 const supabaseMocks = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -44,6 +45,7 @@ function createDatabase(
   crud: ReturnType<typeof putOperation>[],
 ) {
   const complete = vi.fn(async () => undefined)
+  const execute = vi.fn()
 
   const transaction = {
     crud,
@@ -51,6 +53,7 @@ function createDatabase(
   }
 
   const database = {
+    execute,
     getOptional: vi.fn(async () => null),
     getNextCrudTransaction: vi.fn(
       async () => transaction,
@@ -60,7 +63,19 @@ function createDatabase(
   return {
     database,
     complete,
+    execute,
   }
+}
+
+function receipt(id: string, status = "ACCEPTED", code: string | null = null) {
+  return {
+    data: [{ operation_id: id, operation_status: status, operation_error_code: code }],
+    error: null,
+  }
+}
+
+async function acceptOperation(_name: string, { p_operation_id }: { p_operation_id: string }) {
+  return receipt(p_operation_id)
 }
 
 const commonData = {
@@ -77,7 +92,7 @@ describe("PowerSync inventory upload", () => {
     const data = { ...commonData, operation_type: "REMOVE", source_location_id: "a", destination_location_id: null, remove_reason: "DRANK" }
     const { database, complete } = createDatabase([putOperation("reviewed", data), putOperation("next", { ...data, household_id: "other-household" })])
     vi.mocked(database.getOptional).mockResolvedValueOnce({ status, request: JSON.stringify({ id: "reviewed", ...data }) })
-    supabaseMocks.rpc.mockResolvedValue({ data: null, error: null })
+    supabaseMocks.rpc.mockResolvedValue(receipt("next"))
     await new PowerSyncConnector().uploadData(database)
     expect(supabaseMocks.rpc).toHaveBeenCalledExactlyOnceWith("apply_inventory_operation", expect.objectContaining({ p_operation_id: "next", p_household_id: "other-household" }))
     expect(complete).toHaveBeenCalledTimes(1)
@@ -112,7 +127,7 @@ describe("PowerSync inventory upload", () => {
         wine_area: "Nord", wine_appellation: "Rives", wine_selection: JSON.stringify(selection),
       })])
       const upload = new PowerSyncConnector()
-      supabaseMocks.rpc.mockRejectedValueOnce(new TypeError("receipt lost")).mockResolvedValue({ data: [], error: null })
+      supabaseMocks.rpc.mockRejectedValueOnce(new TypeError("receipt lost")).mockResolvedValue(receipt("intention"))
       await expect(upload.uploadData(database)).rejects.toThrow("receipt lost")
       expect(complete).not.toHaveBeenCalled()
       await upload.uploadData(database)
@@ -126,12 +141,9 @@ describe("PowerSync inventory upload", () => {
   )
 
   it("uploads ADD MOVE and REMOVE before completing the transaction", async () => {
-    supabaseMocks.rpc.mockResolvedValue({
-      data: null,
-      error: null,
-    })
+    supabaseMocks.rpc.mockImplementation(acceptOperation)
 
-    const { database, complete } = createDatabase([
+    const { database, complete, execute } = createDatabase([
       putOperation("operation-add", {
         ...commonData,
         operation_type: "ADD",
@@ -227,6 +239,7 @@ describe("PowerSync inventory upload", () => {
     )
 
     expect(complete).toHaveBeenCalledTimes(1)
+    expect(execute).not.toHaveBeenCalled()
   })
 
   it("leaves a failed transaction incomplete so PowerSync can retry it", async () => {
@@ -237,10 +250,7 @@ describe("PowerSync inventory upload", () => {
           message: "temporarily unavailable",
         },
       })
-      .mockResolvedValueOnce({
-        data: null,
-        error: null,
-      })
+      .mockResolvedValueOnce(receipt("operation-retry"))
 
     const { database, complete } = createDatabase([
       putOperation("operation-retry", {
@@ -285,14 +295,10 @@ describe("PowerSync inventory upload", () => {
   })
 
   it("continues past a terminal stock rejection and acknowledges the whole uploaded batch", async () => {
-    const receipt = (id: string, status: string, code: string | null) => ({
-      data: [{ operation_id: id, operation_status: status, operation_error_code: code }],
-      error: null,
-    })
     supabaseMocks.rpc
       .mockResolvedValueOnce(receipt("last-bottle", "REJECTED", "INSUFFICIENT_STOCK"))
       .mockResolvedValueOnce(receipt("unrelated-move", "ACCEPTED", null))
-    const { database, complete } = createDatabase([
+    const { database, complete, execute } = createDatabase([
       putOperation("last-bottle", {
         ...commonData, operation_type: "REMOVE", source_location_id: "location-a",
         destination_location_id: null, remove_reason: "DRANK",
@@ -307,17 +313,60 @@ describe("PowerSync inventory upload", () => {
 
     expect(supabaseMocks.rpc.mock.calls.map(([, args]) => args.p_operation_id))
       .toEqual(["last-bottle", "unrelated-move"])
+    expect(execute).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("inventory_upload_receipts"), [
+      "last-bottle", "household-1", "user-1", "device-1", "REJECTED", "INSUFFICIENT_STOCK", expect.any(String), expect.any(String),
+    ])
+    expect(execute).toHaveBeenCalledBefore(complete)
     expect(complete).toHaveBeenCalledTimes(1)
   })
 
+  const newWine = {
+    ...commonData, operation_type: "ADD", destination_location_id: "south",
+    wine_producer: "Hill Farm", wine_cuvee: "Cloud", wine_vintage: 2020, wine_color: "red",
+    wine_format_ml: 750, wine_appellation: "Ridge", wine_area: "North",
+  }
+  const legacyMove = { ...commonData, operation_type: "MOVE", source_location_id: "north", destination_location_id: "south" }
+  describe.each([
+    ["apply_inventory_operation", legacyMove],
+    ["apply_add_inventory_operation", newWine],
+    ["apply_contextual_inventory_add", { ...newWine, wine_selection: JSON.stringify({ deferred: true }) }],
+  ] as const)("%s", (rpc, data) => {
+    it.for([
+      null, [], receipt("other", "REJECTED").data, receipt("queued", "PENDING").data,
+      [...receipt("queued").data, ...receipt("other").data],
+    ])("keeps an unconfirmed response queued (%j)", async (result) => {
+      const { database, complete, execute } = createDatabase([putOperation("queued", data)])
+      supabaseMocks.rpc.mockResolvedValue({ data: result, error: null })
+      await expect(new PowerSyncConnector().uploadData(database)).rejects.toThrow("Unconfirmed")
+      expect(supabaseMocks.rpc).toHaveBeenCalledWith(rpc, expect.anything())
+      expect(execute).not.toHaveBeenCalled()
+      expect(complete).not.toHaveBeenCalled()
+    })
+
+    it("records the exact refused request before completion and resumes safely if local persistence fails", async () => {
+      const { database, complete, execute } = createDatabase([putOperation("queued", data)])
+      supabaseMocks.rpc.mockResolvedValue(receipt("queued", "REJECTED", "USER_CANCELLED"))
+      execute.mockRejectedValueOnce(new Error("Local write failed"))
+      const connector = new PowerSyncConnector()
+      await expect(connector.uploadData(database)).rejects.toThrow("Local write failed")
+      expect(complete).not.toHaveBeenCalled()
+      await connector.uploadData(database)
+      expect(supabaseMocks.rpc.mock.calls[0]).toEqual(supabaseMocks.rpc.mock.calls[1])
+      expect(execute).toHaveBeenLastCalledWith(expect.stringContaining("inventory_upload_receipts"), [
+        "queued", "household-1", "user-1", "device-1", "STOPPED", "USER_CANCELLED", expect.any(String), expect.any(String),
+      ])
+      expect(matchesReviewedInventoryRequest(execute.mock.calls[1][1][6], "queued", data)).toBe(true)
+      expect(complete).toHaveBeenCalledOnce()
+    })
+  })
+
   it("replays an interrupted partial batch with identical UUIDs and payloads before uploading the remaining operation", async () => {
-    const accepted = { data: [{ operation_status: "ACCEPTED" }], error: null }
     // The second request may have committed, but its response was lost. The
     // real database acceptance suite separately proves replay is idempotent.
     supabaseMocks.rpc
-      .mockResolvedValueOnce(accepted)
+      .mockResolvedValueOnce(receipt("first"))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-      .mockResolvedValue(accepted)
+      .mockImplementation(acceptOperation)
     const crud = ["first", "lost-response", "remaining"].map((id) => putOperation(id, {
       ...commonData, operation_type: "MOVE", source_location_id: "location-a",
       destination_location_id: "location-b", remove_reason: null,

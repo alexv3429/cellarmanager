@@ -54,7 +54,9 @@ returns text language sql as $$
     'operation_type',k,'wine_id',pg_temp.b(wine),'source_location_id',pg_temp.b(src),
     'destination_location_id',case when dst is not null then pg_temp.b(dst) end,'quantity',q,
     'created_at_client','2026-09-11T13:41:00Z','remove_reason',reason,
-    'movement',extra||case when allocation is not null then
+    'movement',extra||case when k='COUNT' then
+      jsonb_build_object('reviewed_identity',jsonb_build_array('Alder Grove','Stone Lane',2022,'white',750,'Silver Coast','Moorlands'))
+      else '{}'::jsonb end||case when allocation is not null then
       jsonb_build_object('allocation_id',pg_temp.b(allocation),'allocation_revision',rev)
       when rev is not null then jsonb_build_object('source_revision',rev) else '{}'::jsonb end))
 $$;

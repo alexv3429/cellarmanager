@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { AppSchema } from "../data/powersync/AppSchema"
 import { MovementLinks, MovementSheet, type MovementIntent, PositionActions, UndoMovement } from "./MovementSheet"
+import { StockBreakdown } from "./StockBreakdown"
 import { useCellarStock } from "./useCellarStock"
 
 // Use real queries, projections, local draft storage and queue writes. A
@@ -43,6 +44,7 @@ function Stock({ userId = actor.userId, owner = true }: { userId?: string; owner
   return <>
     <MovementLinks allocations={allocations} launch={launch} count={owner} locationId="north" />
     {owner && holdings.map(row => <div data-row={row.id} key={row.id}>
+      <StockBreakdown row={row} />
       <PositionActions row={row} location={locationsById.get(row.location_id)!} {...session}
         describedBy="name" launch={launch}><span /></PositionActions>
     </div>)}
@@ -53,6 +55,14 @@ function Stock({ userId = actor.userId, owner = true }: { userId?: string; owner
 const render = (userId?: string, owner?: boolean) => act(async () => root.render(<Stock key={userId} userId={userId} owner={owner} />))
 const close = () => act(async () => host.querySelector<HTMLButtonElement>("dialog header button")!.click())
 const actions = () => db.prepare("select * from inventory_operations order by rowid").all()
+// The server refused an older device write. Its replacement snapshot is still in flight.
+function stalePosition(locationId = "north") {
+  const request = db.prepare(`insert into inventory_operations
+    (id,household_id,user_id,device_id,wine_id,operation_type,source_location_id,quantity,remove_reason,status,created_at_client)
+    values ('waiting','h','owner','phone','a','REMOVE',?,1,'GIFTED','PENDING','2027-05-01') returning *`).get(locationId)
+  db.prepare(`insert into inventory_upload_receipts (id,household_id,user_id,device_id,status,error_code,request)
+    values ('waiting','h','owner','phone','REJECTED','INSUFFICIENT_STOCK',?)`).run(JSON.stringify(request))
+}
 function button(text: string, scope = "dialog") {
   const b = [...host.querySelectorAll<HTMLButtonElement>(scope + " button")].find(b => b.textContent!.includes(text))
   expect(b, text).toBeTruthy()
@@ -153,6 +163,72 @@ it("keeps unavailable bottles visible to a reader without a stock action", async
   expect(host.querySelector("dialog fieldset button")).toBeNull()
 })
 
+it("blocks a stale destination for this wine only, even after a destination was selected", async () => {
+  await click("Move", "[data-row=one]")
+  await edit("select", "south")
+  stalePosition("south")
+  await render()
+  expect(text()).toContain("Wait for stock to refresh.")
+  expect(button("Confirm move").disabled).toBe(true)
+  await close()
+  await click("Move", "[data-row=two]")
+  await edit("select", "south")
+  expect(button("Confirm move").disabled).toBe(false)
+  expect(actions()).toHaveLength(1)
+})
+
+it("blocks a selected allocation when its original position becomes stale, and respects a demotion", async () => {
+  db.exec(`insert into bottle_allocations(id,household_id,wine_id,source_location_id,kind,quantity,revision)
+    values('away','h','a','north','TAKE_OUT',1,1)`)
+  await render()
+  await click("Set aside & in transit", ".movement-links")
+  await click("Open or put back")
+  expect(button("Confirm opening").disabled).toBe(false)
+  expect(host.querySelector("[data-row=one]")!.textContent).toContain("Available · 1")
+  stalePosition()
+  await render()
+  expect(host.querySelector("[data-row=one]")!.textContent).not.toContain("Available · 1")
+  expect(host.querySelector("[data-row=one]")!.textContent).toContain("Taken out · 1")
+  expect(text()).not.toContain("Confirm opening")
+  await click("Back to all bottles")
+  expect(text()).toContain("Wait for stock to refresh.")
+  expect(text()).not.toContain("Open or put back")
+  db.exec("update inventory_operations set status='REJECTED'; update household_members set role='member' where user_id='owner'")
+  await render(undefined, false)
+  expect(text()).toContain("Taken out")
+  expect(host.querySelector("dialog fieldset button")).toBeNull()
+  expect(actions()).toHaveLength(1)
+})
+
+it("protects open count forms and count transfers while a stock checkpoint is missing", async () => {
+  await click("Count a rack", ".movement-links")
+  await edit("input", "0")
+  await click("Found elsewhere")
+  await edit("select", "south", 1)
+  stalePosition("south")
+  await render()
+  expect(button("Confirm move").disabled).toBe(true)
+  await edit("select", "south")
+  expect(field("input").disabled).toBe(true)
+  expect(text()).toContain("Wait for stock to refresh.")
+  db.exec("update inventory_operations set status='REJECTED'")
+  await render()
+  expect(field("input").disabled).toBe(false)
+  expect(actions()).toHaveLength(1)
+})
+
+it("blocks a reversal when the destination becomes stale after opening its confirmation", async () => {
+  const show = () => act(async () => root.render(<UndoMovement {...actor} operationId="original" summary="A misplaced bottle"
+    operation={{ wine_id: "a", source_location_id: "north", destination_location_id: "south", quantity: 1 }} />))
+  await show()
+  await click("Undo", "section")
+  stalePosition("south")
+  await show()
+  expect(text()).toContain("Wait for stock to refresh.")
+  expect(button("Confirm reversal").disabled).toBe(true)
+  expect(actions()).toHaveLength(1)
+})
+
 it("checks actual format and hard limits while keeping advisory slots reachable", async () => {
   await click("Move", "[data-row=one]")
   await edit("select", "full")
@@ -201,7 +277,8 @@ it("makes an exact, paired move from saved shortages and surpluses", async () =>
   expect(actions()[0]).toMatchObject({
     operation_type: "MOVE", source_location_id: "north", destination_location_id: "south", quantity: 1,
   })
-  expect(JSON.parse(String(actions()[0].movement))).toMatchObject({ source_revision: 3, destination_revision: 4 })
+  expect(JSON.parse(String(actions()[0].movement))).toMatchObject({ source_revision: 3, destination_revision: 4,
+    reviewed_identity: ["Grey Hill", "Evening", 2018, "red", 500, null, null] })
   await edit("select", "south")
   expect(text()).toContain("Pending sync")
   expect(text()).not.toContain("Confirm adjustment")
@@ -217,6 +294,55 @@ it("blocks a stale count despite an unchanged total and protects in-place holds"
   await click("Count again")
   await edit("input", "0")
   expect(text()).toContain("Resolve the bottles reserved here first.")
+  expect(actions()).toHaveLength(0)
+})
+
+it("keeps the original count and requires a fresh observation only for the edited wine", async () => {
+  await click("Count a rack", ".movement-links")
+  await edit("input", "0")
+  await click("Found another wine")
+  await click("Token", ".movement-picker")
+  await edit("input", "2", 2)
+  await close()
+  db.exec("update wines set vintage=2016, color='white', format_ml=750 where id='c'")
+  await click("Count a rack", ".movement-links")
+  expect(text()).toContain("Wine changed. Recheck this bottle.")
+  expect(text()).toContain("2025")
+  expect(text()).toContain("2016")
+  expect(field("input", 2).value).toBe("2")
+  expect(field("input", 2).disabled).toBe(true)
+  expect(field("input").value).toBe("0")
+  await click("Confirm adjustment")
+  expect(actions().map(row => row.wine_id)).toEqual(["a"])
+  await click("Count again")
+  expect(field("input", 2).value).toBe("")
+  expect(text()).not.toContain("Wine changed")
+  await edit("input", "1", 2)
+  await click("Confirm adjustment")
+  expect(actions().map(row => row.wine_id)).toEqual(["a", "c"])
+  expect(JSON.parse(String(actions()[1].movement))).toMatchObject({
+    source_revision: 0, expected: 0, observed: 1, reviewed_identity: ["Station", "Token", 2016, "white", 750, null, null],
+  })
+  db.exec("update inventory_operations set status='REJECTED',error_code='WINE_CHANGED' where wine_id='c'")
+  await close()
+  await click("Count a rack", ".movement-links")
+  expect(text()).toContain("Wine changed. Recheck this bottle.")
+  expect(field("input", 2).value).toBe("1")
+  expect(field("input", 2).disabled).toBe(true)
+  expect(text()).toContain("Pending sync")
+})
+
+it("keeps observations from an older draft but never stamps them from the current wine", async () => {
+  await click("Count a rack", ".movement-links")
+  await edit("input", "0")
+  await close()
+  db.exec("update rack_count_drafts set content=json_remove(content,'$.entries[0].reviewedIdentity')")
+  await click("Count a rack", ".movement-links")
+  expect(text()).toContain("Recheck the wine for this older count.")
+  expect(field("input").value).toBe("0")
+  expect(text()).not.toContain("Confirm adjustment")
+  await click("Count again")
+  expect(field("input").value).toBe("")
   expect(actions()).toHaveLength(0)
 })
 
