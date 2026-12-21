@@ -1,5 +1,23 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-21 — Bottle movements, PR #249
+
+**Gate 1, owner-facing behavior.** The cellar and maturity tracker retain
+sealed bottles while a preparation or trip is open. The pairing and placement
+readers use free units at the actual eligible position. Setting aside a bottle
+does not edit its maturity estimate, reference link, provenance or override.
+This change leaves the Gate 5 reference coverage decision intact.
+
+**Evidence and dependencies.** The [database read checks](../supabase/tests/database/bottle_availability.test.sql)
+verify a stable maturity decision version, a fall in the placement total and
+promotion of the next wine before a one-result pairing limit. Local browser
+checks showed the scoped suggestion disappear on hold and return on release.
+Apply both movement migrations, verify the allocation stream and update the
+web reader in the [documented order](bottle-movements.md). An older reader
+cannot locate off-rack allocations. Restore a compatible reader and reconcile
+pending requests before downgrading. Hosted replication remains unverified.
+Gate status, live advice, production access and deployment remain unchanged.
+
 ## 2026-12-21 — Trouver et relier, review candidate
 
 **Gate 5 integration.** A documentary receipt, an authorization and a
@@ -2788,6 +2806,7 @@ meaningful. At minimum, each update must:
 
 | Date / change | Gate and decision | Evidence / remaining risk |
 | --- | --- | --- |
+| 2026-12-21 · PR #249 | Gate 1 integration of availability into dinner, tracking and placement. No gate closure or live change. | [Read checks](../supabase/tests/database/bottle_availability.test.sql) cover scope and maturity. [Recovery](bottle-movements.md) requires the allocation stream and a compatible reader. |
 | 2026-11-12 · PR #231 profile alias matching | Gate 4 remains in progress. Four independently identified Mas de Daumas Gassac red 750 ml vintages (2011, 2012, 2013, 2015) were added as editorial estimates to unpublished draft 2, now 30 windows; the producer does not publish these three exact milestones. No window was published and no household wine was changed. | The linked migration, applied after a fresh backup, restored-copy rehearsal and green CI, lets a reviewed release be found by an exact profile alias while retaining identity and ambiguity checks. Aliases on cuvées with name history are withheld pending vintage-specific review; historical 2008 Daumas geography is not assumed to be the same as 2011–15. Forty-six identity-batch assertions passed; 4 Daumas cards now resolve to reviewed releases. The restored-copy draft matched 54/804 cards, not live coverage. The Bourgogne Aligoté conflict remains unresolved and prevents blind publication. |
 | 2026-11-04 · draft PR #231 consolidated-base intake and reconciliation | Gate 4 format validation, complete old-row audit reconciliation and protected-copy coverage measurement. Optional blank descriptions are normalized for validation and import; no linked database, permission, date, publication or household state changed. | [Intake audit](drinking-window-final-producer-base-intake-2026-11-04.md): 46/46 native validation; all 345 omissions classified; 2022 Bret dates independently supported by retailer, 2024 unresolved; corrected 97/802 new textual exact candidates and 104 older-only candidates. Actual shared-profile coverage remains zero; curator evidence/identity review and appellation/region profiles remain open. |
 | 2026-10-22 · PR #201 | Establish this tracked release plan and CI update guard. All delivery gates remain open. No live advice or database state changes. | Existing merged implementation and draft are described above; CI proves a plan update accompanies future relevant PRs, but cannot judge its quality. |
