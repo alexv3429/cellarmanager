@@ -85,7 +85,8 @@ export function HoldingsView({
   const { holdings, locations, locationsById, wines, winesLoading, winesError,
     pendingNewWineIds, pendingOperations, isLoading, error } = useCellarStock(householdId, canManageInventory)
   const { cellarIds, setCellarIds, browse, setBrowse, returnId, setReturnId, lastOpening } = useDinner()
-  const { maturityByWineId, loading, error: maturityError, refresh } = useMaturityOverview(householdId, isOnline, userId)
+  const { maturityByWineId, loading, error: maturityError, refresh } =
+    useMaturityOverview(householdId, isOnline, userId, { wines, holdings, isLoading })
   const [showAdd, setShowAdd] = useState(false)
   const [showTools, setShowTools] = useState(false)
   function update(patch: Partial<InventoryBrowseState>) {

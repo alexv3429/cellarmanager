@@ -1,6 +1,7 @@
 import {
   type FormEvent,
   useEffect,
+  useEffectEvent,
   useMemo,
   useState,
 } from "react"
@@ -20,7 +21,7 @@ import {
   type PairingVerdict,
 } from "../data/winePairing"
 import { MaturityBadge } from "./MaturityBadge"
-import { useMaturityDate, useMaturityRevision, useMaturitySnapshot } from "./useMaturity"
+import { useMaturityDate, useMaturityRevision, useMaturitySnapshot, useMaturityWines } from "./useMaturity"
 import { useDinner } from "./DinnerContext"
 import { DishSearch } from "./DishSearch"
 import { CellarPicker } from "./CellarPicker"
@@ -251,6 +252,7 @@ export function PairingView({
     useState(false)
   const { cellarIds } = useDinner()
   const stock = useCellarStock(householdId, canManageInventory)
+  const { inputs } = useMaturityWines(householdId, userId, active ? stock : {})
   const date = useMaturityDate()
   const revision = useMaturityRevision()
   const { cached, beginRead, remember, rejectRead, shared } = useMaturitySnapshot(householdId, userId)
@@ -273,22 +275,29 @@ export function PairingView({
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
-  const scopeAvailable = !stock.isLoading && !stock.error && cellarIds.every((id) =>
-    stock.locations.some((location) => location.cellar_id === id))
   // A wine edit can change the ranking without a stock revision. Pending removals
   // immediately hide unavailable positions without widening the search.
-  const stockVersion = useMemo(() => JSON.stringify(stock.holdings
-    .filter((row) => row.authoritative_quantity > 0 &&
+  const stockVersion = useMemo(() => {
+    const selected = stock.holdings.filter((row) => row.authoritative_quantity > 0 &&
       (!cellarIds.length || cellarIds.includes(stock.locationsById.get(row.location_id)?.cellar_id ?? "")))
-    .map((row) => [row.wine_id, row.location_id, row.revision, row.authoritative_quantity,
-      row.cuvee, row.producer, row.vintage, row.format_ml, row.color, row.sweetness_category, row.appellation, row.area])),
-  [stock.holdings, stock.locationsById, cellarIds])
+    if (selected.some((row) => inputs.get(row.wine_id) === null)) return null
+    return JSON.stringify(selected.map((row) => [row.wine_id, row.location_id, row.revision,
+      row.authoritative_quantity, inputs.get(row.wine_id)]))
+  }, [stock.holdings, stock.locationsById, cellarIds, inputs])
+  const scopeAvailable = stockVersion !== null && !stock.isLoading && !stock.error && cellarIds.every((id) =>
+    stock.locations.some((location) => location.cellar_id === id))
   const key = JSON.stringify([userId, householdId, cellarIds, submitted, date, revision, stockVersion, limit, attempt])
   const result = active && scopeAvailable && response?.key === key ? response.value : null
   const failed = failedSearch === key
   const isSearching = saving || Boolean(active && isOnline && submitted && scopeAvailable && !result && !failed)
   const matches = useMemo(() => result ? livePairings(result.suggestions, stock.holdings, stock.locationsById, cellarIds) : [],
     [result, stock.holdings, stock.locationsById, cellarIds])
+  const rememberMatches = useEffectEvent((value: PairingResult, ticket: number) => {
+    // Apply the same identity checks before publishing to the shared cache
+    // as when rendering a suggestion. The server and local stock can differ.
+    const live = livePairings(value.suggestions, stock.holdings, stock.locationsById, cellarIds)
+    remember(live.flatMap(({ suggestion }) => suggestion.maturity ? [suggestion.maturity] : []), ticket)
+  })
   // A changed scope starts a new server ranking. Late responses may never
   // restore an older selection, even if they arrive after a second search.
   useEffect(() => {
@@ -301,7 +310,7 @@ export function PairingView({
         if (value.suggestions.some((wine) => wine.maturity?.asOfDate !== date)) {
           throw new Error("Incomplete pairing results")
         }
-        remember(value.suggestions.flatMap((wine) => wine.maturity ? [wine.maturity] : []), ticket)
+        rememberMatches(value, ticket)
         setResponse({ key, value })
         setFailedSearch(null)
       }).catch((failure) => {
@@ -311,7 +320,7 @@ export function PairingView({
         setFailedSearch(key)
       })
     return () => { cancelled = true }
-  }, [active, isOnline, submitted, householdId, cellarIds, key, date, scopeAvailable, limit, beginRead, remember, rejectRead])
+  }, [active, isOnline, submitted, householdId, cellarIds, key, date, scopeAvailable, limit, beginRead, rejectRead])
 
   const selectedDish = useMemo(
     () => dishes.find((dish) => dish.key === selectedDishKey) ?? null,

@@ -33,6 +33,8 @@ export interface MemberCellarRow {
 // not become apparent stock in the Member's read-only view.
 const CELLAR_QUERY = `
   select w.id, w.producer, w.cuvee, w.vintage, w.color, w.sweetness_category,
+    w.country, w.classification, w.vineyard, w.grape_composition,
+    w.alcohol_percent, w.wine_reference_type, w.wine_reference_id,
     w.appellation, w.area, w.format_ml, coalesce(h.quantity, 0) as quantity,
     c.id as cellar_id, c.name as cellar_name, l.code as location_code
   from wines w
@@ -56,7 +58,8 @@ export function MemberCellarView({ userId, householdId, isOnline, onOpenWine }: 
   const { cellarIds } = useDinner()
   const [includeEmpty, setIncludeEmpty] = useState(false)
   const [visibleLimit, setVisibleLimit] = useState(30)
-  const { maturityByWineId, loading, error: adviceError } = useMaturityOverview(householdId, isOnline, userId)
+  const { maturityByWineId, loading, error: adviceError } =
+    useMaturityOverview(householdId, isOnline, userId, { wines: rows, isLoading })
 
   const wines = useMemo(() => {
     const grouped = new Map<string, { wine: MemberCellarRow; quantity: number; positions: MemberCellarRow[] }>()

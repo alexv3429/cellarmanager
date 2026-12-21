@@ -14,13 +14,36 @@ export function MaturityScope({ children }: { children: ReactNode }) {
   const [revision, setRevision] = useState(0)
   const sequence = useRef(0)
   const beginRead = useCallback(() => ++sequence.current, [])
+  const inputs = useRef(new Map<string, string | null>())
+  const forgetWines = useCallback((identity: string, ids: string[]) => {
+    const ticket = beginRead()
+    save((previous) => {
+      const current = previous?.identity === identity ? previous : emptySnapshot(identity, previous?.barrier ?? 0)
+      const rows = new Map(current.rows)
+      const reads = new Map(current.reads)
+      for (const id of ids) {
+        rows.delete(id)
+        // Keep a fence even if this wine's first response is still in flight.
+        reads.set(id, ticket)
+      }
+      return { ...current, rows, reads }
+    })
+  }, [beginRead])
+  const observe = useCallback((identity: string, wines: ReadonlyMap<string, string | null>) => {
+    const changed: string[] = []
+    for (const [id, key] of wines) {
+      if (inputs.current.has(id) && inputs.current.get(id) !== key) changed.push(id)
+      inputs.current.set(id, key)
+    }
+    if (changed.length) forgetWines(identity, changed)
+  }, [forgetWines])
   const invalidate = useCallback(() => {
     const barrier = beginRead()
     save((previous) => emptySnapshot(previous?.identity ?? "", barrier))
     setRevision((value) => value + 1)
   }, [beginRead])
-  const value = useMemo(() => ({ snapshot, save, revision, beginRead, invalidate }),
-    [snapshot, revision, beginRead, invalidate])
+  const value = useMemo(() => ({ snapshot, save, revision, beginRead, invalidate, observe, forgetWines }),
+    [snapshot, revision, beginRead, invalidate, observe, forgetWines])
   return <SnapshotContext.Provider value={value}>{children}</SnapshotContext.Provider>
 }
 

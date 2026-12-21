@@ -245,7 +245,7 @@ export function CatalogView({
   const [curationItemId, setCurationItemId] =
     useState<string | null>(null)
   const { maturityByWineId, loading: maturityLoading, error: maturityError, refresh } =
-    useMaturityOverview(householdId, isOnline, userId)
+    useMaturityOverview(householdId, isOnline, userId, { wines, isLoading: catalogLoading })
   const maturityOverview = useMemo(() => [...maturityByWineId.values()], [maturityByWineId])
   const [researchInbox, setResearchInbox] =
     useState<ResearchInbox | null>(null)

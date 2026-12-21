@@ -1,5 +1,6 @@
 import { WineIdentity } from "./WineIdentity"
 import { WineMaturitySummary } from "./MaturityBadge"
+import { useMaturityWines } from "./useMaturity"
 import { useQuery } from "@powersync/react"
 import {
   type FormEvent,
@@ -143,6 +144,8 @@ export function WineDetailView({
     .sort((a, b) => Number(inScope(b)) - Number(inScope(a)))
   const elsewhere = positions.filter((row) => !inScope(row)).reduce((count, row) => count + row.quantity, 0)
   const wine = wines[0]
+  const { inputs, forgetWine } = useMaturityWines(householdId, userId, { wines, holdings })
+  const maturityKey = inputs.get(wineId)
 
   useEffect(() => {
     if (wine?.merged_into_wine_id) {
@@ -163,6 +166,10 @@ export function WineDetailView({
 
   const [isEditing, setIsEditing] = useState(false)
   const [identityRevision, setIdentityRevision] = useState(0)
+  function identityChanged() {
+    forgetWine(wineId)
+    setIdentityRevision((current) => current + 1)
+  }
   const [editProducer, setEditProducer] = useState("")
   const [editCuvee, setEditCuvee] = useState("")
   const [editVintage, setEditVintage] = useState("")
@@ -720,7 +727,7 @@ export function WineDetailView({
 
       <details className="window-details">
         <summary>{t("Understand these dates")}</summary>
-        <WineMaturityPanel
+        {maturityKey != null && <WineMaturityPanel
           stockVersion={JSON.stringify(holdings.map((row) => [row.location_id, row.quantity, row.revision, row.pending_delta]))}
           stockPending={pendingOperations.length > 0}
           userId={userId}
@@ -729,9 +736,9 @@ export function WineDetailView({
           referenceKnowledge={knowledgeItems}
           householdId={householdId}
           isOnline={isOnline}
-          key={`${wine.id}:${identityRevision}`}
+          key={`${wine.id}:${identityRevision}:${maturityKey}`}
           wineId={wine.id}
-        />
+        />}
       </details>
 
       {!isOnline ? (
@@ -1101,13 +1108,13 @@ export function WineDetailView({
             initialWineId={wine.id}
             isOnline={isOnline}
             key={wine.id}
-            onChanged={() => setIdentityRevision((current) => current + 1)}
+            onChanged={identityChanged}
             wines={[wine]}
           />
           <WineAgeingGroupReviewPanel
             isOnline={isOnline}
             key={wine.id}
-            onChanged={() => setIdentityRevision((current) => current + 1)}
+            onChanged={identityChanged}
             revision={identityRevision}
             wineId={wine.id}
           /></details>

@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react"
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import {
   LOCATION_STORAGE_PURPOSES,
@@ -207,6 +207,13 @@ function MaturityDetails({
 }: WineMaturityPanelProps & { date: string }) {
   const { language, t } = useLanguage()
   const { cached, shared, beginRead, rememberWine, rejectRead, invalidate } = useMaturitySnapshot(householdId, userId)
+  // An edit can finish after this panel has been replaced. Its response must
+  // not obtain a new read ticket for a different version of the same wine.
+  const activePanel = useRef(true)
+  useLayoutEffect(() => {
+    activePanel.current = true
+    return () => { activePanel.current = false }
+  }, [])
   const [details, setDetails] = useState<WineMaturity | null>(null)
   const latest = cached.get(wineId)
   const row = details?.effectiveMaturity
@@ -237,6 +244,7 @@ function MaturityDetails({
   }, [rememberWine, wineId])
 
   async function reloadAfterChange() {
+    if (!activePanel.current) return
     invalidate()
     setDetails(null)
     const ticket = beginRead()
@@ -369,6 +377,7 @@ function MaturityDetails({
         purpose,
         String(data.get("note") ?? ""),
       )
+      if (!activePanel.current) return
       invalidate()
       accept(next, beginRead())
       setMessage(t("Your manual window now takes priority."))
@@ -395,6 +404,7 @@ function MaturityDetails({
 
     try {
       const next = await clearWineMaturityOverride(wineId)
+      if (!activePanel.current) return
       invalidate()
       accept(next, beginRead())
       setMessage(t("Shared guidance is active again."))

@@ -78,6 +78,13 @@ const WINE_CATALOG_QUERY = `
     sweetness_category,
     appellation,
     area,
+    country,
+    classification,
+    vineyard,
+    grape_composition,
+    alcohol_percent,
+    wine_reference_type,
+    wine_reference_id,
     format_ml
   from wines
   where household_id = ?

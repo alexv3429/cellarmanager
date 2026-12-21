@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client"
 import { expect, it, vi } from "vitest"
 import { PairingView } from "./PairingView"
 import { DinnerProvider } from "./DinnerProvider"
+import { MaturityScope, WineMaturitySummary } from "./MaturityBadge"
 import { useCellarStock } from "./useCellarStock"
 import { getDinnerPairings, getPairingDishProfiles, setPairingPreference } from "../data/winePairing"
 
@@ -31,10 +32,74 @@ function ranked(place: string, limit: number) {
       wineId: row.wine_id, cuvee: row.cuvee, vintage: row.vintage, producer: row.producer, formatMl: row.format_ml,
       projectionId: row.wine_id, color: row.color, reasons: ["Reason"], cautions: [], scoreLabel: "Strong match",
       locations: [{ cellarId: place, locationId: place, quantity: 1, revision: 3 }],
-      maturity: { state: "ready", asOfDate: new Date().toISOString().slice(0, 10), bestEndYear: 2042 },
+      maturity: { wineId: row.wine_id, state: "ready", asOfDate: new Date().toISOString().slice(0, 10),
+        bestStartYear: 2020, bestEndYear: 2042 },
     })),
   } as Result
 }
+
+it("drops a changed wine's pairing and shared timing offline without losing the other wines", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  const delayed = Promise.withResolvers<Result>()
+  const current = ranked("Patio", 3)
+  const changed = current.suggestions[0]
+  changed.vintage = 2024
+  changed.maturity = { ...changed.maturity!, state: "hold", bestStartYear: 2043, bestEndYear: 2048 }
+  vi.mocked(getDinnerPairings).mockResolvedValueOnce(ranked("Patio", 3))
+    .mockReturnValueOnce(delayed.promise).mockResolvedValueOnce(ranked("Patio", 3)).mockResolvedValue(current)
+  const target = document.createElement("div")
+  document.body.appendChild(target)
+  const root = createRoot(target)
+  const identity = { householdId: "h", userId: "u" }
+  const render = (rows: typeof holdings, isOnline: boolean) => {
+    vi.mocked(useCellarStock).mockReturnValue({
+      holdings: rows, wines: rows.map((row) => ({ ...row, id: row.wine_id })),
+      locations, locationsById: new Map(locations.map((location) => [location.id, location])),
+    } as never)
+    return act(async () => root.render(<MaturityScope>
+      <DinnerProvider {...identity}>
+        <PairingView {...identity} active isOnline={isOnline} canManageInventory={false} onOpenWine={vi.fn()} />
+        <aside><WineMaturitySummary {...identity} wineId="Patio0" isOnline={isOnline} /></aside>
+        <footer><WineMaturitySummary {...identity} wineId="Patio1" isOnline={isOnline} /></footer>
+      </DinnerProvider>
+    </MaturityScope>))
+  }
+  const click = (selector: string) => act(async () => target.querySelector<HTMLButtonElement>(selector)!.click())
+  try {
+    await render(holdings, true)
+    await click('[role="combobox"]')
+    await click('[role="option"]')
+    expect(target.querySelector("aside")?.textContent).toContain("2020–2042")
+    await render(holdings, false)
+    await render(holdings, true)
+    expect(target.querySelector("#meal-wine-Patio0")?.textContent).toContain("2011")
+    const updated = holdings.map((row) => row.wine_id === changed.wineId ? { ...row, vintage: changed.vintage! } : row)
+    await render(updated, false)
+    expect(target.querySelector(".dinner-match")).toBeNull()
+    expect.soft(target.querySelector("aside .maturity-dot--pending")).toBeTruthy()
+    expect.soft(target.querySelector("aside")?.textContent).not.toContain("2020–2042")
+    expect(target.querySelector("footer .maturity-dot--ready time")).toBeTruthy()
+    expect(getDinnerPairings).toHaveBeenCalledTimes(2)
+
+    // Even a new request can return a suggestion for the previous vintage.
+    await render(updated, true)
+    expect(target.querySelector("#meal-wine-Patio0")).toBeNull()
+    expect.soft(target.querySelector("aside .maturity-dot--pending")).toBeTruthy()
+    await render(updated, false)
+    await render(updated, true)
+    await act(async () => delayed.resolve(ranked("Patio", 3)))
+    expect(target.querySelector("#meal-wine-Patio0")?.textContent).toContain("2024")
+    expect(target.querySelector(".dinner-match .maturity-dot--hold")).toBeTruthy()
+    expect(target.querySelector("aside")?.textContent).toContain("2043–2048")
+  } finally {
+    await act(async () => root.unmount())
+    target.remove()
+    vi.resetAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
 
 it("ranks only explicit dishes, ignores late scope responses and never reranks offline", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)

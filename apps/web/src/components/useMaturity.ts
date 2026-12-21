@@ -1,7 +1,9 @@
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useState,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState,
   type Dispatch, type SetStateAction,
 } from "react"
+import type { WineCatalogEntry } from "../data/wineCatalog"
+import type { ProjectedHolding } from "../data/inventoryProjection"
 
 import {
   getHouseholdMaturityOverview,
@@ -21,6 +23,8 @@ export const SnapshotContext = createContext<{
   revision: number
   beginRead: () => number
   invalidate: () => void
+  observe: (identity: string, wines: ReadonlyMap<string, string | null>) => void
+  forgetWines: (identity: string, ids: string[]) => void
   save: Dispatch<SetStateAction<Snapshot | null>>
 } | null>(null)
 
@@ -30,6 +34,54 @@ export function useMaturityRevision() {
 
 const empty = new Map<string, MaturityOverviewItem>()
 const standalone = () => 0
+
+type Wine = Omit<WineCatalogEntry, "household_id">
+type InventoryInputs = {
+  wines?: readonly Wine[]
+  holdings?: readonly ProjectedHolding[]
+  isLoading?: boolean
+}
+const noWines: Wine[] = []
+
+// These fields are present on both the balance and the catalogue row.
+function bottleInputs(wine: Omit<Wine, "id">) {
+  return [wine.producer, wine.cuvee, wine.vintage, wine.format_ml,
+    wine.color, wine.sweetness_category, wine.appellation, wine.area]
+}
+
+// The catalogue can change without a new wine ID or a stock movement.
+// Compare the local rows already used by the screen, before the next paint.
+export function useMaturityWines(
+  householdId: string, userId: string | undefined, { wines = noWines, holdings, isLoading }: InventoryInputs,
+) {
+  const { observe, forgetWines } = useContext(SnapshotContext) ?? {}
+  const identity = JSON.stringify([userId, householdId])
+  const inputs = useMemo(() => {
+    const keys = new Map<string, string | null>()
+    if (isLoading) return keys
+    const bottles = new Map<string, Wine>()
+    for (const wine of wines) {
+      bottles.set(wine.id, wine)
+      keys.set(wine.id, JSON.stringify([...bottleInputs(wine), wine.classification, wine.wine_reference_type,
+        wine.wine_reference_id, wine.country, wine.vineyard, wine.grape_composition,
+        wine.alcohol_percent, wine.merged_into_wine_id]))
+    }
+    // PowerSync may publish the two queries in either order. Do not attach
+    // advice to a mixed version of a bottle while they are converging.
+    for (const row of holdings ?? []) {
+      if (row.authoritative_quantity <= 0) continue
+      const catalog = bottles.get(row.wine_id)
+      if (!catalog) keys.set(row.wine_id, JSON.stringify(bottleInputs(row)))
+      else {
+        const values = bottleInputs(catalog)
+        if (bottleInputs(row).some((value, i) => (value ?? null) !== (values[i] ?? null))) keys.set(row.wine_id, null)
+      }
+    }
+    return keys
+  }, [wines, holdings, isLoading])
+  useLayoutEffect(() => { observe?.(identity, inputs) }, [observe, identity, inputs])
+  return { inputs, forgetWine: (id: string) => forgetWines?.(identity, [id]) }
+}
 
 export function emptySnapshot(identity: string, barrier: number): Snapshot {
   return { identity, rows: new Map(), reads: new Map(), barrier, lastRead: barrier }
@@ -113,21 +165,26 @@ export function useMaturityDate() {
   return date
 }
 
-export function useMaturityOverview(householdId: string, isOnline: boolean, userId?: string) {
+export function useMaturityOverview(
+  householdId: string, isOnline: boolean, userId?: string, stock: InventoryInputs = {},
+) {
+  const { inputs } = useMaturityWines(householdId, userId, stock)
+  const version = useMemo(() => stock.isLoading || [...inputs.values()].includes(null)
+    ? null : JSON.stringify([...inputs]), [inputs, stock.isLoading])
   const { cached, shared, remember, beginRead, rejectRead } = useMaturitySnapshot(householdId, userId)
   const [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision((value) => value + 1), [])
   const date = useMaturityDate()
   const settings = useMaturityRevision()
-  const request = useMemo(() => ({ householdId, userId, isOnline, revision, date, settings }),
-    [householdId, userId, isOnline, revision, date, settings])
+  const request = useMemo(() => ({ householdId, userId, isOnline, revision, date, settings, version }),
+    [householdId, userId, isOnline, revision, date, settings, version])
   const [resolved, setResolved] = useState<{
     request: typeof request
     rows: Map<string, MaturityOverviewItem> | null
   } | null>(null)
 
   useEffect(() => {
-    if (!request.isOnline) return
+    if (!request.isOnline || request.version === null) return
     let cancelled = false
     const ticket = beginRead()
     void getHouseholdMaturityOverview(request.householdId).then((items) => {
@@ -146,17 +203,17 @@ export function useMaturityOverview(householdId: string, isOnline: boolean, user
   const current = resolved?.request === request ? resolved : null
   const rows = current?.rows
   const visible = useMemo(() => {
-    if (!isOnline) return cached
+    if (!isOnline || !current) return cached
     if (!rows) return empty
     if (!shared) return rows
     // Undated legacy SQL responses are usable online only.
     const result = new Map(cached)
     for (const [id, row] of rows) if (!row.asOfDate && !result.has(id)) result.set(id, row)
     return result
-  }, [cached, isOnline, rows, shared])
+  }, [cached, isOnline, current, rows, shared])
   return {
     maturityByWineId: visible,
-    loading: isOnline && current === null,
+    loading: isOnline && current === null && !visible.size,
     error: isOnline && current?.rows === null,
     refresh,
   }

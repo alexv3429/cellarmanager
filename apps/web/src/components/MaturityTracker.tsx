@@ -39,8 +39,9 @@ export function MaturityTracker({ householdId, userId, canManageInventory, isOnl
 }) {
   const { t, language } = useLanguage()
   const { cellarIds } = useDinner()
-  const { holdings, locationsById, isLoading, error: stockError } = useCellarStock(householdId, canManageInventory)
-  const { maturityByWineId, loading, error, refresh } = useMaturityOverview(householdId, isOnline, userId)
+  const { holdings, wines: catalog, locationsById, isLoading, error: stockError } = useCellarStock(householdId, canManageInventory)
+  const { maturityByWineId, loading, error, refresh } =
+    useMaturityOverview(householdId, isOnline, userId, { wines: catalog, holdings, isLoading })
   const [selected, setSelected] = useState<Group | "all">("all")
   const [limit, setLimit] = useState(20)
   const { wines, counts } = useMemo(() => {

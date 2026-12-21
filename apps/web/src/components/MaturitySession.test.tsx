@@ -208,6 +208,56 @@ describe("maturity session boundaries", () => {
   }
   const mount = (key = "owner") => act(async () => root.render(<MaturityScope key={key}><Probe /></MaturityScope>))
 
+  const bottle = { ...wine, id: wineId, format_ml: 750, appellation: null, area: null }
+  const other = { ...bottle, id: "sand", cuvee: "Sand" }
+  function List({ entry, online, balance }: {
+    entry: typeof bottle; online: boolean; balance?: typeof bottle
+  }) {
+    const { maturityByWineId } = useMaturityOverview(identity.householdId, online, identity.userId, {
+      wines: [entry, other],
+      holdings: balance && [{ ...balance, wine_id: wineId, authoritative_quantity: 1 }] as never,
+    })
+    return <aside>{[wineId, other.id].map((id) =>
+      <div key={id} data-wine={id}><MaturityBadge item={maturityByWineId.get(id)} isOnline={online} /></div>)}</aside>
+  }
+  const list = (entry: typeof bottle, online: boolean, balance?: typeof bottle) => act(async () =>
+    root.render(<MaturityScope><List entry={entry} online={online} balance={balance} /><Probe /></MaturityScope>))
+
+  it.each([
+    { producer: "Harbour North" }, { cuvee: "Pebbles" }, { color: "red" }, { vintage: null },
+    { format_ml: 375 }, { appellation: "South" }, { area: "Coast" }, { sweetness_category: "off-dry" },
+    { classification: "Premier cru" }, { wine_reference_id: "new" }, { wine_reference_type: "product" },
+  ])("blocks a pre-edit ticket only for the changed wine %j", async (change) => {
+    await list(bottle, false)
+    await act(async () => session.remember([ready, { ...ready, wineId: other.id }], session.beginRead()))
+    const ticket = session.beginRead()
+    await list({ ...bottle, ...change }, false)
+    expect(target.querySelector('[data-wine="sand"] .maturity-dot--ready time')).toBeTruthy()
+    await act(async () => session.remember([young, { ...young, wineId: other.id }], ticket))
+    expect(target.querySelector('[data-wine="pebble"] .maturity-dot--pending')).toBeTruthy()
+    expect(target.querySelector(".wine-maturity-summary time")).toBeNull()
+    expect(target.querySelector('[data-wine="sand"] .maturity-dot--hold time')).toBeTruthy()
+    expect(getHouseholdMaturityOverview).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])("refreshes once the two local reads agree (catalogue first: %s)", async (catalogFirst) => {
+    const changed = { ...bottle, format_ml: 1500 }
+    const delayed = Promise.withResolvers<MaturityOverviewItem[]>()
+    const load = vi.mocked(getHouseholdMaturityOverview)
+    load.mockResolvedValueOnce([ready, { ...ready, wineId: other.id }]).mockReturnValueOnce(delayed.promise)
+    await list(bottle, true, bottle)
+    await list(catalogFirst ? changed : bottle, true, catalogFirst ? bottle : changed)
+    expect(load).toHaveBeenCalledOnce()
+    expect(target.querySelector('[data-wine="pebble"] .maturity-dot--pending')).toBeTruthy()
+    await list(changed, true, changed)
+    expect(target.querySelector('[data-wine="sand"] .maturity-dot--ready')).toBeTruthy()
+    expect(target.querySelector(".wine-maturity-summary .maturity-dot--pending")).toBeTruthy()
+    await act(async () => delayed.resolve([young]))
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(target.querySelector('[data-wine="pebble"] .maturity-dot--hold')).toBeTruthy()
+    expect(target.querySelector(".wine-maturity-summary .maturity-dot--hold")).toBeTruthy()
+  })
+
   it("rejects older days, undated values and in-flight reads after a timing change or role switch", async () => {
     await mount()
     await act(async () => session.rememberWine(ready))

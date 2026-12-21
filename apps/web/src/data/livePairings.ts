@@ -28,6 +28,7 @@ export function livePairings(
       if (!location || location.cellar_id !== entry.cellarId || !holding ||
           (entry.revision !== undefined && entry.revision !== holding.revision) ||
           holding.color !== suggestion.color || holding.format_ml !== suggestion.formatMl || holding.vintage !== suggestion.vintage ||
+          (holding.appellation ?? null) !== (suggestion.appellation ?? null) || (holding.area ?? null) !== (suggestion.area ?? null) ||
           holding.quantity > entry.quantity || holding.producer !== suggestion.producer ||
           holding.cuvee !== suggestion.cuvee) return []
       return [{ holding, place: `${location.cellar_name} / ${location.code}` }]
