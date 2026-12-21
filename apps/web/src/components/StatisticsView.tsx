@@ -1,3 +1,4 @@
+import { ownedPositions } from "../data/ownedPositions"
 import { useQuery } from "@powersync/react"
 import { useMemo, useState } from "react"
 
@@ -16,12 +17,12 @@ import { Notice } from "./Notice"
 
 const STOCK_QUERY = `
   select holding.household_id, holding.quantity, wine.color, wine.area
-  from holdings holding
+  from (${ownedPositions}) holding
   left join wines wine on wine.id = holding.wine_id and wine.household_id = holding.household_id
   where holding.household_id = ? and holding.quantity > 0
 `
 const OPERATIONS_QUERY = `
-  select operation.household_id, operation.operation_type, operation.quantity,
+  select operation.id, operation.movement, operation.household_id, operation.operation_type, operation.quantity,
     operation.remove_reason, operation.status, operation.created_at_client,
     operation.received_at_server,
     coalesce(nullif(trim(operation.wine_color), ''), wine.color) as color,
@@ -124,6 +125,8 @@ export function StatisticsView({ householdId, onOpenWine }: { householdId: strin
         <div><span>{t("statistics.current")}</span><strong>{number(insights.currentStock)}</strong><small>{t("statistics.currentHelp")}</small></div>
         <div><span>{t("statistics.added")}</span><strong>{number(insights.added)}</strong></div>
         <div><span>{t("statistics.removed")}</span><strong>{number(insights.removed)}</strong></div>
+        {insights.adjustments !== 0 && <div><span>{t("Count adjustments")}</span><strong>{insights.adjustments > 0 ? "+" : ""}{number(insights.adjustments)}</strong></div>}
+        {insights.compensations !== 0 && <div><span>{t("Reversals")}</span><strong>{insights.compensations > 0 ? "+" : ""}{number(insights.compensations)}</strong></div>}
         <div><span>{t("statistics.net")}</span><strong>{insights.net > 0 ? "+" : ""}{number(insights.net)}</strong></div>
       </section>
       <p className="statistics-consumed">{t("statistics.consumed", { count: number(insights.consumed) })}</p>

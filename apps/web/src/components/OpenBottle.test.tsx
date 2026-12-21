@@ -272,3 +272,51 @@ it("does not revive a deliberately stopped upload from activity", async () => {
   expect(status()).toBeUndefined()
   expect(alert()).toBeUndefined()
 })
+
+it("reports a refused upload even after the local pending row disappears", async () => {
+  await render()
+  await open("second")
+  db.exec(`insert into inventory_upload_receipts (id, household_id, user_id, status)
+    select id, household_id, user_id, 'REJECTED' from inventory_operations where operation_type = 'REMOVE';
+    delete from inventory_operations where operation_type = 'REMOVE'`)
+  await render()
+  expect(alert()).toContain("Opening refused")
+  expect(last()).toBe("")
+})
+
+it("leaves allocated removals to movement activity when reopening the app", async () => {
+  db.exec(`insert into inventory_operations
+    (id,household_id,user_id,wine_id,source_location_id,operation_type,quantity,remove_reason,status,movement)
+    values ('out','home','author','first','a','REMOVE',1,'DRANK','PENDING','{"allocation_id":"away"}')`)
+  await render()
+  expect(status()).toBeUndefined()
+  answer("first", "REJECTED")
+  await render()
+  expect(alert()).toBeUndefined()
+})
+
+it("opens a reviewed quantity from one position and shows the right balance", async () => {
+  await render()
+  await click("#third .dinner-open")
+  const input = document.querySelector<HTMLInputElement>("dialog input")!
+  expect(input.value).toBe("1")
+  async function edit(value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+  }
+  await edit("4")
+  await confirm()
+  expect(removals()).toHaveLength(0)
+  await edit("2")
+  expect(document.querySelector("dialog")?.textContent).toContain("3 → 1")
+  await confirm()
+  expect(db.prepare("select * from inventory_operations").get()).toMatchObject({
+    quantity: 2, operation_type: "REMOVE", remove_reason: "DRANK", source_location_id: "c",
+  })
+  expect(status()).toContain("2 bottles removed locally")
+  answer("first", "ACCEPTED")
+  await render()
+  expect(status()).toContain("2 bottles opened")
+})

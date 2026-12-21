@@ -1,9 +1,12 @@
+import { bottleActions, type BottleAction } from "./inventoryProjection"
+
 export interface QueuedInventoryRequest {
   id: string
   household_id: string
   user_id: string
   device_id: string
-  operation_type: "ADD" | "MOVE" | "REMOVE"
+  operation_type: "ADD" | BottleAction
+  movement?: string | null
   wine_id: string
   source_location_id: string | null
   destination_location_id: string | null
@@ -40,7 +43,15 @@ export interface StoppedInventoryUpload extends InventoryUploadReceipt {
 export const INVENTORY_REQUEST_FIELDS = ["household_id", "user_id", "device_id", "operation_type", "wine_id", "quantity",
   "source_location_id", "destination_location_id", "remove_reason", "created_at_client",
   "wine_producer", "wine_cuvee", "wine_vintage", "wine_color", "wine_appellation", "wine_area", "wine_format_ml",
-  "wine_selection"] as const
+  "wine_selection", "movement"] as const
+
+// Keep queue visibility, projection and the upload bypass bound to the exact
+// local request, including the immutable allocation or count preconditions.
+export const reviewedRequestMatch = `r.id = o.id and r.user_id = o.user_id
+  and r.household_id = o.household_id and r.device_id = o.device_id
+  and case when json_valid(r.request) then json_extract(r.request, '$.id') = o.id
+    and ${INVENTORY_REQUEST_FIELDS.map((field) => `json_extract(r.request, '$.${field}') is o.${field}`).join(" and ")}
+    else 0 end`
 
 export function matchesReviewedInventoryRequest(json: string, id: string, data: Record<string, unknown>): boolean {
   try {
@@ -78,7 +89,8 @@ async function call(name: string, params: Record<string, unknown>, rpc?: Rpc) {
 export async function stopInventoryUpload(request: QueuedInventoryRequest, userId: string, rpc?: Rpc) {
   if (request.user_id !== userId) throw new Error("Only the originating account can stop this upload")
   return parseInventoryUploadReceipt(await call("stop_inventory_upload", {
-    p_operation_id: request.id, p_request: request,
+    p_operation_id: request.id,
+    p_request: request.movement ? { ...request, movement: JSON.parse(request.movement) } : request,
   }, rpc), request)
 }
 export async function getStoppedInventoryUploads(householdId: string | null, userId: string, rpc?: Rpc): Promise<StoppedInventoryUpload[]> {
@@ -88,7 +100,7 @@ export async function getStoppedInventoryUploads(householdId: string | null, use
     const item = record(value)
     const request = record(item.request) as unknown as QueuedInventoryRequest
     if (item.user_id !== userId || (householdId !== null && item.household_id !== householdId) || request.id !== item.operation_id ||
-      !["ADD", "MOVE", "REMOVE"].includes(request.operation_type) || !Number.isInteger(request.quantity) || request.quantity <= 0 ||
+      !["ADD", ...bottleActions].includes(request.operation_type) || !Number.isInteger(request.quantity) || request.quantity <= 0 ||
       (request.wine_label != null && typeof request.wine_label !== "string") ||
       typeof item.stopped_at !== "string" || Number.isNaN(Date.parse(item.stopped_at))) throw new Error("Invalid stopped-upload scope")
     return { ...parseInventoryUploadReceipt({ ...item, status: "STOPPED" }, request), request, stopped_at: item.stopped_at }
@@ -96,6 +108,31 @@ export async function getStoppedInventoryUploads(householdId: string | null, use
 }
 
 export function describeInventoryRejection(code: string | null): { title: string; explanation: string; nextStep: string } {
+  if (code === "DEPENDENCY_FAILED") return {
+    title: "Earlier action refused",
+    explanation: "This action depends on an earlier change that was not accepted.",
+    nextStep: "Review the affected position before trying again.",
+  }
+  if (code === "STALE_REVISION" || code === "ALLOCATION_CHANGED" || code === "WINE_CHANGED") return {
+    title: "Stock changed",
+    explanation: "The quantity or allocation changed.",
+    nextStep: "Check the remaining bottles before trying again.",
+  }
+  if (code === "HOLD_CONFLICT") return {
+    title: "Recheck this count",
+    explanation: "The quantity or allocation changed.",
+    nextStep: "Resolve the bottles held in place before counting again.",
+  }
+  if (code === "UNDO_UNAVAILABLE") return {
+    title: "Reversal unavailable",
+    explanation: "A later action prevents this reversal.",
+    nextStep: "The original movement remains in activity.",
+  }
+  if (code === "LOCATION_FULL" || code === "FORMAT_NOT_ALLOWED" || code === "INACTIVE_LOCATION") return {
+    title: "Position unavailable",
+    explanation: "This location cannot receive the bottle.",
+    nextStep: "Choose an active position with space for this format.",
+  }
   if (code === "INSUFFICIENT_STOCK") return {
     title: "Not enough bottles at the source",
     explanation: "There were not enough bottles at that location when the server checked. Another device may have moved or removed them first.",

@@ -328,6 +328,7 @@ function ReadyAuthenticatedApp({
 
       {route.view === "activity" ? (
         <ActivityView
+          deviceId={deviceRegistration.deviceIdByHousehold[activeHouseholdId]}
           canManageInventory={permissions.canManageInventory}
           householdId={activeHouseholdId}
           userId={userId}

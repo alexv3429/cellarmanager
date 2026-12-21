@@ -25,7 +25,7 @@ import { useMaturityDate, useMaturityRevision, useMaturitySnapshot, useMaturityW
 import { useDinner } from "./DinnerContext"
 import { DishSearch } from "./DishSearch"
 import { CellarPicker } from "./CellarPicker"
-import { OpenBottle } from "./OpenBottle"
+import { MovementLinks, MovementSheet, PositionActions, type MovementIntent } from "./MovementSheet"
 import { useCellarStock } from "./useCellarStock"
 import { livePairings } from "../data/livePairings"
 import { Notice } from "./Notice"
@@ -252,6 +252,7 @@ export function PairingView({
     useState(false)
   const { cellarIds } = useDinner()
   const stock = useCellarStock(householdId, canManageInventory)
+  const [movement, launch] = useState<MovementIntent>()
   const { inputs } = useMaturityWines(householdId, userId, active ? stock : {}, isOnline)
   const date = useMaturityDate()
   const revision = useMaturityRevision()
@@ -545,8 +546,11 @@ export function PairingView({
 
   return (
     <main className="pairing-view">
+      {movement && active && <MovementSheet key={JSON.stringify([householdId, userId])} intent={movement} close={() => launch(undefined)}
+        householdId={householdId} userId={userId} deviceId={deviceId} canManage={canManageInventory} isOnline={isOnline} />}
       <header className="dinner-heading"><h1>{t("Food pairing")}</h1></header>
       <CellarPicker locations={stock.locations} />
+      <MovementLinks allocations={stock.allocations} launch={launch} />
       {stock.error && <Notice role="alert" tone="error">{t("Stock unavailable")}</Notice>}
 
       {!isOnline ? (
@@ -746,7 +750,10 @@ export function PairingView({
                         <strong>{place}</strong>
                         <span>{formatLocalizedNumber(holding.quantity, language)} {holding.quantity === 1 ? t("bottle") : t("bottles")}</span>
                       </div>
-                      {canManageInventory && <OpenBottle describedBy={"meal-wine-" + suggestion.wineId} holding={holding} location={stock.locationsById.get(holding.location_id)} place={place} deviceId={deviceId} userId={userId} />}
+                      {canManageInventory && scopeAvailable && stock.locationsById.has(holding.location_id) &&
+                        <PositionActions describedBy={"meal-wine-" + suggestion.wineId} row={holding}
+                          location={stock.locationsById.get(holding.location_id)!} deviceId={deviceId}
+                          userId={userId} launch={launch} />}
                     </div>)}
                     {elsewhere > 0 && <small>{t("{count} elsewhere", { count: String(elsewhere) })}</small>}
                   </div>

@@ -52,6 +52,11 @@ streams:
 
       - |
         SELECT *
+        FROM bottle_allocations
+        WHERE household_id IN user_households
+
+      - |
+        SELECT *
         FROM inventory_operations
         WHERE household_id IN user_households
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { HoldingsView } from "./HoldingsView"
 import type { RegisteredDevicesState } from "../devices/useRegisteredDevices"
-import { queueAdd, queueMove } from "../data/powersync/inventoryOperations"
+import { queueAdd, queueMovement } from "../data/powersync/inventoryOperations"
 
 const queryData = vi.hoisted(() => ({
   wines: [] as Array<Record<string, unknown>>,
@@ -17,12 +17,12 @@ vi.mock("@powersync/react", () => ({
   useQuery: (sql: string) => ({
     data: sql.includes("from wines") ? queryData.wines
       : sql.includes("from locations") ? queryData.locations
-        : sql.includes("from holdings") ? queryData.holdings : [],
+        : sql.includes("from holdings") ? queryData.holdings.map(row => ({ ...row, kind: "holding", value: JSON.stringify(row) })) : [],
     error: null, isLoading: false, isFetching: false,
   }),
 }))
 vi.mock("../data/powersync/inventoryOperations", () => ({
-  queueAdd: vi.fn(), queueMove: vi.fn(), queueRemove: vi.fn(),
+  queueAdd: vi.fn(), queueMovement: vi.fn(), queueRemove: vi.fn(), movementReceiptQuery: "receipts",
 }))
 vi.mock("./CapturePhotosPanel", () => ({ CapturePhotosPanel: ({ onUseReviewedDetails, completedSessionIds = [] }: {
   completedSessionIds?: string[]
@@ -66,7 +66,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   vi.mocked(queueAdd).mockReset()
   vi.mocked(queueAdd).mockResolvedValue("operation-1")
-  vi.mocked(queueMove).mockReset()
+  vi.mocked(queueMovement).mockReset()
   queryData.wines = []
   queryData.locations = []
   queryData.holdings = []
@@ -123,7 +123,7 @@ describe("add-bottles entry mode", () => {
     await click("Scan destination QR")
     await click("Scan location 2")
     expect(container.querySelector<HTMLSelectElement>(".inventory-action-form select")?.value).toBe("location-2")
-    expect(queueMove).not.toHaveBeenCalled()
+    expect(queueMovement).not.toHaveBeenCalled()
   })
 
   it("keeps photo and manual entry separate until the Owner chooses one", async () => {

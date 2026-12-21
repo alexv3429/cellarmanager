@@ -18,16 +18,10 @@ import {
 import type { ProjectedHolding } from "../data/inventoryProjection"
 import { useCellarStock, type InventoryLocationRow as WineDetailLocation } from "./useCellarStock"
 import { useDinner } from "./DinnerContext"
-import { OpenBottle } from "./OpenBottle"
-import {
-  queueAdd,
-  queueMove,
-  queueRemove,
-  type QueueAddInput,
-  type QueueMoveInput,
-  type QueueRemoveInput,
-  type RemoveReason,
-} from "../data/powersync/inventoryOperations"
+import { MovementLinks, MovementSheet, PositionActions, type MovementIntent } from "./MovementSheet"
+import { StockBreakdown } from "./StockBreakdown"
+import { ownedQuantity, physicalQuantity } from "../data/inventoryProjection"
+import { queueAdd, type QueueAddInput } from "../data/powersync/inventoryOperations"
 import {
   formatWineVolume,
   type WineCatalogEntry,
@@ -137,13 +131,15 @@ export function WineDetailView({
     [householdId, wineId],
   )
 
-  const { holdings, locations, locationsById, isLoading: stockLoading, error: stockError, pendingOperations } =
+  const { holdings, locations, locationsById, allLocationsById, allocations, isLoading: stockLoading, error: stockError, pendingOperations } =
     useCellarStock(householdId, canManageCellar, wineId)
   const { cellarIds } = useDinner()
-  const inScope = (row: ProjectedHolding) => !cellarIds.length || cellarIds.includes(locationsById.get(row.location_id)?.cellar_id ?? "")
-  const positions = holdings.filter((row) => row.quantity > 0)
+  const inScope = (row: ProjectedHolding) => !cellarIds.length || cellarIds.includes(allLocationsById.get(row.location_id)?.cellar_id ?? "")
+  const [movement, launch] = useState<MovementIntent>()
+  const positions = holdings.filter((row) => ownedQuantity(row) > 0)
     .sort((a, b) => Number(inScope(b)) - Number(inScope(a)))
-  const elsewhere = positions.filter((row) => !inScope(row)).reduce((count, row) => count + row.quantity, 0)
+  const elsewhere = positions.filter((row) => !inScope(row)).reduce((count, row) => count + ownedQuantity(row), 0)
+  const occupied = positions.filter(row => physicalQuantity(row) > 0).length
   const wine = wines[0]
   const { inputs, forgetWine } = useMaturityWines(householdId, userId, { wines, holdings }, isOnline)
   const maturityKey = inputs.get(wineId)
@@ -155,7 +151,7 @@ export function WineDetailView({
   }, [onOpenMergedWine, wine?.merged_into_wine_id])
 
   const totalBottles = holdings.reduce(
-    (sum, holding) => sum + holding.quantity,
+    (sum, holding) => sum + ownedQuantity(holding),
     0,
   )
 
@@ -189,8 +185,6 @@ export function WineDetailView({
   const [actionQuantity, setActionQuantity] = useState("1")
   const [actionDestinationId, setActionDestinationId] =
     useState("")
-  const [removeReason, setRemoveReason] =
-    useState<RemoveReason>("DRANK")
   const [submittingAction, setSubmittingAction] =
     useState<InventoryHoldingAction | null>(null)
   const [operationMessage, setOperationMessage] =
@@ -206,7 +200,6 @@ export function WineDetailView({
     setActiveAction(null)
     setActionQuantity("1")
     setActionDestinationId("")
-    setRemoveReason("DRANK")
     setSubmittingAction(null)
     setOperationMessage(null)
     setOperationError(null)
@@ -307,7 +300,6 @@ export function WineDetailView({
       setOperationError(null)
       setActionQuantity("1")
       setActionDestinationId(defaultDestinationId)
-      setRemoveReason("DRANK")
     }
   }
 
@@ -356,12 +348,10 @@ export function WineDetailView({
     setSubmittingAction("add")
 
     try {
-      const operationId = await queueAdd(add)
-
-      setOperationMessage(
-        `Add ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
+      await queueAdd(add)
+      setOperationMessage(t("Addition pending sync"))
       setActionQuantity("1")
+      setActiveAction(null)
     } catch (caughtError: unknown) {
       setOperationError(
         caughtError instanceof Error
@@ -373,297 +363,28 @@ export function WineDetailView({
     }
   }
 
-  async function handleMove(
-    holding: ProjectedHolding,
-    quantity: number,
-    destinationLocationId: string,
-  ) {
-    if (!canManageCellar) return
-    setOperationMessage(null)
-    setOperationError(null)
-
-    const destination = locations.find(
-      (location) =>
-        location.id === destinationLocationId &&
-        location.household_id === householdId &&
-        location.id !== holding.location_id,
-    )
-
-    if (!destination) {
-      setOperationError(t("Select a destination location"))
-      return
-    }
-
-    if (!deviceId) {
-      setOperationError(
-        t("This browser is not registered for this household yet"),
-      )
-      return
-    }
-
-    const move: QueueMoveInput = {
-      householdId,
-      deviceId,
-      userId,
-      wineId: holding.wine_id,
-      sourceLocationId: holding.location_id,
-      destinationLocationId: destination.id,
-      quantity,
-    }
-
-    setSubmittingAction("move")
-
-    try {
-      const operationId = await queueMove(move)
-
-      setOperationMessage(
-        `Move ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
-      setActionQuantity("1")
-    } catch (caughtError: unknown) {
-      setOperationError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Unable to queue move",
-      )
-    } finally {
-      setSubmittingAction(null)
-    }
-  }
-
-  async function handleRemove(
-    holding: ProjectedHolding,
-    quantity: number,
-    selectedReason: RemoveReason,
-  ) {
-    if (!canManageCellar) return
-    setOperationMessage(null)
-    setOperationError(null)
-
-    if (!deviceId) {
-      setOperationError(
-        t("This browser is not registered for this household yet"),
-      )
-      return
-    }
-
-    const remove: QueueRemoveInput = {
-      householdId,
-      deviceId,
-      userId,
-      wineId: holding.wine_id,
-      sourceLocationId: holding.location_id,
-      quantity,
-      removeReason: selectedReason,
-    }
-
-    setSubmittingAction("remove")
-
-    try {
-      const operationId = await queueRemove(remove)
-
-      setOperationMessage(
-        `Remove ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
-      setActionQuantity("1")
-    } catch (caughtError: unknown) {
-      setOperationError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Unable to queue removal",
-      )
-    } finally {
-      setSubmittingAction(null)
-    }
-  }
-
-  function renderActionPanel(
-    actionOwnerId: string,
-    holding: ProjectedHolding | null,
-    destinations: WineDetailLocation[],
-  ) {
-    if (!canManageCellar || activeAction?.holdingId !== actionOwnerId) {
-      return null
-    }
-
-    const action = activeAction.action
-    const isNewPositionAdd =
-      actionOwnerId === DETAIL_ADD_ACTION_ID
-    const availableDestinations =
-      isNewPositionAdd ? locations : destinations
-    const destinationLocationId =
-      availableDestinations.some((row) => row.id === actionDestinationId) ? actionDestinationId : ""
-    const quantity = parseInventoryActionQuantity(
-      actionQuantity,
-      action === "add" ? null : (holding?.quantity ?? 0),
-    )
-    const panelId = `wine-action-${actionOwnerId}`
-    const currentLocation = holding
-      ? locations.find(
-          (location) =>
-            location.id === holding.location_id,
-        )
-      : null
-    const currentLocationLabel = currentLocation
-      ? locationLabel(currentLocation)
-      : holding?.location_code ?? "this position"
-    const isBusy = submittingAction !== null
-
-    return (
-      <div className="inventory-action-panel" id={panelId}>
-        <strong>
-          {isNewPositionAdd
-            ? t("Add bottles")
-            : action === "add"
-              ? t("Add bottles to {value1}", { value1: String(currentLocationLabel) })
-              : action === "move"
-                ? t("Move bottles from {value1}", { value1: String(currentLocationLabel) })
-                : t("Consume or remove from {value1}", { value1: String(currentLocationLabel) })}
-        </strong>
-
-        <form
-          className="inventory-action-form"
-          onSubmit={(event) => {
-            event.preventDefault()
-
-            if (quantity === null) {
-              return
-            }
-
-            if (action === "add") {
-              void handleAdd(
-                quantity,
-                isNewPositionAdd
-                  ? destinationLocationId
-                  : (holding?.location_id ?? ""),
-              )
-            } else if (action === "move" && holding) {
-              void handleMove(
-                holding,
-                quantity,
-                destinationLocationId,
-              )
-            } else if (holding) {
-              void handleRemove(
-                holding,
-                quantity,
-                removeReason,
-              )
-            }
-          }}
-        >
-          <label>{t("Quantity")}<input
-              aria-describedby={`${panelId}-quantity-help`}
-              disabled={isBusy}
-              inputMode="numeric"
-              max={
-                action === "add"
-                  ? undefined
-                  : holding?.quantity
-              }
-              min="1"
-              onChange={(event) =>
-                setActionQuantity(event.target.value)
-              }
-              required
-              step="1"
-              type="number"
-              value={actionQuantity}
-            />
-          </label>
-
-          {isNewPositionAdd || action === "move" ? (
-            <label>
-              {isNewPositionAdd ? "Location" : "Destination"}
-              <select
-                disabled={isBusy}
-                onChange={(event) =>
-                  setActionDestinationId(event.target.value)
-                }
-                required
-                value={destinationLocationId}
-              >
-                <option value="">{t("Select a destination location")}</option>
-                {availableDestinations.map((location) => (
-                  <option key={location.id} value={location.id}>
-                    {locationLabel(location)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-
-          {action === "remove" ? (
-            <label>{t("Reason")}<select
-                disabled={isBusy}
-                onChange={(event) =>
-                  setRemoveReason(
-                    event.target.value as RemoveReason,
-                  )
-                }
-                value={removeReason}
-              >
-                <option value="DRANK">{t("Drank")}</option>
-                <option value="GIFTED">{t("Gifted")}</option>
-                <option value="BROKEN">{t("Broken")}</option>
-                <option value="LOST">{t("Lost")}</option>
-                <option value="OTHER">{t("Other")}</option>
-              </select>
-            </label>
-          ) : null}
-
-          <small id={`${panelId}-quantity-help`}>
-            {action === "add"
-              ? t("Enter a positive whole number.")
-              : t("Up to {value1} bottle{value2} available.", { value1: String(holding?.quantity ?? 0), value2: String(holding?.quantity === 1 ? "" : "s") })}
-          </small>
-
-          <div className="inventory-action-form__buttons">
-            <button
-              disabled={
-                quantity === null ||
-                ((isNewPositionAdd || action === "move") &&
-                  destinationLocationId.length === 0) ||
-                isBusy
-              }
-              type="submit"
-            >
-              {submittingAction === action
-                ? t("Queuing…")
-                : action === "add"
-                  ? t("Queue add")
-                  : action === "move"
-                    ? t("Queue move")
-                    : t("Queue removal")}
-            </button>
-
-            <button
-              disabled={isBusy}
-              onClick={() => setActiveAction(null)}
-              type="button"
-            >{t("Close")}</button>
-          </div>
-        </form>
-
-        {operationMessage ? (
-          <p
-            className="inventory-action-feedback inventory-action-feedback--success"
-            role="status"
-          >
-            {operationMessage}
-          </p>
-        ) : null}
-
-        {operationError ? (
-          <p
-            className="inventory-action-feedback inventory-action-feedback--error"
-            role="alert"
-          >
-            {operationError}
-          </p>
-        ) : null}
-      </div>
-    )
+  function renderActionPanel(actionOwnerId: string, holding?: ProjectedHolding) {
+    if (activeAction?.holdingId !== actionOwnerId || !canManageCellar) return null
+    const quantity = parseInventoryActionQuantity(actionQuantity)
+    const destination = holding?.location_id ?? actionDestinationId
+    const busy = submittingAction !== null
+    return <form id={`wine-action-${actionOwnerId}`} className="inventory-action-form"
+      onSubmit={event => {
+        event.preventDefault()
+        if (quantity && !busy) void handleAdd(quantity, destination)
+      }}>
+      <label>{t("Quantity")}<input type="number" step={1} min={1} value={actionQuantity} required
+        onChange={event => setActionQuantity(event.target.value)} /></label>
+      {!holding && <label>{t("Location")}<select value={destination} required
+        onChange={event => setActionDestinationId(event.target.value)}>
+        <option value="">{t("Select a destination location")}</option>
+        {locations.map(location => <option key={location.id} value={location.id}>{locationLabel(location)}</option>)}
+      </select></label>}
+      <button type="submit" disabled={busy || !quantity || !deviceId || !locationsById.has(destination)}>
+        {t("Add bottles")}
+      </button>
+      {operationError && <p role="alert">{t(operationError)}</p>}
+    </form>
   }
 
   if (isLoading) {
@@ -728,6 +449,8 @@ export function WineDetailView({
       >{t(returnViewLabel(returnView))}
       </button>
 
+      {movement && <MovementSheet key={JSON.stringify([householdId, userId, wineId])} intent={movement} close={() => launch(undefined)}
+        householdId={householdId} userId={userId} deviceId={deviceId} canManage={canManageCellar} isOnline={isOnline} />}
       <header className="wine-detail-hero">
         <div id="current-wine"><WineIdentity wine={wine} heading="h1" /></div>
         <WineMaturitySummary householdId={householdId} userId={userId} wineId={wine.id} isOnline={isOnline} />
@@ -740,7 +463,7 @@ export function WineDetailView({
           stockPending={pendingOperations.length > 0}
           userId={userId}
           canManageCellar={canManageCellar}
-          bottleCount={totalBottles}
+          bottleCount={holdings.reduce((n, row) => n + row.quantity, 0)}
           referenceKnowledge={knowledgeItems}
           householdId={householdId}
           isOnline={isOnline}
@@ -790,7 +513,7 @@ export function WineDetailView({
             {!canManageCellar && <p>{t("Synchronized bottle quantities and storage locations. Only an Owner can add, move, or remove bottles.")}</p>}
             {elsewhere > 0 && <small>{t("{count} here", { count: String(totalBottles - elsewhere) })} · {t("{count} elsewhere", { count: String(elsewhere) })}</small>}
           </div>
-          <small>{formatLocalizedNumber(positions.length, language)} {t(positions.length === 1 ? "physical position" : "physical positions")}</small>
+          <small>{formatLocalizedNumber(occupied, language)} {t(occupied === 1 ? "physical position" : "physical positions")}</small>
         </div>
 
         {canManageCellar && !deviceId && locations.length > 0 ? (
@@ -801,128 +524,37 @@ export function WineDetailView({
           <Notice tone="warning">{t("Create a cellar location before adding bottles.")}</Notice>
         ) : null}
 
+        <MovementLinks allocations={allocations} launch={launch} wineId={wineId} />
         {positions.length === 0 ? (
           <p>{t("No bottles are currently held for this wine.")}</p>
         ) : (
           <div className="wine-detail-positions">
-            {positions.map((holding) => {
-              const currentLocation = locations.find(
-                (location) =>
-                  location.id === holding.location_id,
-              )
-              const possibleDestinations = locations.filter(
-                (location) =>
-                  location.id !== holding.location_id,
-              )
-              const currentLocationLabel = currentLocation
-                ? locationLabel(currentLocation)
-                : holding.location_code
-              const isBusy = submittingAction !== null
-
-              return (
-                <article
-                  className="wine-detail-position"
-                  key={holding.id}
-                >
-                  <div className="wine-detail-position__summary">
-                    <div>
-                      <h3>{currentLocationLabel}</h3>
-                      {!inScope(holding) && <small>{t("Outside selected cellars")}</small>}
-                    </div>
-                    <div className="wine-detail-position__quantity">
-                      <strong>{formatLocalizedNumber(holding.quantity, language)}</strong>
-                      <span>{t("bottle")}{holding.quantity === 1 ? "" : "s"}
-                      </span>
-                      {holding.pending_delta !== 0 ? (
-                        <small>
-                          {holding.pending_delta > 0 ? "+" : ""}
-                          {holding.pending_delta}{t("pending")}</small>
-                      ) : null}
-                    </div>
+            {positions.map(holding => {
+              const location = locationsById.get(holding.location_id)
+              const amount = ownedQuantity(holding)
+              const away = holding.away_quantity || holding.transit_quantity
+              return <article className="wine-detail-position" key={holding.id}>
+                <div className="wine-detail-position__summary">
+                  <div>
+                    <h3>{!!away && t("Origin") + " · "}{allLocationsById.has(holding.location_id) ? locationLabel(allLocationsById.get(holding.location_id)!) : holding.location_code}</h3>
+                    {!inScope(holding) && <small>{t("Outside selected cellars")}</small>}
                   </div>
-
-                  {canManageCellar && inScope(holding) && currentLocation && <OpenBottle describedBy="current-wine" holding={holding} location={currentLocation} place={currentLocationLabel}
-                    deviceId={deviceId} userId={userId} disabled={isBusy} />}
-                  {canManageCellar ? <details className="dinner-manage">
-                    <summary aria-label={t("Manage {place}", { place: currentLocationLabel })}>•••</summary>
-                    <div
-                    aria-label={`Actions for ${currentLocationLabel}`}
-                    className="inventory-action-picker"
-                    role="group"
-                  >
-                    <button
-                      aria-controls={`wine-action-${holding.id}`}
-                      aria-expanded={
-                        activeAction?.holdingId === holding.id &&
-                        activeAction.action === "add"
-                      }
-                      disabled={!deviceId || isBusy}
-                      onClick={() =>
-                        selectAction(
-                          holding.id,
-                          "add",
-                          holding.location_id,
-                        )
-                      }
-                      type="button"
-                    >{t("Add more")}</button>
-
-                    <button
-                      aria-controls={`wine-action-${holding.id}`}
-                      aria-expanded={
-                        activeAction?.holdingId === holding.id &&
-                        activeAction.action === "move"
-                      }
-                      disabled={
-                        holding.quantity < 1 ||
-                        possibleDestinations.length === 0 ||
-                        !deviceId ||
-                        isBusy
-                      }
-                      onClick={() =>
-                        selectAction(
-                          holding.id,
-                          "move",
-                          "",
-                        )
-                      }
-                      title={
-                        possibleDestinations.length === 0
-                          ? "Create another location before moving bottles"
-                          : undefined
-                      }
-                      type="button"
-                    >{t("Move")}</button>
-
-                    <button
-                      aria-controls={`wine-action-${holding.id}`}
-                      aria-expanded={
-                        activeAction?.holdingId === holding.id &&
-                        activeAction.action === "remove"
-                      }
-                      disabled={
-                        holding.quantity < 1 ||
-                        !deviceId ||
-                        isBusy
-                      }
-                      onClick={() =>
-                        selectAction(
-                          holding.id,
-                          "remove",
-                          "",
-                        )
-                      }
-                      type="button"
-                    >{t("Consume/remove")}</button>
+                  <div className="wine-detail-position__quantity">
+                    <strong>{formatLocalizedNumber(amount, language)}</strong>
+                    <span>{t(amount === 1 ? "bottle" : "bottles")}</span>
+                    {holding.pending_operation_count > 0 && <small>{t("Pending")}</small>}
                   </div>
-                  {renderActionPanel(
-                    holding.id,
-                    holding,
-                    possibleDestinations,
-                  )}
-                  </details> : null}
-                </article>
-              )
+                  <StockBreakdown row={holding} />
+                </div>
+                {canManageCellar && inScope(holding) && location && <PositionActions row={holding} location={location}
+                  describedBy="current-wine" userId={userId} deviceId={deviceId} disabled={submittingAction !== null}
+                  launch={launch}>
+                  <button type="button" disabled={!deviceId || submittingAction !== null}
+                    aria-expanded={activeAction?.holdingId === holding.id}
+                    onClick={() => selectAction(holding.id, "add", holding.location_id)}>{t("Add more")}</button>
+                  {renderActionPanel(holding.id, holding)}
+                </PositionActions>}
+              </article>
             })}
           </div>
         )}
@@ -947,11 +579,7 @@ export function WineDetailView({
             }
             type="button"
           >＋ {t("Add bottles")}</button> : null}
-        {renderActionPanel(
-          DETAIL_ADD_ACTION_ID,
-          null,
-          locations,
-        )}
+        {renderActionPanel(DETAIL_ADD_ACTION_ID)}
       </section>
 
       {isOnline && <LibraryWineLink key={maturityKey} householdId={householdId} wineId={wine.id}

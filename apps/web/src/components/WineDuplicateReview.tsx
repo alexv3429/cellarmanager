@@ -24,6 +24,7 @@ import { useLanguage } from "../i18n/useLanguage"
 
 interface PendingOperationRow {
   wine_id: string
+  allocated: number
 }
 
 interface DuplicatePositionRow {
@@ -41,10 +42,14 @@ interface WineDuplicateReviewProps {
 }
 
 const PENDING_OPERATIONS_QUERY = `
-  select wine_id
+  select wine_id, 0 as allocated
   from inventory_operations
   where household_id = ?
     and status = 'PENDING'
+  union
+  select wine_id, 1
+  from bottle_allocations
+  where household_id = ? and quantity > 0
 `
 
 const DUPLICATE_POSITIONS_QUERY = `
@@ -160,6 +165,7 @@ interface DuplicateGroupCardProps {
   isBusy: boolean
   isOnline: boolean
   pendingWineIds: Set<string>
+  allocatedWineIds: Set<string>
   positionsByWineId: Map<string, DuplicatePositionRow[]>
   onMerge: (
     sourceWineId: string,
@@ -173,6 +179,7 @@ function DuplicateGroupCard({
   isBusy,
   isOnline,
   pendingWineIds,
+  allocatedWineIds,
   positionsByWineId,
   onMerge,
 }: DuplicateGroupCardProps) {
@@ -190,6 +197,7 @@ function DuplicateGroupCard({
   const selectedHasPendingOperation =
     pendingWineIds.has(targetWineId) ||
     pendingWineIds.has(sourceWineId)
+  const sourceAllocated = allocatedWineIds.has(sourceWineId)
   const selectedTarget = group.wines.find(
     (wine) => wine.id === targetWineId,
   )
@@ -460,6 +468,9 @@ function DuplicateGroupCard({
       {selectedHasPendingOperation ? (
         <Notice tone="warning">{t("Wait for pending inventory operations on these entries to synchronize before merging.")}</Notice>
       ) : null}
+      {sourceAllocated && <Notice tone="warning">
+        {t("Finish this wine’s preparations and trips before merging it.")}
+      </Notice>}
 
       {resolutionError ? (
         <Notice role="alert" tone="error">{resolutionError}</Notice>
@@ -472,6 +483,7 @@ function DuplicateGroupCard({
           !confirmed ||
           targetWineId.length === 0 ||
           sourceWineId.length === 0 ||
+          sourceAllocated ||
           selectedHasPendingOperation
         }
         onClick={submitMerge}
@@ -491,7 +503,7 @@ export function WineDuplicateReview({
   const { t } = useLanguage()
   const { data: pendingOperations } = useQuery<PendingOperationRow>(
     PENDING_OPERATIONS_QUERY,
-    [householdId],
+    [householdId, householdId],
   )
   const { data: duplicatePositions } = useQuery<DuplicatePositionRow>(
     DUPLICATE_POSITIONS_QUERY,
@@ -512,7 +524,11 @@ export function WineDuplicateReview({
     [locallyMergedIds, wines],
   )
   const pendingWineIds = useMemo(
-    () => new Set(pendingOperations.map((row) => row.wine_id)),
+    () => new Set(pendingOperations.filter((row) => !row.allocated).map((row) => row.wine_id)),
+    [pendingOperations],
+  )
+  const allocatedWineIds = useMemo(
+    () => new Set(pendingOperations.filter((row) => row.allocated).map((row) => row.wine_id)),
     [pendingOperations],
   )
   const positionsByWineId = useMemo(() => {
@@ -589,6 +605,7 @@ export function WineDuplicateReview({
               key={group.id}
               onMerge={merge}
               pendingWineIds={pendingWineIds}
+              allocatedWineIds={allocatedWineIds}
               positionsByWineId={positionsByWineId}
             />
           ))}

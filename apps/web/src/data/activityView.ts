@@ -1,11 +1,12 @@
+import type { InventoryOperation } from "./inventoryProjection"
 import { matchesSearch } from "./searchFilters"
 import {
   cleanWineText,
   formatWineVolume,
 } from "./wineCatalog"
 
-export type ActivityOperationType = "ADD" | "MOVE" | "REMOVE"
-export type ActivityStatus = "ACCEPTED" | "PENDING" | "REJECTED"
+export type ActivityOperationType = InventoryOperation["operation_type"]
+export type ActivityStatus = "ACCEPTED" | "PENDING" | "REJECTED" | "STOPPED"
 export type ActivityFilterValue = "ALL" | ActivityOperationType
 export type ActivityStatusFilter = "ALL" | ActivityStatus | "ARCHIVED"
 export type ActivityStatusTone = "error" | "success" | "warning"
@@ -17,6 +18,11 @@ export interface InventoryActivityRow {
   destination_cellar_name: string | null
   destination_code: string | null
   device_name: string | null
+  source_location_id?: string | null
+  destination_location_id?: string | null
+  movement?: string | null
+  reversed_by?: string | null
+  pending_reversal?: string | null
   error_code: string | null
   error_message: string | null
   format_ml: number | null
@@ -97,13 +103,30 @@ function statusPresentation(status: ActivityStatus): {
       return { label: "Synced", tone: "success" }
     case "PENDING":
       return { label: "Queued", tone: "warning" }
+    case "STOPPED":
+      return { label: "Stopped", tone: "warning" }
     case "REJECTED":
       return { label: "Rejected", tone: "error" }
   }
 }
 
+export const movementLabels = {
+  HOLD: "Reserved in place",
+  TAKE_OUT: "Taken out",
+  PICK_UP: "Picked up",
+  RELEASE: "Released in place",
+  RETURN: "Put back",
+  DEPART: "Sent in transit",
+  ARRIVE: "Received",
+  COUNT: "Counted",
+  UNDO: "Reversal",
+} as const
+
 function operationLabel(operationType: ActivityOperationType, status: ActivityStatus): string {
-  if (status !== "ACCEPTED") return `${status === "REJECTED" ? "Not applied:" : "Requested:"} ${operationType === "ADD" ? "add" : operationType === "MOVE" ? "move" : "remove"}`
+  if (operationType !== "ADD" && operationType !== "MOVE" && operationType !== "REMOVE") {
+    return movementLabels[operationType]
+  }
+  if (status !== "ACCEPTED") return `${status === "REJECTED" || status === "STOPPED" ? "Not applied:" : "Requested:"} ${operationType === "ADD" ? "add" : operationType === "MOVE" ? "move" : "remove"}`
   switch (operationType) {
     case "ADD":
       return "Added"

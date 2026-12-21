@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  matchesInventoryBrowseFilters,
+  groupStock, initialBrowse, matchesInventoryBrowseFilters,
   type InventoryBrowseHolding,
   type InventoryBrowseLocation,
 } from "./inventoryBrowsing"
@@ -26,6 +26,22 @@ const location: InventoryBrowseLocation = {
 }
 
 describe("inventory browsing", () => {
+  it("counts unavailable stock at its origin and keeps peak suggestions within scope", () => {
+    const row = { ...holding, household_id: "family", wine_id: "one", id: "in-use",
+      cuvee: "Stone River", producer: "Greengate", vintage: null, format_ml: 375, quantity: 0,
+      revision: 3, authoritative_quantity: 0, pending_delta: 0, pending_operation_count: 0,
+      physical_quantity: 1, held_quantity: 1, away_quantity: 1, transit_quantity: 1, owned_quantity: 3 }
+    const other = { ...location, id: "other-rack", cellar_id: "other-cellar", cellar_name: "Other cellar" }
+    const second = { ...row, location_id: other.id, id: "free", quantity: 2, physical_quantity: 2,
+      held_quantity: 0, away_quantity: 0, transit_quantity: 0, owned_quantity: 2 }
+    const places = new Map([location, other].map(place => [place.id, place]))
+    const groups = (cellarIds: string[], ready = false) => groupStock([row, second], places,
+      { ...initialBrowse, cellarIds, ready }, () => "", () => true, "en")
+    expect(groups([location.cellar_id])).toMatchObject([{ quantity: 3, available: 0, elsewhere: 2 }])
+    expect(groups([location.cellar_id], true)).toEqual([])
+    expect(groups([])).toMatchObject([{ quantity: 5, available: 2, elsewhere: 0 }])
+  })
+
   it("matches a cellar without requiring one exact location", () => {
     expect(
       matchesInventoryBrowseFilters(holding, location, {

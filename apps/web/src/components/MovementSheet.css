@@ -1,0 +1,182 @@
+.stock-breakdown { display: block; font-size: .88rem; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.movement-links, .movement-actions, .movement-balance, .movement-toggle,
+.movement-sheet footer, .movement-sheet header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.movement-links { margin-block: -6px; justify-content: space-between; }
+.movement-actions { justify-content: flex-end; }
+.app-shell button.movement-link {
+  min-height: 42px;
+  border: none;
+  padding: 6px;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: .93rem;
+  background: transparent;
+  white-space: normal;
+}
+.app-shell button.movement-link:hover:not(:disabled) { color: var(--text-h); text-decoration: underline; }
+.app-shell button.movement-active {
+  color: var(--accent);
+  background: var(--dinner-tint);
+  border-radius: 20px;
+  font-weight: 600;
+  border-color: var(--dinner-rule);
+  padding: 8px 14px;
+  min-height: 42px;
+  white-space: normal;
+}
+.app-shell :is(.dinner-position,.wine-detail-position):has(.movement-actions) {
+  grid-template-columns: minmax(90px, 1fr) minmax(0, auto) auto;
+}
+.app-shell :is(.dinner-position,.wine-detail-position):has(.dinner-manage[open]) .movement-actions {
+  grid-column: 2 / -1;
+}
+.app-shell .movement-actions button.dinner-open { padding-inline: 12px; }
+.app-shell .movement-actions button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.app-shell .dinner-manage form.inventory-action-form { flex: 1 1 100%; }
+.app-shell .movement-sheet {
+  width: min(94vw, 520px);
+  max-width: 100%;
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  background: var(--surface);
+  color: var(--text-h);
+  border: 1px solid var(--dinner-rule);
+  border-radius: 20px;
+  margin: auto;
+  padding: 0 clamp(14px, 4vw, 24px) 18px;
+  box-shadow: 0 22px 65px #24151c35;
+  font: 1rem/1.45 var(--sans);
+  overflow-wrap: anywhere;
+}
+.movement-sheet::backdrop { background: #29181c80; }
+.app-shell .movement-sheet header {
+  padding: 13px 0;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.app-shell .movement-sheet h2 { font: 500 1.55rem/1.12 var(--dinner-serif); margin: 0; }
+.app-shell .movement-sheet header button {
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.4rem;
+  color: var(--text-h);
+  background: var(--surface-muted);
+  border: none;
+}
+.app-shell .movement-sheet :is(fieldset, .movement-line, .movement-picker, .inventory-action-form) {
+  margin: 0;
+  border: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  gap: 12px;
+}
+.app-shell .movement-sheet .movement-line {
+  padding: 14px;
+  background: var(--dinner-tint);
+  border-radius: 12px;
+  gap: 8px;
+}
+.app-shell .movement-sheet .movement-line + .movement-line { margin-top: 0; }
+.app-shell .movement-sheet small { font-size: .9rem; color: var(--text); line-height: 1.36; }
+.app-shell .movement-sheet label { display: grid; min-width: 0; gap: 4px; font-size: .94rem; }
+.movement-balance { justify-content: space-between; }
+.app-shell .movement-sheet button {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.app-shell .movement-sheet button:not(.dinner-primary,.movement-link,[aria-pressed=true]) {
+  color: var(--text-h);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.opening-dialog .movement-quantity input,
+.app-shell .movement-sheet :is(input, select) {
+  box-sizing: border-box;
+  max-width: 100%;
+  width: 100%;
+  min-height: 44px;
+  min-width: 0;
+  padding: 8px;
+  font-size: 1rem;
+  margin: 0;
+  background: var(--surface);
+  color: var(--text-h);
+}
+:is(.opening-dialog, .app-shell .movement-sheet) .movement-quantity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+:is(.opening-dialog, .app-shell .movement-sheet) .movement-quantity input { width: 4.5em; text-align: center; }
+.app-shell .movement-sheet .movement-toggle button { flex: 1 1 42%; padding: 8px; }
+.app-shell .movement-sheet button[aria-pressed=true] {
+  background: var(--dinner-tint);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.app-shell .movement-sheet .movement-picker {
+  overflow: auto;
+  max-height: 42dvh;
+  gap: 8px;
+  align-content: start;
+}
+.app-shell .movement-sheet .movement-picker button { text-align: left; height: auto; min-height: max-content; }
+.app-shell .movement-sheet .movement-picker input { position: sticky; top: 0; }
+.app-shell .movement-sheet [role=alert] { color: #a22337; margin: 0; font-size: .94rem; }
+.app-shell .movement-sheet footer {
+  background: var(--surface);
+  position: sticky;
+  bottom: -18px;
+  padding-block: 10px 18px;
+  margin-bottom: -18px;
+  justify-content: end;
+}
+.app-shell .movement-sheet footer .dinner-primary { flex: 1 1 auto; }
+@media (max-width: 720px) {
+  .app-shell .movement-sheet {
+    margin: auto auto 0;
+    width: 100%;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+  }
+  .app-shell .movement-sheet footer { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+  .app-shell :is(.dinner-position,.wine-detail-position):has(.movement-actions) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px;
+  }
+  .app-shell .movement-actions { grid-row: 2; grid-column: 1 / -1; justify-content: start; }
+  .app-shell :is(.dinner-position,.wine-detail-position):has(.dinner-manage[open]) .movement-actions { grid-column: 1 / -1; }
+  .app-shell :is(.dinner-position,.wine-detail-position) .dinner-manage[open] { grid-row: 3; }
+  .app-shell .dinner-place { display: flex; flex-wrap: wrap; column-gap: 9px; align-items: baseline; }
+  .app-shell .dinner-place .stock-breakdown { flex-basis: 100%; }
+  .app-shell .movement-links { gap: 4px; }
+}
+@media (max-height: 580px) {
+  .app-shell .movement-sheet header { padding-block: 6px; }
+  .app-shell .movement-sheet fieldset { gap: 8px; }
+}
+@media (max-height: 480px) {
+  .app-shell .movement-sheet header, .app-shell .movement-sheet footer { position: static; }
+  .app-shell .movement-sheet .movement-picker { max-height: none; }
+}

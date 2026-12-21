@@ -57,7 +57,7 @@ function OpeningHistory({ householdId, userId, setOpenings, dismissed }: Scope &
 
   const { data } = useQuery<Opening>(`
     select o.id, o.wine_id as wineId, o.source_location_id as locationId, o.status,
-      case when o.remove_reason = 'DRANK' and o.quantity = 1 then 0 else 1 end as otherRemoval,
+      o.quantity, case when o.remove_reason = 'DRANK' then 0 else 1 end as otherRemoval,
       w.cuvee, w.producer, w.vintage, w.color, w.format_ml as formatMl,
       c.name || ' / ' || l.code as place
     from inventory_operations o
@@ -65,7 +65,8 @@ function OpeningHistory({ householdId, userId, setOpenings, dismissed }: Scope &
     join locations l on l.household_id = o.household_id and l.id = o.source_location_id
     join cellars c on c.household_id = o.household_id and c.id = l.cellar_id
     where o.household_id = ? and o.user_id = ? and o.operation_type = 'REMOVE'
-      and ((o.remove_reason = 'DRANK' and o.quantity = 1 and o.status = 'PENDING')
+      and json_extract(o.movement, '$.allocation_id') is null
+      and ((o.remove_reason = 'DRANK' and o.status = 'PENDING')
         or (o.status in ('REJECTED','STOPPED') and coalesce(o.error_code, '') <> 'USER_CANCELLED'
           and coalesce(julianday(o.received_at_server), julianday(o.created_at_client)) >= julianday(?)))
       and not exists (select 1 from inventory_upload_receipts r where r.id = o.id
@@ -95,8 +96,8 @@ function OpeningHistory({ householdId, userId, setOpenings, dismissed }: Scope &
 function OpeningStatus({ householdId, userId, opening, setOpenings, setLastOpening }: Scope & OpeningProps &
   Pick<ReturnType<typeof useSessionChoices>, "setLastOpening">) {
   const { data } = useQuery<{ status: Opening["status"] | "CANCELLED" }>(`
-    select 'CANCELLED' as status from inventory_upload_receipts
-      where household_id = ? and user_id = ? and id = ? and status = 'STOPPED'
+    select case when status = 'STOPPED' then 'CANCELLED' else status end as status from inventory_upload_receipts
+      where household_id = ? and user_id = ? and id = ? and status in ('STOPPED','REJECTED')
     union all
     select case when error_code = 'USER_CANCELLED' then 'CANCELLED' else status end
       from inventory_operations where household_id = ? and user_id = ? and id = ?
@@ -156,7 +157,10 @@ function OpeningReceipt({ householdId, opening, setOpenings, dismissed, latest }
       {failed ? t(opening.otherRemoval
         ? "Removal refused. Check the stock and activity before trying again."
         : "Opening refused. Check the stock and activity before trying again.")
-        : accepted ? t("One bottle opened") : t("One bottle removed locally · awaiting sync")}
+        : opening.quantity && opening.quantity > 1
+          ? t(accepted ? "{count} bottles opened" : "{count} bottles removed locally · awaiting sync",
+              { count: String(opening.quantity) })
+          : accepted ? t("One bottle opened") : t("One bottle removed locally · awaiting sync")}
       {elsewhere > 0 && <strong>{t(elsewhere === 1 ? "{count} bottle elsewhere" : "{count} bottles elsewhere",
         { count: String(elsewhere) })}</strong>}</span>
     <button type="button" aria-label={t("Close")} onClick={dismiss}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path stroke="currentColor" strokeWidth="2" d="M2 2l12 12M2 14L14 2" /></svg></button>

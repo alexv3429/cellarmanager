@@ -1,4 +1,4 @@
-import type { ProjectedHolding } from "./inventoryProjection"
+import { ownedQuantity, type ProjectedHolding } from "./inventoryProjection"
 import { matchesSearch } from "./searchFilters"
 import { formatWineVolume } from "./wineCatalog"
 
@@ -89,17 +89,19 @@ export function groupStock(
   isReady: (wineId: string) => boolean,
   language: string,
 ) {
-  const groups = new Map<string, { wine: ProjectedHolding; positions: ProjectedHolding[]; quantity: number }>()
+  const groups = new Map<string, { wine: ProjectedHolding; positions: ProjectedHolding[]; quantity: number; available: number }>()
   const totals = new Map<string, number>()
   const collator = new Intl.Collator(language, { numeric: true, sensitivity: "base" })
   for (const row of holdings) {
-    if (row.quantity <= 0) continue
-    totals.set(row.wine_id, (totals.get(row.wine_id) ?? 0) + row.quantity)
+    const owned = ownedQuantity(row)
+    if (owned <= 0) continue
+    totals.set(row.wine_id, (totals.get(row.wine_id) ?? 0) + owned)
     if (!matchesInventoryBrowseFilters(row, locations.get(row.location_id), filters, filters.search ? typeLabel(row) : undefined)) continue
     if (filters.ready && !isReady(row.wine_id)) continue
-    const group = groups.get(row.wine_id) ?? { wine: row, positions: [], quantity: 0 }
+    const group = groups.get(row.wine_id) ?? { wine: row, positions: [], quantity: 0, available: 0 }
     group.positions.push(row)
-    group.quantity += row.quantity
+    group.quantity += owned
+    group.available += row.quantity
     groups.set(row.wine_id, group)
   }
 
@@ -109,7 +111,7 @@ export function groupStock(
   const result = Array.from(groups.values(), (group) => ({
     ...group, positions: group.positions.sort(comparePlace),
     elsewhere: (totals.get(group.wine.wine_id) ?? 0) - group.quantity,
-  }))
+  })).filter(group => !filters.ready || group.available > 0)
   if (filters.order === "vintage") result.sort((a, b) => (a.wine.vintage ?? Infinity) - (b.wine.vintage ?? Infinity))
   if (filters.order === "quantity") result.sort((a, b) => b.quantity - a.quantity)
   if (filters.order === "location") result.sort((a, b) => comparePlace(a.positions[0], b.positions[0]))

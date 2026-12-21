@@ -1,9 +1,12 @@
 import { useQuery } from "@powersync/react"
 import { useMemo, useState } from "react"
+import { parseMovement } from "../data/inventoryProjection"
+import { UndoMovement } from "./MovementSheet"
 
 import {
   buildInventoryActivity,
   filterInventoryActivity,
+  movementLabels,
   summarizeInventoryActivity,
   type ActivityFilterValue,
   type ActivityStatusFilter,
@@ -11,7 +14,7 @@ import {
   type InventoryActivityRow,
 } from "../data/activityView"
 import { Notice } from "./Notice"
-import { describeInventoryRejection } from "../data/inventoryRecovery"
+import { describeInventoryRejection, reviewedRequestMatch } from "../data/inventoryRecovery"
 import { formatWineVolume } from "../data/wineCatalog"
 import { InventoryQueueReview } from "./InventoryQueueReview"
 import { MaturityTracker } from "./MaturityTracker"
@@ -28,6 +31,7 @@ import {
 type ActivitySection = "movements" | "sync" | "statistics" | "maturity"
 
 interface ActivityViewProps {
+  deviceId?: string
   canManageInventory?: boolean
   householdId: string
   userId: string
@@ -36,10 +40,20 @@ interface ActivityViewProps {
 }
 
 const ACTIVITY_QUERY = `
+  with events as (
+    select o.*,
+      case when o.status = 'PENDING' then coalesce(r.status, o.status) else o.status end effective_status,
+      coalesce(o.error_code, r.error_code) effective_error
+    from inventory_operations o
+    left join inventory_upload_receipts r on ${reviewedRequestMatch}
+    where o.household_id = ? and (o.status <> 'PENDING' or o.user_id = ?)
+  )
   select
     operation.id,
     operation.user_id,
     operation.operation_type,
+    operation.movement, operation.source_location_id, operation.destination_location_id,
+    reversal.accepted as reversed_by, reversal.pending as pending_reversal,
     operation.wine_id,
     coalesce(wine.merged_into_wine_id, wine.id) as catalog_wine_id,
     coalesce(wine.producer, operation.wine_producer) as producer,
@@ -53,13 +67,21 @@ const ACTIVITY_QUERY = `
     destination_cellar.name as destination_cellar_name,
     operation.quantity,
     operation.remove_reason,
-    operation.status,
-    operation.error_code,
+    operation.effective_status as status,
+    operation.effective_error as error_code,
     operation.error_message,
     operation.created_at_client,
     operation.received_at_server,
     device.name as device_name
-  from inventory_operations operation
+  from events operation
+  left join (
+    select household_id, json_extract(movement, '$.undo_of') as target,
+      max(case when effective_status = 'ACCEPTED' then id end) as accepted,
+      max(case when effective_status = 'PENDING' then id end) as pending
+    from events
+    where operation_type = 'UNDO' and effective_status in ('PENDING', 'ACCEPTED') and json_valid(movement)
+    group by household_id, target
+  ) reversal on reversal.household_id = operation.household_id and reversal.target = operation.id
   left join wines wine
     on wine.id = operation.wine_id
   left join locations source
@@ -72,7 +94,6 @@ const ACTIVITY_QUERY = `
     on destination_cellar.id = destination.cellar_id
   left join devices device
     on device.id = operation.device_id
-  where operation.household_id = ?
   order by operation.created_at_client desc, operation.id desc
   limit 100
 `
@@ -108,11 +129,22 @@ function activityMovement(
       return t("to {location}", {
         location: item.destinationLabel ?? t("an unknown location"),
       })
+    case "DEPART":
+    case "RETURN":
+    case "ARRIVE":
     case "MOVE":
       return t("from {source} to {destination}", {
         source: item.sourceLabel ?? t("an unknown location"),
         destination: item.destinationLabel ?? t("an unknown location"),
       })
+    case "UNDO":
+      return [item.sourceLabel, item.destinationLabel].filter(Boolean).join(" ⇄ ")
+    case "HOLD":
+    case "RELEASE":
+    case "COUNT":
+      return item.sourceLabel ?? t("an unknown location")
+    case "PICK_UP":
+    case "TAKE_OUT":
     case "REMOVE":
       return t("from {location}", {
         location: item.sourceLabel ?? t("an unknown location"),
@@ -195,6 +227,7 @@ function ArchivedActivityCard({
 
 export function ActivityView({
   canManageInventory = false,
+  deviceId,
   householdId,
   userId,
   isOnline,
@@ -207,7 +240,7 @@ export function ActivityView({
     isLoading,
   } = useQuery<InventoryActivityRow>(
     ACTIVITY_QUERY,
-    [householdId],
+    [householdId, userId],
   )
   const {
     data: legacyRows,
@@ -382,6 +415,7 @@ export function ActivityView({
             <option value="ADD">{t("Add")}</option>
             <option value="MOVE">{t("Move")}</option>
             <option value="REMOVE">{t("Remove")}</option>
+            {Object.entries(movementLabels).map(([key, label]) => <option value={key} key={key}>{t(label)}</option>)}
           </select>
         </label>
 
@@ -397,6 +431,7 @@ export function ActivityView({
             <option value="PENDING">{t("Queued")}</option>
             <option value="ACCEPTED">{t("Synced")}</option>
             <option value="REJECTED">{t("Rejected")}</option>
+            <option value="STOPPED">{t("Stopped")}</option>
           </select>
         </label> : null}
 
@@ -435,6 +470,12 @@ export function ActivityView({
               onOpenWine={onOpenWine} t={t} />
           }
           const item = entry.item
+          const movement = parseMovement(item.movement)
+          const operation = movement && item.status === "ACCEPTED" && !item.reversed_by && !item.pending_reversal &&
+            item.source_location_id && item.operation_type !== "UNDO" ? {
+              source_location_id: item.source_location_id, destination_location_id: item.destination_location_id ?? null,
+              wine_id: item.wine_id, quantity: item.quantity,
+            } : null
           return <li className="activity-card" key={entry.key}>
             <header>
               <div className="activity-card__wine">
@@ -463,7 +504,10 @@ export function ActivityView({
 
             <p className="activity-card__movement">
               <strong>
-                {t(item.actionLabel)} {formatLocalizedNumber(item.quantity, language)} {t(item.quantity === 1 ? "bottle" : "bottles")}
+                {item.operation_type === "COUNT" && movement ? <>
+                  {t("Rack count")} · {movement.expected} → {movement.observed}
+                  {movement.delta !== undefined && <> ({movement.delta > 0 ? "+" : ""}{movement.delta})</>}
+                </> : <>{t(item.actionLabel)} {formatLocalizedNumber(item.quantity, language)} {t(item.quantity === 1 ? "bottle" : "bottles")}</>}
               </strong>{" "}
               {activityMovement(item, t)}
             </p>
@@ -481,15 +525,34 @@ export function ActivityView({
               ) : null}
             </p>
 
+            {item.operation_type === "COUNT" && movement?.reason && <p>{t("Reason:")} {movement.reason === "unknown" ? t("Unknown cause") :
+              movement.reason === "recount" ? t("Recount") : movement.reason}</p>}
+            {item.reversed_by ? <p>{t("Reversal recorded")}</p> :
+              item.pending_reversal && <p>{t("Reversal pending")}</p>}
+            {movement && <details>
+              <summary>{t("Movement details")}</summary>
+              <dl className="movement-audit">
+                <div><dt>{t("Request ID")}</dt><dd>{item.id}</dd></div>
+                {movement.undo_of && <div><dt>{t("Original request")}</dt><dd>{movement.undo_of}</dd></div>}
+                {movement.allocation_id && <div><dt>{t("Preparation or trip")}</dt><dd>{movement.allocation_id}</dd></div>}
+                {item.reversed_by && <div><dt>{t("Reversal")}</dt><dd>{item.reversed_by}</dd></div>}
+                {movement.source_revision !== undefined && <div><dt>{t("Checked revision")}</dt><dd>{movement.source_revision}</dd></div>}
+                <div><dt>{t("Recorded by")}</dt><dd>{item.user_id === userId ? t("You") : item.user_id}</dd></div>
+              </dl>
+            </details>}
+            {view === "movements" && canManageInventory && deviceId && operation &&
+              <UndoMovement householdId={householdId} userId={userId} deviceId={deviceId} operationId={item.id}
+                summary={[item.wineLabel, item.wineMeta, t(item.actionLabel), item.quantity, activityMovement(item, t)].join(" · ")}
+                operation={operation} />}
             {item.status === "PENDING" ? (
               <p className="activity-card__pending">{t("Stored locally and queued for automatic retry.")}</p>
             ) : null}
 
             {item.status === "REJECTED" ? (
               <div className="activity-card__error">
-                <strong>{describeInventoryRejection(item.error_code).title}</strong>
-                <p>{describeInventoryRejection(item.error_code).explanation}</p>
-                <p><strong>{t("No stock change was applied by this request.")}</strong> {describeInventoryRejection(item.error_code).nextStep}</p>
+                <strong>{t(describeInventoryRejection(item.error_code).title)}</strong>
+                <p>{t(describeInventoryRejection(item.error_code).explanation)}</p>
+                <p><strong>{t("No stock change was applied by this request.")}</strong> {t(describeInventoryRejection(item.error_code).nextStep)}</p>
                 {item.catalog_wine_id ? <button type="button" onClick={() => onOpenWine(item.catalog_wine_id as string)}>{t("Review current stock")}</button> : <p>{t("The wine is not available in the synchronized catalog yet. Wait for synchronization or ask an Owner to review the catalog.")}</p>}
                 <details><summary>{t("Show technical details")}</summary><dl>
                   <div><dt>{t("Request ID")}</dt><dd>{item.id}</dd></div>

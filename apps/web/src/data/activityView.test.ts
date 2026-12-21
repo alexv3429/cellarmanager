@@ -38,6 +38,14 @@ function activityRow(
 }
 
 describe("inventory activity projection", () => {
+  it("separates stopped intentions from rejected and outstanding work", () => {
+    const items = buildInventoryActivity([activityRow({ status: "STOPPED" })])
+    expect(items[0].statusLabel).toBe("Stopped")
+    expect(summarizeInventoryActivity(items)).toEqual({
+      acceptedCount: 0, rejectedCount: 0, pendingCount: 0, totalCount: 1,
+    })
+  })
+
   it("turns journal rows into user-facing activity", () => {
     const items = buildInventoryActivity([
       activityRow(),

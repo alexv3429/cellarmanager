@@ -21,13 +21,64 @@ export interface AuthoritativeHolding {
   format_ml: number
   location_code: string
   quantity: number
+  held_quantity?: number
   revision: number
+}
+
+export const bottleActions = [
+  "MOVE", "REMOVE", "HOLD", "TAKE_OUT", "DEPART", "PICK_UP", "RELEASE", "RETURN", "ARRIVE", "COUNT", "UNDO",
+] as const
+export type BottleAction = typeof bottleActions[number]
+
+export interface BottleAllocation {
+  id: string
+  household_id: string
+  wine_id: string
+  source_location_id: string
+  destination_location_id: string | null
+  kind: "HOLD" | "TAKE_OUT" | "DEPART"
+  quantity: number
+  revision: number
+  updated_at: string
+  pending?: boolean
+}
+
+export interface Movement {
+  source_revision?: number
+  destination_revision?: number
+  allocation_id?: string
+  allocation_revision?: number
+  dependencies?: string[]
+  add_id?: string
+  expected?: number
+  observed?: number
+  reason?: string
+  label?: string
+  undo_of?: string
+  source_revision_after?: number
+  destination_revision_after?: number
+  allocation_revision_after?: number
+  source_change?: number
+  held_change?: number
+  destination_change?: number
+  restored_allocation_id?: string
+  closed_allocation_id?: string
+  closed_allocation_revision_after?: number
+  delta?: number
+}
+
+export function parseMovement(raw: string | Movement | null | undefined): Movement | null {
+  if (!raw) return null
+  try {
+    const value = typeof raw === "string" ? JSON.parse(raw) : raw
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null
+  } catch { return null }
 }
 
 export interface InventoryOperation {
   id: string
   household_id?: string
-  operation_type: "ADD" | "MOVE" | "REMOVE"
+  operation_type: "ADD" | BottleAction
   wine_id: string
   wine_producer?: string | null
   wine_cuvee?: string | null
@@ -40,288 +91,255 @@ export interface InventoryOperation {
   destination_location_id: string | null
   quantity: number
   status: string
+  blocked?: boolean
+  created_at_client?: string
+  movement?: Movement | null
+  projection?: (Pick<Movement, "source_revision_after" | "destination_revision_after"> & {
+    allocation_ids_before?: string[]
+  }) | null
 }
 
-export interface ProjectedHolding
-  extends Omit<AuthoritativeHolding, "quantity"> {
+export interface ProjectedHolding extends Omit<AuthoritativeHolding, "quantity"> {
+  // Existing general-purpose stock actions and recommendations spend free bottles only.
   authoritative_quantity: number
   pending_delta: number
   pending_operation_count: number
   quantity: number
+  physical_quantity?: number
+  owned_quantity?: number
+  away_quantity?: number
+  transit_quantity?: number
+  projected_revision?: number
 }
+
+export const ownedQuantity = (row: ProjectedHolding) => row.owned_quantity ?? row.quantity
+export const physicalQuantity = (row: ProjectedHolding) => row.physical_quantity ?? row.quantity
 
 interface ProjectionInput {
   holdings: AuthoritativeHolding[]
   locations: InventoryLocation[]
   operations: InventoryOperation[]
+  allocations?: BottleAllocation[]
   wines?: WineCatalogEntry[]
 }
 
-interface WineTemplate {
-  household_id: string
-  producer: string
-  cuvee: string
-  vintage: number | null
-  color: string
-  sweetness_category?: string | null
-  appellation: string | null
-  area: string | null
-  format_ml: number
+function byPosition(left: ProjectedHolding, right: ProjectedHolding) {
+  return left.producer.localeCompare(right.producer) || left.cuvee.localeCompare(right.cuvee) ||
+    (left.vintage ?? -Infinity) - (right.vintage ?? -Infinity) ||
+    left.location_code.localeCompare(right.location_code)
 }
 
-function positionKey(
-  wineId: string,
-  locationId: string,
-): string {
-  return `${wineId}:${locationId}`
+// A timestamp is not an ordering guarantee. The selected origin, previous
+// allocation action and accepted new-label intent carry their own identities.
+function inDependencyOrder(operations: InventoryOperation[]) {
+  const byId = new Map(operations.map((op) => [op.id, op]))
+  const revisions = new Map<string, InventoryOperation>()
+  for (const op of operations) {
+    const m = op.movement
+    const parent = m?.allocation_id ?? m?.restored_allocation_id
+    if (parent && m?.allocation_revision_after) revisions.set(parent + ":" + m.allocation_revision_after, op)
+  }
+  const seen = new Set<string>()
+  const ordered: InventoryOperation[] = []
+  function visit(op: InventoryOperation) {
+    if (seen.has(op.id)) return
+    seen.add(op.id)
+    const m = op.movement
+    // Online operations may refer to a previously confirmed allocation
+    // without listing it as an offline dependency. SQLite gives no row order.
+    for (const id of [...(m?.dependencies ?? []), m?.allocation_id, m?.undo_of, m?.restored_allocation_id]) {
+      if (!id) continue
+      const prior = byId.get(id)
+      if (prior) visit(prior)
+    }
+    if (m?.allocation_id && m.allocation_revision) {
+      const prior = revisions.get(m.allocation_id + ":" + m.allocation_revision)
+      if (prior) visit(prior)
+    }
+    ordered.push(op)
+  }
+  operations.forEach(visit)
+  return ordered
 }
 
-export function projectHoldings({
-  holdings,
-  locations,
-  operations,
-  wines = [],
-}: ProjectionInput): ProjectedHolding[] {
-  const locationsById = new Map(
-    locations.map((location) => [location.id, location]),
-  )
+export function projectCellar(input: ProjectionInput) {
+  const locations = new Map(input.locations.map((location) => [location.id, location]))
+  const wines = new Map((input.wines ?? []).map((wine) => [wine.id, wine]))
+  const positions = new Map<string, ProjectedHolding>()
+  const allocations = new Map((input.allocations ?? []).map((a) => [a.id, { ...a }]))
+  const operations = inDependencyOrder(input.operations)
+  const localIds = new Set(operations.filter((op) => op.status === "PENDING").map((op) => op.id))
+  const pendingOperations: InventoryOperation[] = []
+  const pendingNewWineIds = new Set<string>()
+  const refused = new Set<string>()
+  const key = (wine: string, location: string) => wine + ":" + location
 
-  const wineTemplates = new Map<
-    string,
-    WineTemplate
-  >()
-
-  for (const wine of wines) {
-    wineTemplates.set(wine.id, {
-      household_id: wine.household_id,
-      producer: wine.producer,
-      cuvee: wine.cuvee,
-      vintage: wine.vintage,
-      color: wine.color,
-      sweetness_category: wine.sweetness_category,
-      appellation: wine.appellation,
-      area: wine.area,
-      format_ml: wine.format_ml,
+  for (const row of input.holdings) {
+    const held = row.held_quantity ?? 0
+    const available = Math.max(0, row.quantity - held)
+    if (!wines.has(row.wine_id)) wines.set(row.wine_id, {
+      id: row.wine_id, household_id: row.household_id, producer: row.producer, cuvee: row.cuvee,
+      vintage: row.vintage, color: row.color, sweetness_category: row.sweetness_category,
+      appellation: row.appellation, area: row.area, format_ml: row.format_ml,
+    })
+    positions.set(key(row.wine_id, row.location_id), {
+      ...row, authoritative_quantity: available, pending_delta: 0, pending_operation_count: 0,
+      quantity: available, held_quantity: held, projected_revision: row.revision,
     })
   }
 
-  const projectedByPosition = new Map<
-    string,
-    ProjectedHolding
-  >()
-
-  for (const holding of holdings) {
-    wineTemplates.set(holding.wine_id, {
-      household_id: holding.household_id,
-      producer: holding.producer,
-      cuvee: holding.cuvee,
-      vintage: holding.vintage,
-      color: holding.color,
-      sweetness_category: holding.sweetness_category,
-      appellation: holding.appellation,
-      area: holding.area,
-      format_ml: holding.format_ml,
-    })
-
-    projectedByPosition.set(
-      positionKey(
-        holding.wine_id,
-        holding.location_id,
-      ),
-      {
-        ...holding,
-        authoritative_quantity: holding.quantity,
-        pending_delta: 0,
-        pending_operation_count: 0,
-        quantity: holding.quantity,
-      },
-    )
+  function position(wineId: string, locationId: string | null) {
+    if (!locationId) return
+    const id = key(wineId, locationId)
+    const existing = positions.get(id)
+    if (existing) return existing
+    const wine = wines.get(wineId)
+    const location = locations.get(locationId)
+    if (!wine || !location || wine.household_id !== location.household_id) return
+    const row: ProjectedHolding = {
+      id: "optimistic:" + id, wine_id: wine.id, household_id: wine.household_id,
+      producer: wine.producer, cuvee: wine.cuvee, vintage: wine.vintage, color: wine.color,
+      sweetness_category: wine.sweetness_category, appellation: wine.appellation, area: wine.area,
+      format_ml: wine.format_ml, location_id: location.id, location_code: location.code,
+      authoritative_quantity: 0, pending_delta: 0, pending_operation_count: 0, held_quantity: 0,
+      quantity: 0, revision: 0, projected_revision: 0,
+    }
+    positions.set(id, row)
+    return row
   }
 
-  for (const operation of operations) {
-    if (
-      operation.status !== "PENDING" ||
-      operation.operation_type !== "ADD" ||
-      !operation.wine_producer ||
-      !operation.wine_cuvee ||
-      wineTemplates.has(operation.wine_id)
-    ) {
+  for (const op of operations) {
+    const { id, wine_id: wine, operation_type: action, quantity: q, movement: m } = op
+    if (op.status === "REJECTED" || op.status === "STOPPED" || m?.dependencies?.some((d) => refused.has(d))) {
+      refused.add(id)
+      continue
+    }
+    const pending = op.status === "PENDING"
+    if ((!pending && (op.status !== "ACCEPTED" || !m)) || !Number.isInteger(q) || q <= 0) continue
+    const fences = pending ? op.projection : m
+    if (pending && action === "ADD" && !wines.has(wine) && op.wine_producer && op.wine_cuvee) {
+      const household = op.household_id ?? locations.get(op.destination_location_id ?? "")?.household_id
+      if (household) {
+        wines.set(wine, {
+          id: wine, household_id: household, producer: op.wine_producer, cuvee: op.wine_cuvee,
+          vintage: op.wine_vintage ?? null, color: op.wine_color ?? "other", format_ml: op.wine_format_ml ?? 750,
+          appellation: op.wine_appellation ?? null, area: op.wine_area ?? null,
+        })
+        pendingNewWineIds.add(wine)
+      }
+    }
+    const from = position(wine, op.source_location_id)
+    const to = position(wine, op.destination_location_id)
+    const allocation = m?.allocation_id ? allocations.get(m.allocation_id) : undefined
+    if (op.household_id && [from, to, allocation].some((row) => row && row.household_id !== op.household_id)) continue
+
+    // A predicted revision can also be won by another device. If its new
+    // allocation arrives before its journal row, do not create an extra
+    // off-rack bottle. An allocation already present at submission is unrelated.
+    const revisionAdvanced = m?.allocation_id
+      ? allocation && m.allocation_revision !== undefined && allocation.revision > m.allocation_revision
+      : from && op.projection?.source_revision_after !== undefined && from.revision >= op.projection.source_revision_after
+    const competing = pending && revisionAdvanced && !allocations.has(id) && input.allocations?.some((a) =>
+      a.wine_id === wine && a.quantity > 0 && a.source_location_id === op.source_location_id &&
+      a.id !== m?.allocation_id && !localIds.has(a.id) && !op.projection?.allocation_ids_before?.includes(a.id))
+    if (pending && (op.blocked || competing)) {
+      refused.add(id)
+      pendingOperations.push({ ...op, blocked: true })
+      if (from) from.pending_operation_count++
       continue
     }
 
-    const destination =
-      operation.destination_location_id
-        ? locationsById.get(
-            operation.destination_location_id,
-          )
-        : undefined
-
-    const householdId =
-      operation.household_id ??
-      destination?.household_id
-
-    if (!householdId) {
-      continue
+    // A synchronized journal row and a holding can be observed in either
+    // order. Project a leg only until the corresponding revision is visible.
+    const changed = new Set<ProjectedHolding>()
+    function apply(row: ProjectedHolding | undefined, after: number | undefined, free: number, held = 0) {
+      if (!row || (after === undefined ? !pending : row.revision >= after)) return
+      row.pending_delta += free
+      row.held_quantity = (row.held_quantity ?? 0) + held
+      row.projected_revision = (row.projected_revision ?? row.revision) + 1
+      changed.add(row)
     }
+    const source = (free: number, held = 0) => apply(from, fences?.source_revision_after, free, held)
+    const destination = () => apply(to, fences?.destination_revision_after, q)
 
-    wineTemplates.set(operation.wine_id, {
-      household_id: householdId,
-      producer: operation.wine_producer,
-      cuvee: operation.wine_cuvee,
-      vintage: operation.wine_vintage ?? null,
-      color: operation.wine_color ?? "other",
-      appellation: operation.wine_appellation ?? null,
-      area: operation.wine_area ?? null,
-      format_ml: operation.wine_format_ml ?? 750,
-    })
-  }
-
-  function ensurePosition(
-    wineId: string,
-    locationId: string,
-  ): ProjectedHolding | undefined {
-    const key = positionKey(wineId, locationId)
-    const existing = projectedByPosition.get(key)
-
-    if (existing) {
-      return existing
-    }
-
-    const wineTemplate = wineTemplates.get(wineId)
-    const location = locationsById.get(locationId)
-
-    if (
-      !wineTemplate ||
-      !location ||
-      location.household_id !==
-        wineTemplate.household_id
-    ) {
-      return undefined
-    }
-
-    const projected: ProjectedHolding = {
-      id: `optimistic:${wineId}:${locationId}`,
-      household_id: wineTemplate.household_id,
-      wine_id: wineId,
-      location_id: locationId,
-      producer: wineTemplate.producer,
-      cuvee: wineTemplate.cuvee,
-      vintage: wineTemplate.vintage,
-      color: wineTemplate.color,
-      sweetness_category: wineTemplate.sweetness_category,
-      appellation: wineTemplate.appellation,
-      area: wineTemplate.area,
-      format_ml: wineTemplate.format_ml,
-      location_code: location.code,
-      authoritative_quantity: 0,
-      pending_delta: 0,
-      pending_operation_count: 0,
-      quantity: 0,
-      revision: 0,
-    }
-
-    projectedByPosition.set(key, projected)
-    return projected
-  }
-
-  function applyPendingDelta(
-    wineId: string,
-    locationId: string,
-    delta: number,
-  ): void {
-    const position = ensurePosition(
-      wineId,
-      locationId,
-    )
-
-    if (!position) {
-      return
-    }
-
-    position.pending_delta += delta
-    position.pending_operation_count += 1
-  }
-
-  for (const operation of operations) {
-    if (
-      operation.status !== "PENDING" ||
-      !Number.isInteger(operation.quantity) ||
-      operation.quantity <= 0
-    ) {
-      continue
-    }
-
-    if (operation.operation_type === "ADD") {
-      if (operation.destination_location_id) {
-        applyPendingDelta(
-          operation.wine_id,
-          operation.destination_location_id,
-          operation.quantity,
-        )
+    switch (action) {
+      case "ADD": destination(); break
+      case "MOVE": source(-q); destination(); break
+      case "HOLD": source(-q, q); break
+      case "TAKE_OUT": case "DEPART": source(-q); break
+      case "PICK_UP": source(0, -q); break
+      case "RELEASE": source(q, -q); break
+      case "ARRIVE": case "RETURN": destination(); break
+      case "REMOVE":
+        if (!m?.allocation_id) source(-q)
+        else if (allocation?.kind === "HOLD" || m.held_change === -q) source(0, -q)
+        break
+      // An observation or compensation is conditional. Never finance a new
+      // movement from it until the authoritative transaction has settled.
+      case "COUNT": case "UNDO": {
+        if (pending || !m) break
+        const held = m.held_change ?? 0
+        source((m.source_change ?? 0) - held, held)
+        apply(to, m.destination_revision_after, m.destination_change ?? 0)
+        const closed = m.closed_allocation_id && allocations.get(m.closed_allocation_id)
+        if (closed && closed.revision + 1 === m.closed_allocation_revision_after) {
+          closed.quantity = 0
+          closed.revision++
+          if (from) changed.add(from)
+        }
+        const restored = m.restored_allocation_id && allocations.get(m.restored_allocation_id)
+        if (restored && restored.revision + 1 === m.allocation_revision_after) {
+          restored.quantity += q
+          restored.revision++
+          restored.pending = true
+          if (from) changed.add(from)
+        }
+        break
       }
-
-      continue
     }
 
-    if (operation.source_location_id) {
-      applyPendingDelta(
-        operation.wine_id,
-        operation.source_location_id,
-        -operation.quantity,
-      )
+    if (allocation && allocation.wine_id === wine && allocation.source_location_id === op.source_location_id &&
+        allocation.revision === m?.allocation_revision && allocation.quantity >= q) {
+      allocation.quantity -= q
+      allocation.revision++
+      allocation.pending = true
+      if (from) changed.add(from)
     }
-
-    if (
-      operation.operation_type === "MOVE" &&
-      operation.destination_location_id
-    ) {
-      applyPendingDelta(
-        operation.wine_id,
-        operation.destination_location_id,
-        operation.quantity,
-      )
+    if (from && ["HOLD", "TAKE_OUT", "DEPART", "PICK_UP"].includes(action) && !allocations.has(id)) {
+      allocations.set(id, {
+        id, household_id: from.household_id, wine_id: wine, source_location_id: from.location_id,
+        kind: action === "DEPART" ? "DEPART" : action === "HOLD" ? "HOLD" : "TAKE_OUT",
+        destination_location_id: action === "DEPART" ? op.destination_location_id : null,
+        quantity: q, revision: 1, updated_at: op.created_at_client ?? "", pending: true,
+      })
+      changed.add(from)
+    }
+    if (pending || changed.size) {
+      pendingOperations.push(op)
+      if (from) changed.add(from)
+      if (to && action !== "DEPART") changed.add(to)
+      for (const row of changed) row.pending_operation_count++
     }
   }
 
-  return [...projectedByPosition.values()]
-    .map((holding) => ({
-      ...holding,
-      quantity: Math.max(
-        0,
-        holding.authoritative_quantity +
-          holding.pending_delta,
-      ),
-    }))
-    .filter(
-      (holding) =>
-        holding.quantity > 0 ||
-        holding.pending_operation_count > 0,
-    )
-    .sort((left, right) => {
-      const producerOrder =
-        left.producer.localeCompare(right.producer)
+  const active = [...allocations.values()].filter((a) => a.quantity > 0)
+  for (const allocation of active) {
+    if (allocation.kind === "HOLD") continue // already present in holdings.held_quantity
+    const row = position(allocation.wine_id, allocation.source_location_id)
+    if (!row || row.household_id !== allocation.household_id) continue
+    const field = allocation.kind === "DEPART" ? "transit_quantity" : "away_quantity"
+    row[field] = (row[field] ?? 0) + allocation.quantity
+  }
+  const allRows = [...positions.values()]
+  for (const row of allRows) {
+    row.quantity = Math.max(0, row.authoritative_quantity + row.pending_delta)
+    row.physical_quantity = row.quantity + Math.max(0, row.held_quantity ?? 0)
+    row.owned_quantity = row.physical_quantity + (row.away_quantity ?? 0) + (row.transit_quantity ?? 0)
+  }
+  const holdings = allRows.filter((row) => ownedQuantity(row) > 0 || row.pending_operation_count > 0).sort(byPosition)
+  return { allRows, holdings, allocations: active, pendingOperations, pendingNewWineIds, wines: [...wines.values()] }
+}
 
-      if (producerOrder !== 0) {
-        return producerOrder
-      }
-
-      const cuveeOrder =
-        left.cuvee.localeCompare(right.cuvee)
-
-      if (cuveeOrder !== 0) {
-        return cuveeOrder
-      }
-
-      const vintageOrder =
-        (left.vintage ?? Number.NEGATIVE_INFINITY) -
-        (right.vintage ?? Number.NEGATIVE_INFINITY)
-
-      if (vintageOrder !== 0) {
-        return vintageOrder
-      }
-
-      return left.location_code.localeCompare(
-        right.location_code,
-      )
-    })
+export function projectHoldings(input: ProjectionInput): ProjectedHolding[] {
+  return projectCellar(input).holdings
 }

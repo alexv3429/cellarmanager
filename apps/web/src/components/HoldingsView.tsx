@@ -2,7 +2,9 @@ import { appearanceLabel, wineAppearance } from "../data/wineAppearance"
 import { WineIdentity } from "./WineIdentity"
 import { CellarPicker } from "./CellarPicker"
 import { useDinner } from "./DinnerContext"
-import { OpenBottle } from "./OpenBottle"
+import { MovementLinks, MovementSheet, PositionActions, type MovementIntent } from "./MovementSheet"
+import { StockBreakdown } from "./StockBreakdown"
+import { ownedQuantity } from "../data/inventoryProjection"
 import { useCellarStock, type InventoryLocationRow } from "./useCellarStock"
 import { MaturityBadge } from "./MaturityBadge"
 import { useMaturityOverview } from "./useMaturity"
@@ -16,12 +18,7 @@ import {
 import {
   groupStock, initialBrowse, inventoryPageSize, type InventoryBrowseState,
 } from "../data/inventoryBrowsing"
-import {
-  parseInventoryActionQuantity,
-  toggleInventoryHoldingAction,
-  type ActiveInventoryHoldingAction,
-  type InventoryHoldingAction,
-} from "../data/inventoryActionForms"
+import { parseInventoryActionQuantity } from "../data/inventoryActionForms"
 import type { ProjectedHolding } from "../data/inventoryProjection"
 import {
   cleanWineText,
@@ -39,14 +36,7 @@ import {
 import type {
   RegisteredDevicesState,
 } from "../devices/useRegisteredDevices"
-import {
-  queueAdd,
-  queueMove,
-  queueRemove,
-  type QueueMoveInput,
-  type QueueRemoveInput,
-  type RemoveReason,
-} from "../data/powersync/inventoryOperations"
+import { queueAdd } from "../data/powersync/inventoryOperations"
 import { Notice } from "./Notice"
 import { CapturePhotosPanel } from "./CapturePhotosPanel"
 import { LocationQrScanner } from "./LocationQrScanner"
@@ -83,11 +73,13 @@ export function HoldingsView({
 }: HoldingsViewProps) {
 
   const { language, t } = useLanguage()
-  const { holdings, locations, locationsById, wines, winesLoading, winesError,
+  const { holdings, allocations, locations, locationsById, allLocationsById, wines, winesLoading, winesError,
     pendingNewWineIds, pendingOperations, isLoading, error } = useCellarStock(householdId, canManageInventory)
   const { cellarIds, setCellarIds, browse, setBrowse, returnId, setReturnId, lastOpening } = useDinner()
   const { maturityByWineId, loading, error: maturityError, refresh } =
     useMaturityOverview(householdId, isOnline, userId, { wines, holdings, isLoading })
+  const [movement, launch] = useState<MovementIntent>()
+  const deviceId = deviceRegistration.deviceIdByHousehold[householdId]
   const [showAdd, setShowAdd] = useState(false)
   const [showTools, setShowTools] = useState(false)
   function update(patch: Partial<InventoryBrowseState>) {
@@ -95,10 +87,11 @@ export function HoldingsView({
     setActiveHoldingAction(null)
     setBrowse((state) => ({ ...state, limit: inventoryPageSize, ...patch }))
   }
-  const visible = useMemo(() => groupStock(holdings, locationsById, { ...browse, cellarIds },
+  const visible = useMemo(() => groupStock(holdings, allLocationsById, { ...browse, cellarIds },
     (row) => appearanceLabel(wineAppearance(row), t), (id) => maturityByWineId.get(id)?.state === "ready", language),
-    [holdings, locationsById, browse, cellarIds, maturityByWineId, t, language])
+    [holdings, allLocationsById, browse, cellarIds, maturityByWineId, t, language])
   const bottleCount = visible.reduce((total, group) => total + group.quantity, 0)
+  const availableCount = visible.reduce((total, group) => total + group.available, 0)
   // Keep the search and selected cellars intact. Only the exact private
   // wine just removed may provide a separate, read-only balance.
   const opened = lastOpening && canManageInventory && !error && !isLoading &&
@@ -106,7 +99,7 @@ export function HoldingsView({
     ? wines.find((wine) => wine.id === lastOpening.wineId && wine.household_id === householdId)
     : undefined
   const remaining = opened ? holdings.filter((row) => row.household_id === householdId &&
-    row.wine_id === opened.id && row.quantity > 0 &&
+    row.wine_id === opened.id && ownedQuantity(row) > 0 &&
     locationsById.get(row.location_id)?.household_id === householdId) : []
   const showOpening = opened && lastOpening && !remaining.some((row) => row.location_id === lastOpening.locationId)
   const waiting = isLoading || (browse.ready && loading)
@@ -124,7 +117,6 @@ export function HoldingsView({
   }, [returnId, setReturnId, waiting])
   const [addLocationId, setAddLocationId] = useState("")
   const [scanningLocation, setScanningLocation] = useState(false)
-  const [scanningMoveHoldingId, setScanningMoveHoldingId] = useState<string | null>(null)
   const [scannedLocationLabel, setScannedLocationLabel] = useState("")
 
   const [addProducer, setAddProducer] = useState("")
@@ -287,64 +279,15 @@ export function HoldingsView({
     addCuvee,
   )
 
-  const [activeHoldingAction, setActiveHoldingAction] =
-    useState<ActiveInventoryHoldingAction | null>(null)
-
-  const [holdingActionQuantity, setHoldingActionQuantity] =
-    useState("1")
-
-  const [moveDestinationId, setMoveDestinationId] =
-    useState("")
-
-  const [holdingRemoveReason, setHoldingRemoveReason] =
-    useState<RemoveReason>("DRANK")
-
-  const [submittingHoldingAction, setSubmittingHoldingAction] =
-    useState<InventoryHoldingAction | null>(null)
-
-  const [operationMessage, setOperationMessage] =
-    useState<string | null>(null)
-
-  const [operationError, setOperationError] =
-    useState<string | null>(null)
-
-  useEffect(() => {
-    setActiveHoldingAction(null)
-    setHoldingActionQuantity("1")
-    setMoveDestinationId("")
-    setHoldingRemoveReason("DRANK")
-    setSubmittingHoldingAction(null)
-  }, [householdId])
-
-  function selectHoldingAction(
-    holdingId: string,
-    action: InventoryHoldingAction,
-    defaultDestinationId = "",
-  ) {
-    const nextAction = toggleInventoryHoldingAction(
-      activeHoldingAction,
-      holdingId,
-      action,
-    )
-
-    setActiveHoldingAction(nextAction)
-    setScanningMoveHoldingId(null)
-
-    if (nextAction) {
-      setOperationMessage(null)
-      setOperationError(null)
-      setHoldingActionQuantity("1")
-      setMoveDestinationId(defaultDestinationId)
-      setHoldingRemoveReason("DRANK")
-    }
-  }
+  const [activeHoldingAction, setActiveHoldingAction] = useState<string | null>(null)
+  const [holdingActionQuantity, setHoldingActionQuantity] = useState("1")
+  const [operationError, setOperationError] = useState<string | null>(null)
 
   async function storeBottle(request: BottleRequest) {
     const location = locations.find(row => row.id === request.destinationLocationId && row.household_id === householdId)
     const deviceId = deviceRegistration.deviceIdByHousehold[householdId]
     if (!location || !deviceId || !canManageInventory || adding) return false
     setOperationError(null)
-    setOperationMessage(null)
     setAdding(true)
     try {
       const id = await queueAdd({ ...request, householdId, deviceId, userId })
@@ -366,7 +309,6 @@ export function HoldingsView({
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault()
-    setOperationMessage(null)
     setOperationError(null)
 
     if (!selectedAddLocation) {
@@ -467,128 +409,12 @@ export function HoldingsView({
   }
 
   async function handleAddMore(holding: HoldingRow, quantity: number) {
-    setSubmittingHoldingAction("add")
-    try {
-      if (await storeBottle({
-        wineId: holding.wine_id, destinationLocationId: holding.location_id, quantity,
-        wineProducer: holding.producer, wineCuvee: holding.cuvee, wineVintage: holding.vintage,
-        wineColor: holding.color, wineAppellation: holding.appellation, wineArea: holding.area,
-        wineFormatMl: holding.format_ml,
-      })) setHoldingActionQuantity("1")
-    } finally {
-      setSubmittingHoldingAction(null)
-    }
-  }
-
-  async function handleMove(
-    holding: HoldingRow,
-    quantity: number,
-    destinationLocationId: string,
-  ) {
-    setOperationMessage(null)
-    setOperationError(null)
-
-    const destination = locations.find(
-      (location) =>
-        location.household_id === holding.household_id &&
-        location.id !== holding.location_id &&
-        location.id === destinationLocationId,
-    )
-
-    const deviceId =
-      deviceRegistration.deviceIdByHousehold[
-        holding.household_id
-      ]
-
-    if (!destination) {
-      setOperationError(t("Select a destination location"))
-      return
-    }
-
-    if (!deviceId) {
-      setOperationError(
-        t("This browser is not registered for this household yet"),
-      )
-      return
-    }
-
-    const move: QueueMoveInput = {
-      householdId: holding.household_id,
-      deviceId,
-      userId,
-      wineId: holding.wine_id,
-      sourceLocationId: holding.location_id,
-      destinationLocationId,
-      quantity,
-    }
-
-    setSubmittingHoldingAction("move")
-
-    try {
-      const operationId = await queueMove(move)
-      setOperationMessage(
-        `Move ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
-      setHoldingActionQuantity("1")
-    } catch (caughtError: unknown) {
-      setOperationError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Unable to queue move",
-      )
-    } finally {
-      setSubmittingHoldingAction(null)
-    }
-  }
-
-  async function handleRemove(
-    holding: HoldingRow,
-    quantity: number,
-    removeReason: RemoveReason,
-  ) {
-    setOperationMessage(null)
-    setOperationError(null)
-
-    const deviceId =
-      deviceRegistration.deviceIdByHousehold[
-        holding.household_id
-      ]
-
-    if (!deviceId) {
-      setOperationError(
-        t("This browser is not registered for this household yet"),
-      )
-      return
-    }
-
-    const remove: QueueRemoveInput = {
-      householdId: holding.household_id,
-      deviceId,
-      userId,
-      wineId: holding.wine_id,
-      sourceLocationId: holding.location_id,
-      quantity,
-      removeReason,
-    }
-
-    setSubmittingHoldingAction("remove")
-
-    try {
-      const operationId = await queueRemove(remove)
-
-      setOperationMessage(
-        `Remove ${quantity} bottle${quantity === 1 ? "" : "s"} (${operationId.slice(0, 8)}) queued locally`,
-      )
-      setHoldingActionQuantity("1")
-    } catch (caughtError: unknown) {
-      setOperationError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Unable to queue removal",
-      )
-    } finally {
-      setSubmittingHoldingAction(null)
-    }
+    if (await storeBottle({
+      wineId: holding.wine_id, destinationLocationId: holding.location_id, quantity,
+      wineProducer: holding.producer, wineCuvee: holding.cuvee, wineVintage: holding.vintage,
+      wineColor: holding.color, wineAppellation: holding.appellation, wineArea: holding.area,
+      wineFormatMl: holding.format_ml,
+    })) setActiveHoldingAction(null)
   }
 
   const barcodePanel = (
@@ -620,6 +446,8 @@ export function HoldingsView({
 
   return (
     <main className="inventory-view">
+      {movement && <MovementSheet key={JSON.stringify([householdId, userId])} intent={movement} close={() => launch(undefined)}
+        householdId={householdId} userId={userId} deviceId={deviceId} canManage={canManageInventory} isOnline={isOnline} />}
       <header className="dinner-heading">
         <h1>{t("My cellar")}</h1>
         {canManageInventory && <button className="dinner-primary" type="button" aria-expanded={showAdd}
@@ -641,12 +469,6 @@ export function HoldingsView({
       ) : null}
 
       {canManageInventory && receipt?.householdId === householdId && receipt.userId === userId && <AddReceipt receipt={receipt} />}
-      {operationMessage && !activeHoldingAction ? (
-        <Notice role="status" tone="success">
-          {operationMessage}
-        </Notice>
-      ) : null}
-
       {operationError && !activeHoldingAction ? (
         <Notice role="alert" tone="error">
           {operationError}
@@ -1016,12 +838,18 @@ export function HoldingsView({
       {addEntryMode !== "barcode" && barcodePanel}
 
       </div>}
+      <MovementLinks allocations={allocations} launch={launch} count={canManageInventory && locations.length > 0}
+        locationId={browse.locationId} />
       <div className="dinner-summary">
         <span aria-live="polite">
           {(cellarIds.length > 0 || browse.search || browse.color || browse.ready || browse.locationId) &&
             <small className="dinner-scope">{t("In this selection")}</small>}
-          {formatLocalizedNumber(visible.length, language)} {visible.length === 1 ? t("wine") : t("wines")}
-          {" · "}{formatLocalizedNumber(bottleCount, language)} {bottleCount === 1 ? t("bottle") : t("bottles")}
+          {!isLoading && !error && <>
+            {formatLocalizedNumber(visible.length, language)} {visible.length === 1 ? t("wine") : t("wines")}
+            {" · "}{formatLocalizedNumber(bottleCount, language)} {bottleCount === 1 ? t("bottle") : t("bottles")}
+            {availableCount < bottleCount && <small className="dinner-scope">{t("Available · {count}",
+              { count: formatLocalizedNumber(availableCount, language) })}</small>}
+          </>}
         </span>
         <button type="button" role="switch" aria-checked={browse.ready} disabled={!browse.ready && !maturityByWineId.size}
           onClick={() => update({ ready: !browse.ready })}>
@@ -1041,13 +869,16 @@ export function HoldingsView({
           <span>{t("Last bottle removed")}</span>
         </div>
         <div className="last-opening__status" data-pending={lastOpening.status === "PENDING"}>
-          {lastOpening.status === "PENDING" ? t("One bottle removed locally · awaiting sync") : t("Removal confirmed")}
+          {lastOpening.status !== "PENDING" ? t("Removal confirmed") : lastOpening.quantity && lastOpening.quantity > 1
+            ? t("{count} bottles removed locally · awaiting sync", { count: formatLocalizedNumber(lastOpening.quantity, language) })
+            : t("One bottle removed locally · awaiting sync")}
         </div>
         {remaining.length > 0 && <div className="last-opening__others">
           <small>{t("Remaining elsewhere")}</small>
           {remaining.map((row) => <div key={row.id} className="dinner-position">
             <strong>{locationLabel(locationsById.get(row.location_id)!)}</strong>
-            <span>{formatLocalizedNumber(row.quantity, language)} {t(row.quantity === 1 ? "bottle" : "bottles")}</span>
+            <span>{formatLocalizedNumber(ownedQuantity(row), language)} {t(ownedQuantity(row) === 1 ? "bottle" : "bottles")}</span>
+            <StockBreakdown row={row} />
           </div>)}
         </div>}
       </aside>}
@@ -1066,331 +897,40 @@ export function HoldingsView({
             </div>
             <MaturityBadge item={maturityByWineId.get(wine.wine_id)} isOnline={isOnline} loading={loading} error={Boolean(maturityError)} />
             <div className="dinner-positions">
-            {positions.map((holding) => {
-            const hasDestination = locations.length > (locationsById.has(holding.location_id) ? 1 : 0)
-            const activeAction =
-              activeHoldingAction?.holdingId ===
-              holding.id
-                ? activeHoldingAction.action
-                : null
-
-            const possibleDestinations = activeAction === "move"
-              ? locations.filter((row) => row.id !== holding.location_id && row.household_id === holding.household_id)
-              : []
-            const destinationLocationId = possibleDestinations.some((row) => row.id === moveDestinationId) ? moveDestinationId : ""
-
-            const actionQuantity =
-              parseInventoryActionQuantity(
-                holdingActionQuantity,
-                activeAction === "add"
-                  ? null
-                  : holding.quantity,
-              )
-
-            const hasRegisteredDevice = Boolean(
-              deviceRegistration.deviceIdByHousehold[
-                holding.household_id
-              ],
-            )
-
-            const isPendingNewWine =
-              pendingNewWineIds.has(holding.wine_id)
-
-            const currentLocation =
-              locationsById.get(holding.location_id)
-
-            const currentLocationLabel = currentLocation
-              ? locationLabel(currentLocation)
-              : holding.location_code
-
-            const actionPanelId =
-              `holding-actions-${holding.id}`
-
-            const actionsBusy =
-              submittingHoldingAction !== null
-
-            return (
-              <div key={holding.id} className="dinner-position">
-                <div className="dinner-place">
-                  <strong>{currentLocationLabel}</strong>
-                  <span>{holding.quantity} {holding.quantity === 1 ? t("bottle") : t("bottles")}
-                  {holding.pending_operation_count > 0 && <> · {t("Pending")}</>}</span>
-                </div>
-                {canManageInventory && !isPendingNewWine && currentLocation && <OpenBottle describedBy={"inventory-wine-" + wine.wine_id} holding={holding} location={currentLocation} place={currentLocationLabel}
-                  deviceId={deviceRegistration.deviceIdByHousehold[holding.household_id]} userId={userId} disabled={actionsBusy} />}
-                {canManageInventory && <details className="dinner-manage">
-                  <summary aria-label={t("Manage {place}", { place: currentLocationLabel })}>•••</summary>
-                  <div className="inventory-action-cell-content">
-                    <div
-                      aria-label={`Actions for ${holding.producer} ${holding.cuvee}`}
-                      className="inventory-action-picker"
-                      role="group"
-                    >
-                      <button
-                        aria-controls={actionPanelId}
-                        aria-expanded={activeAction === "add"}
-                        disabled={
-                          isPendingNewWine ||
-                          !hasRegisteredDevice ||
-                          actionsBusy
-                        }
-                        onClick={() =>
-                          selectHoldingAction(
-                            holding.id,
-                            "add",
-                          )
-                        }
-                        title={
-                          isPendingNewWine
-                            ? "Wait for this new wine to synchronize before adding more"
-                            : undefined
-                        }
-                        type="button"
-                      >{t("Add more")}</button>
-
-                      <button
-                        aria-controls={actionPanelId}
-                        aria-expanded={activeAction === "move"}
-                        disabled={
-                          holding.quantity < 1 ||
-                          isPendingNewWine ||
-                          !hasRegisteredDevice ||
-                          !hasDestination ||
-                          actionsBusy
-                        }
-                        onClick={() =>
-                          selectHoldingAction(
-                            holding.id,
-                            "move",
-                            "",
-                          )
-                        }
-                        title={
-                          !hasDestination
-                            ? "Create another location before moving bottles"
-                            : isPendingNewWine
-                              ? "Wait for this new wine to synchronize before moving it"
-                              : undefined
-                        }
-                        type="button"
-                      >{t("Move")}</button>
-
-                      <button
-                        aria-controls={actionPanelId}
-                        aria-expanded={activeAction === "remove"}
-                        disabled={
-                          holding.quantity < 1 ||
-                          isPendingNewWine ||
-                          !hasRegisteredDevice ||
-                          actionsBusy
-                        }
-                        onClick={() =>
-                          selectHoldingAction(
-                            holding.id,
-                            "remove",
-                          )
-                        }
-                        title={
-                          isPendingNewWine
-                            ? "Wait for this new wine to synchronize before removing it"
-                            : undefined
-                        }
-                        type="button"
-                      >{t("Consume/remove")}</button>
-                    </div>
-
-                    {activeAction ? (
-                      <div
-                        className="inventory-action-panel"
-                        id={actionPanelId}
-                      >
-                        <strong>
-                          {activeAction === "add"
-                            ? `Add bottles to ${currentLocationLabel}`
-                            : activeAction === "move"
-                              ? `Move bottles from ${currentLocationLabel}`
-                              : `Consume or remove from ${currentLocationLabel}`}
-                        </strong>
-
-                        <form
-                          className="inventory-action-form"
-                          onSubmit={(event) => {
-                            event.preventDefault()
-
-                            if (actionQuantity === null) {
-                              return
-                            }
-
-                            if (activeAction === "add") {
-                              void handleAddMore(
-                                holding,
-                                actionQuantity,
-                              )
-                            } else if (
-                              activeAction === "move"
-                            ) {
-                              void handleMove(
-                                holding,
-                                actionQuantity,
-                                destinationLocationId,
-                              )
-                            } else {
-                              void handleRemove(
-                                holding,
-                                actionQuantity,
-                                holdingRemoveReason,
-                              )
-                            }
-                          }}
-                        >
-                          <label>{t("Quantity")}<input
-                              aria-describedby={`${actionPanelId}-quantity-help`}
-                              disabled={actionsBusy}
-                              inputMode="numeric"
-                              max={
-                                activeAction === "add"
-                                  ? undefined
-                                  : holding.quantity
-                              }
-                              min="1"
-                              onChange={(event) =>
-                                setHoldingActionQuantity(
-                                  event.target.value,
-                                )
-                              }
-                              required
-                              step="1"
-                              type="number"
-                              value={holdingActionQuantity}
-                            />
-                          </label>
-
-                          {activeAction === "move" ? (
-                            <label>{t("Destination")}<select
-                                disabled={actionsBusy}
-                                onChange={(event) =>
-                                  setMoveDestinationId(
-                                    event.target.value,
-                                  )
-                                }
-                                required
-                                value={destinationLocationId}
-                              >
-                                <option value="">{t("Select a destination location")}</option>
-                                {possibleDestinations.map(
-                                  (location) => (
-                                    <option
-                                      key={location.id}
-                                      value={location.id}
-                                    >
-                                      {locationLabel(location)}
-                                    </option>
-                                  ),
-                                )}
-                              </select>
-                            </label>
-                          ) : null}
-
-                          {activeAction === "move" ? (
-                            <div className="inventory-action-form__qr">
-                              <button type="button" className="button-secondary" disabled={actionsBusy} onClick={() => setScanningMoveHoldingId(holding.id)}>
-                                {t("Scan destination QR")}
-                              </button>
-                              {scanningMoveHoldingId === holding.id ? (
-                                <LocationQrScanner
-                                  householdId={householdId}
-                                  locationIds={possibleDestinations.map((location) => location.id)}
-                                  onClose={() => setScanningMoveHoldingId(null)}
-                                  onScanned={(locationId) => {
-                                    setMoveDestinationId(locationId)
-                                    setScanningMoveHoldingId(null)
-                                  }}
-                                />
-                              ) : null}
-                            </div>
-                          ) : null}
-
-                          {activeAction === "remove" ? (
-                            <label>{t("Reason")}<select
-                                disabled={actionsBusy}
-                                onChange={(event) =>
-                                  setHoldingRemoveReason(
-                                    event.target
-                                      .value as RemoveReason,
-                                  )
-                                }
-                                value={holdingRemoveReason}
-                              >
-                                <option value="DRANK">{t("Drank")}</option>
-                                <option value="GIFTED">{t("Gifted")}</option>
-                                <option value="BROKEN">{t("Broken")}</option>
-                                <option value="LOST">{t("Lost")}</option>
-                                <option value="OTHER">{t("Other")}</option>
-                              </select>
-                            </label>
-                          ) : null}
-
-                          <small id={`${actionPanelId}-quantity-help`}>
-                            {activeAction === "add"
-                              ? "Enter a positive whole number."
-                              : `Up to ${holding.quantity} bottle${holding.quantity === 1 ? "" : "s"} available.`}
-                          </small>
-
-                          <div className="inventory-action-form__buttons">
-                            <button
-                              disabled={
-                                actionQuantity === null ||
-                                (activeAction === "move" &&
-                                  destinationLocationId.length ===
-                                    0) ||
-                                actionsBusy
-                              }
-                              type="submit"
-                            >
-                              {submittingHoldingAction ===
-                              activeAction
-                                ? "Queuing…"
-                                : activeAction === "add"
-                                  ? "Queue add"
-                                  : activeAction === "move"
-                                    ? "Queue move"
-                                    : "Queue removal"}
-                            </button>
-
-                            <button
-                              disabled={actionsBusy}
-                              onClick={() =>
-                                setActiveHoldingAction(null)
-                              }
-                              type="button"
-                            >{t("Close")}</button>
-                          </div>
-                        </form>
-
-                        {operationMessage ? (
-                          <p
-                            className="inventory-action-feedback inventory-action-feedback--success"
-                            role="status"
-                          >
-                            {operationMessage}
-                          </p>
-                        ) : null}
-
-                        {operationError ? (
-                          <p
-                            className="inventory-action-feedback inventory-action-feedback--error"
-                            role="alert"
-                          >
-                            {operationError}
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : null}
+              {positions.map(holding => {
+                const location = locationsById.get(holding.location_id)
+                const amount = ownedQuantity(holding)
+                const addingHere = activeHoldingAction === holding.id
+                const quantity = parseInventoryActionQuantity(holdingActionQuantity)
+                const away = holding.away_quantity || holding.transit_quantity
+                return <div key={holding.id} className="dinner-position">
+                  <div className="dinner-place">
+                    <strong>{!!away && t("Origin") + " · "}{allLocationsById.has(holding.location_id) ? locationLabel(allLocationsById.get(holding.location_id)!) : holding.location_code}</strong>
+                    <span>{formatLocalizedNumber(amount, language)} {t(amount === 1 ? "bottle" : "bottles")}
+                      {holding.pending_operation_count > 0 && <> · {t("Pending")}</>}</span>
+                    <StockBreakdown row={holding} />
                   </div>
-                </details>}
-              </div>
-            )
-          })}
+                  {canManageInventory && location && !isLoading && !error && <PositionActions row={holding} location={location}
+                    deviceId={deviceId} userId={userId} describedBy={"inventory-wine-" + wine.wine_id}
+                    disabled={adding} launch={launch}>
+                    <button type="button" aria-expanded={addingHere} disabled={pendingWine || adding || !deviceId}
+                      onClick={() => {
+                        setActiveHoldingAction(addingHere ? null : holding.id)
+                        setHoldingActionQuantity("1")
+                        setOperationError(null)
+                      }}>{t("Add more")}</button>
+                    {addingHere && <form className="inventory-action-form" onSubmit={event => {
+                      event.preventDefault()
+                      if (quantity) void handleAddMore(holding, quantity)
+                    }}>
+                      <label>{t("Quantity")}<input type="number" step={1} min={1} required value={holdingActionQuantity}
+                        onChange={event => setHoldingActionQuantity(event.target.value)} /></label>
+                      <button type="submit" disabled={!quantity || adding || !deviceId || pendingWine}>{t("Add bottles")}</button>
+                      {operationError && <p role="alert">{operationError}</p>}
+                    </form>}
+                  </PositionActions>}
+                </div>
+              })}
             {elsewhere > 0 && <small className="dinner-elsewhere">{t("{count} elsewhere", { count: String(elsewhere) })}</small>}
             </div>
           </article>

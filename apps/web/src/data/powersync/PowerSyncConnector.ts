@@ -8,6 +8,7 @@ import {
 import { environment } from "../env"
 import { supabase } from "../supabase"
 import { matchesReviewedInventoryRequest } from "../inventoryRecovery"
+import { bottleActions, parseMovement, type BottleAction } from "../inventoryProjection"
 
 function uploadError(prefix: string, error: { code?: string; message: string }): Error {
   if (error.code === "42501" && error.message === "Device registration is no longer active") {
@@ -184,6 +185,41 @@ export class PowerSyncConnector implements PowerSyncBackendConnector {
         "wine_cuvee",
       )
 
+      const options = optionalString(data, "movement")
+      if (options !== null) {
+        const movement = parseMovement(options)
+        if (!movement || !bottleActions.includes(operationType as BottleAction)) {
+          throw new Error("Invalid inventory movement")
+        }
+        const userId = requireString(data, "user_id")
+        const request = {
+          id: operation.id, household_id: householdId, device_id: deviceId, user_id: userId,
+          wine_id: wineId, operation_type: operationType, quantity, created_at_client: createdAtClient,
+          source_location_id: requireString(data, "source_location_id"),
+          destination_location_id: optionalString(data, "destination_location_id"),
+          remove_reason: optionalString(data, "remove_reason"), movement,
+        }
+        const { data: result, error } = await supabase.rpc("apply_bottle_movement", { p_request: request })
+        if (error) throw uploadError("Inventory movement upload failed", error)
+        const receipt = Array.isArray(result) && result.length === 1 ? result[0] : null
+        if (receipt?.operation_id !== operation.id || !["ACCEPTED", "REJECTED"].includes(receipt.operation_status)) {
+          throw new Error("Unconfirmed inventory movement. The original request remains queued.")
+        }
+        if (receipt.operation_status === "REJECTED") {
+          // A refused provisional wine cannot have a journal FK. Retain the
+          // server response locally even after SDK checkpoint reconciliation.
+          const stopped = receipt.operation_error_code === "USER_CANCELLED"
+          await database.execute(`insert or replace into inventory_upload_receipts
+            (id, household_id, user_id, device_id, status, error_code, request, recorded_at)
+            values (?, ?, ?, ?, ?, ?, ?, ?)`, [
+            operation.id, householdId, userId, deviceId, stopped ? "STOPPED" : "REJECTED",
+            receipt.operation_error_code, JSON.stringify({ ...request, movement: options }), new Date().toISOString(),
+          ])
+        }
+        continue
+      }
+
+      if (!["ADD", "MOVE", "REMOVE"].includes(operationType)) throw new Error("Missing inventory movement details")
       if (
         operationType === "ADD" &&
         (wineProducer !== null || wineCuvee !== null)

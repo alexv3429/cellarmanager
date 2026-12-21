@@ -26,6 +26,11 @@ const CONSUMPTION_QUERY = `
   left join cellars cellar on cellar.id = location.cellar_id
   where operation.household_id = ? and operation.operation_type = 'REMOVE'
     and operation.remove_reason = 'DRANK' and operation.status = 'ACCEPTED'
+    and not exists (
+      select 1 from inventory_operations reversal
+      where reversal.household_id = operation.household_id and reversal.status = 'ACCEPTED'
+        and reversal.operation_type = 'UNDO' and json_extract(reversal.movement, '$.undo_of') = operation.id
+    )
   order by operation.created_at_client desc
 `
 

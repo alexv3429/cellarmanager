@@ -1,3 +1,4 @@
+import { checkAddition, queueMovement } from "./bottleMovements"
 import { cleanWineText } from "../wineCatalog"
 import type { ProjectedHolding } from "../inventoryProjection"
 import { powerSyncDatabase } from "./database"
@@ -80,6 +81,7 @@ interface QueueDependencies {
   getRole: (householdId: string, userId: string) => Promise<string | null>
   isDeviceActive: (householdId: string, userId: string, deviceId: string) => Promise<boolean>
   execute: ExecuteSql
+  addProjection?: string
   checkedRemove?: (input: QueueOperationInput, sql: string, values: SqlParameter[]) => Promise<void>
   createOperationId: () => string
   now: () => Date
@@ -292,6 +294,9 @@ export function createInventoryOperationQueue(
 
     const createdAtClient =
       dependencies.now().toISOString()
+    const projection = dependencies.addProjection
+    const projectionColumn = projection ? ", projection" : ""
+    const projectionValue = projection ? ", ?" : ""
 
     if (
       input.operationType === "ADD" &&
@@ -320,9 +325,9 @@ export function createInventoryOperationQueue(
             wine_format_ml,
             wine_selection,
             status,
-            created_at_client
+            created_at_client${projectionColumn}
           )
-          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?${projectionValue})
         `,
         [
           operationId,
@@ -344,6 +349,7 @@ export function createInventoryOperationQueue(
           input.wineFormatMl,
           input.selection ? JSON.stringify(input.selection) : null,
           createdAtClient,
+          ...(projection ? [projection] : []),
         ],
       )
 
@@ -363,9 +369,9 @@ export function createInventoryOperationQueue(
           quantity,
           remove_reason,
           status,
-          created_at_client
+          created_at_client${projectionColumn}
         )
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?${projectionValue})
       `
     const values = [
         operationId,
@@ -379,6 +385,7 @@ export function createInventoryOperationQueue(
         input.quantity,
         input.removeReason,
         createdAtClient,
+        ...(projection ? [projection] : []),
     ]
     if (input.operationType === "REMOVE" && input.expected) {
       if (!dependencies.checkedRemove) throw new Error("Missing local stock check")
@@ -497,66 +504,30 @@ export function createInventoryOperationQueue(
   }
 }
 
-// A second tab can consume the displayed bottle between opening the dialog
-// and confirming. Serialize the last local check and the durable queue write.
-// The existing server transaction remains authoritative across devices.
-export const openingStockQuery = `
-  select coalesce(h.id, 'optimistic:' || w.id || ':' || l.id) as id,
-    w.producer, w.cuvee, w.vintage, w.color, w.format_ml, w.appellation, w.area, w.sweetness_category,
-    l.code as location_code, c.id as cellar_id, c.name as cellar_name,
-    coalesce(h.quantity, 0) as authoritative_quantity, coalesce(h.revision, 0) as revision,
-    coalesce(h.quantity, 0) + coalesce(sum(case
-      when o.source_location_id = l.id then -o.quantity
-      when o.destination_location_id = l.id then o.quantity else 0 end), 0) as quantity,
-    count(o.id) as pending
-  from locations l
-  join cellars c on c.id = l.cellar_id and c.household_id = l.household_id
-  join wines w on w.household_id = l.household_id and w.id = ? and w.merged_into_wine_id is null
-  left join holdings h on h.household_id = l.household_id and h.wine_id = w.id and h.location_id = l.id
-  left join inventory_operations o on o.household_id = l.household_id and o.wine_id = w.id
-    and o.status = 'PENDING' and (o.source_location_id = l.id or o.destination_location_id = l.id)
-  where l.id = ? and l.household_id = ? and coalesce(l.is_active, 1) = 1 and coalesce(c.is_active, 1) = 1
-    and exists (select 1 from household_members where household_id = l.household_id and user_id = ? and role = 'owner')
-    and exists (select 1 from devices where household_id = l.household_id and user_id = ? and id = ? and revoked_at is null)
-  group by l.id, h.revision, h.quantity
-`
-
-const inventoryOperationQueue =
-  createInventoryOperationQueue({
-    isDeviceActive: async (householdId, userId, deviceId) => !!await powerSyncDatabase.getOptional(
+export const queueAdd = (input: QueueAddInput) =>
+  powerSyncDatabase.writeTransaction(async (tx) => createInventoryOperationQueue({
+    addProjection: await checkAddition(tx, input),
+    isDeviceActive: async (householdId, userId, deviceId) => !!await tx.getOptional(
       "select id from devices where id = ? and household_id = ? and user_id = ? and revoked_at is null",
       [deviceId, householdId, userId],
     ),
     getRole: async (householdId, userId) => {
-      const member = await powerSyncDatabase.getOptional<{ role: string }>(
+      const member = await tx.getOptional<{ role: string }>(
         "select role from household_members where household_id = ? and user_id = ?",
         [householdId, userId],
       )
       return member?.role ?? null
     },
-    checkedRemove: async (input, sql, values) => {
-      await powerSyncDatabase.writeTransaction(async (tx) => {
-        const current = await tx.getOptional<ExpectedStock>(openingStockQuery, [
-          input.wineId, input.sourceLocationId, input.householdId, input.userId, input.userId, input.deviceId,
-        ])
-        const expected = input.expected
-        if (!current || !expected ||
-            (Object.keys(current) as (keyof ExpectedStock)[]).some((key) => current[key] !== expected[key]) ||
-            current.quantity < input.quantity) throw new Error("Local stock or access changed")
-        await tx.execute(sql, values)
-      })
-    },
     execute: (sql, parameters) =>
-      powerSyncDatabase.execute(sql, parameters),
+      tx.execute(sql, parameters),
     createOperationId: () => crypto.randomUUID(),
     now: () => new Date(),
-  })
+  }).queueAdd(input))
 
-export const queueAdd =
-  inventoryOperationQueue.queueAdd
+export { queueMovement, saveRackCountDraft, type QueueMovementInput } from "./bottleMovements"
+export { movementReceiptQuery } from "../inventorySnapshot"
 
-export const queueMove =
-  inventoryOperationQueue.queueMove
-
-export const queueRemove =
-  inventoryOperationQueue.queueRemove
+// Preserve the public call shape used by direct opening and older entry
+// screens. All new requests acquire the same local and server stock guards.
+export const queueMove = (input: QueueMoveInput) => queueMovement({ ...input, operationType: "MOVE" })
+export const queueRemove = (input: QueueRemoveInput) => queueMovement({ ...input, operationType: "REMOVE" })
