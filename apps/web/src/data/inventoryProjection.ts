@@ -181,6 +181,18 @@ export function projectCellar(input: ProjectionInput) {
   const pendingOperations: InventoryOperation[] = []
   const pendingNewWineIds = new Set<string>()
   const refused = new Set<string>()
+  const deferred = new Set<string>()
+  // A later local writer proves its prerequisites ran, even when their
+  // receipts have not arrived. Follow the dependency graph backwards before
+  // replaying the remaining suffix. A competing writer proves no such thing.
+  const reflected = new Set<string>()
+  for (const row of [...input.holdings, ...allocations.values()]) {
+    if (row.writer_id) reflected.add(row.writer_id)
+  }
+  for (let i = operations.length - 1; i >= 0; i--) {
+    const op = operations[i]
+    if (reflected.has(op.id)) for (const prior of op.movement?.dependencies ?? []) reflected.add(prior)
+  }
   const key = (wine: string, location: string) => wine + ":" + location
 
   for (const row of input.holdings) {
@@ -252,11 +264,26 @@ export function projectCellar(input: ProjectionInput) {
 
     // A server stamp covers the whole operation, including the other leg
     // filled by stockCheckpoints. A predicted revision is never a receipt.
-    if (pending && [from, to, allocation, allocations.get(id)].some(row => row?.writer_id === id)) {
+    if (pending && reflected.has(id)) {
       pendingOperations.push(op)
       if (from) from.pending_operation_count++
       if (to && action !== "DEPART") to.pending_operation_count++
       continue
+    }
+
+    // A receipt can replace the local writer before its older prerequisites
+    // arrive. Continue from that writer only at the exact reviewed balance
+    // and revision. A terminal refusal above always vetoes its descendants.
+    if (m?.dependencies?.some(d => deferred.has(d))) {
+      const followsSource = from?.writer_id && m.dependencies.includes(from.writer_id) &&
+        m.source_revision === from.projected_revision &&
+        op.projection?.source_free_before === from.authoritative_quantity + from.pending_delta
+      const followsAllocation = allocation?.writer_id && m.dependencies.includes(allocation.writer_id) &&
+        m.allocation_revision === allocation.revision
+      if (!(m.allocation_id ? followsAllocation : followsSource)) {
+        deferred.add(id)
+        continue
+      }
     }
 
     const sourceChanged = !!from && fences?.source_revision_after !== undefined && from.revision >= fences.source_revision_after
@@ -305,7 +332,7 @@ export function projectCellar(input: ProjectionInput) {
     const uncertainLegacy = !m && !fences && (from?.writer_id || to?.writer_id)
     if (pending && (op.blocked || competitor || otherSource || otherTarget || insufficient ||
         allocationChanged || missingAllocation || uncertainLegacy)) {
-      refused.add(id)
+      deferred.add(id)
       pendingOperations.push({ ...op, blocked: true })
       if (from) {
         from.pending_operation_count++

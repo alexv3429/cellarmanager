@@ -65,3 +65,15 @@ The browser used a local build with the production movement queue and PowerSync 
 [Original count and changed wine](bottle-movements/count-identity.png) · [Refusal before refresh](bottle-movements/refusal.png) · [Destination first](bottle-movements/destination.png)
 
 [Two-wine preparation](bottle-movements/prepare.png) · [Partial receipt](bottle-movements/receipt.png) · [Stale count](bottle-movements/count.png) · [French at 125%](bottle-movements/keyboard.png)
+
+### Partial delivery
+
+Three pending opening gestures use the last three bottles in one cellar. A second cellar keeps its single bottle. When the second balance arrives before the receipts, the stamped operation identifies its own prerequisites. Only the remaining withdrawal needs projecting. An unrelated writer cannot establish that dependency. An explicit refusal still blocks its descendants.
+
+[Before, one extra elsewhere](bottle-movements/reviewed-stamp-2-1440.png) · [After, selected bottle only](bottle-movements/candidate-stamp-2-1440.png)
+
+These are injected partial rows in the local browser. In a separate controlled stream the SDK delayed the partial checkpoints. Hosted delivery order is unknown.
+
+A queued movement following a provisional addition checks the accepted ADD against the locked wine, including producer, cuvée, vintage, colour, format, appellation and area. An intervening change can require a fresh selection even when the quantity matches. Without an explicit source revision the last source writer must also be a dependency. A retry of a refused movement returns the original refusal. Recheck the wine and position before recording a new action.
+
+The three unreleased migrations form one sequence. The first now declares the position marker used by the guard. Use a clean test database or upgrade from main. A test database that already recorded an earlier PR revision needs rebuilding before verification.

@@ -108,6 +108,81 @@ afterEach(() => {
 })
 
 describe("sealed bottles in a local snapshot", () => {
+
+  it.each(["holding", "receipt", "prefix"])("keeps all pending withdrawals when only a later %s is visible", async mode => {
+    const places = (db.prepare(locationsQuery).all("home") as unknown as RawLocation[]).map(readLocation)
+    const selection = { wineId: "gold", producer: "Mount Ash", cuvee: "Heather", vintage: 2021,
+      color: "white", formatMl: 750, locations: [{ locationId: "west", cellarId: "c2", revision: 21, quantity: 1 }] }
+    const ids = []
+    const amounts = [1, 3, 2, 2]
+    for (const [i, quantity] of amounts.entries()) {
+      ids.push(await queueMovement({ ...consume, quantity, sourceRevision: 10 + i }))
+    }
+    const check = () => {
+      expect(totals()).toEqual([1, 1, 1, 0])
+      const recommendations = livePairings([selection as PairingSuggestion], read().holdings,
+        new Map(places.map(p => [p.id, p])), ["c2"])
+      expect(recommendations).toMatchObject([{ elsewhere: 0, positions: [{ holding: { location_id: "west", quantity: 1 } }] }])
+    }
+    check()
+    let quantity = 8
+    for (const [i, id] of ids.entries()) {
+      quantity -= amounts[i]
+      const stamp = JSON.stringify({ id, version: 1 + i, positions: [
+        { id: "a", location_id: "east", writer_id: id, quantity, revision: 11 + i, held_quantity: 0 },
+        { id: "b", location_id: "west", writer_id: null, quantity: 1, revision: 21, held_quantity: 0 },
+      ], allocations: [] })
+      db.exec("savepoint frame")
+      if (mode !== "receipt") db.prepare("update holdings set quantity=?,revision=?,stock_change=? where id='a'")
+        .run(quantity, 11 + i, stamp)
+      if (mode !== "holding") db.prepare("update inventory_operations set status='ACCEPTED',stock_change=? where id=?")
+        .run(stamp, id)
+      check()
+      if (mode === "receipt") db.exec("rollback to frame")
+      db.exec("release frame")
+      if (mode !== "receipt") { restart(); check() }
+      await expect(queueMovement(consume)).rejects.toThrow()
+    }
+    await queueMovement({ ...consume, sourceLocationId: "west", sourceRevision: 21 })
+    expect(totals()).toEqual([0, 0, 0, 0])
+  })
+
+  it.each(["holding", "receipt"])("keeps a final loss after a prepared gift and breakage, latest %s only", async mode => {
+    const preparation = await queueMovement({ ...line, quantity: 3, operationType: "TAKE_OUT" })
+    await queueMovement({ ...consume, quantity: 3, allocationId: preparation, allocationRevision: 1, removeReason: "GIFTED" })
+    const broken = await queueMovement({ ...consume, quantity: 2, removeReason: "BROKEN" })
+    const lost = await queueMovement({ ...consume, quantity: 3, removeReason: "LOST" })
+    const change = JSON.stringify({ id: broken, version: 3, allocations: [], positions: [
+      { id: "a", location_id: "east", writer_id: broken, quantity: 3, revision: 12, held_quantity: 0 },
+      { id: "b", location_id: "west", writer_id: null, quantity: 1, revision: 21, held_quantity: 0 },
+    ] })
+    if (mode === "holding") db.prepare("update holdings set quantity=3,revision=12,stock_change=? where id='a'").run(change)
+    else db.prepare("update inventory_operations set status='ACCEPTED',projection=null,movement=null,stock_change=? where id=?")
+      .run(change, broken)
+    restart()
+    expect(totals()).toEqual([1, 1, 1, 0])
+    expect(read().pendingOperations.some(p => p.id === lost)).toBe(true)
+    db.prepare("update inventory_operations set status='REJECTED',error_code='DEPENDENCY_FAILED' where id=?").run(lost)
+    expect(totals()).toEqual([4, 4, 4, 0])
+  })
+
+  it("never revives a refused chain when a rival reaches the same balance", async () => {
+    const first = await queueMovement({ ...consume, quantity: 2 })
+    await queueMovement({ ...consume, quantity: 2 })
+    await queueMovement({ ...consume, quantity: 4 })
+    db.prepare("update inventory_operations set status='REJECTED',error_code='STALE_REVISION' where id=?").run(first)
+    db.prepare("update holdings set quantity=4,revision=12,stock_change=? where id='a'").run(JSON.stringify({
+      id: "rival", version: 2, allocations: [], positions: [
+        { id: "a", location_id: "east", quantity: 4, revision: 12, held_quantity: 0, writer_id: "rival" },
+        { id: "b", location_id: "west", quantity: 1, revision: 21, held_quantity: 0, writer_id: null },
+      ],
+    }))
+    restart()
+    expect(totals()).toEqual([5, 5, 5, 0])
+    await queueMovement({ ...consume, quantity: 1, sourceRevision: 12 })
+    expect(totals()).toEqual([4, 4, 4, 0])
+  })
+
   it.each([
     ["MOVE", "east"], ["MOVE", "west"], ["TAKE_OUT", "east"], ["DEPART", "east"],
   ] as const)("preserves ownership when %s is pending and another device adds at %s", async (action, where) => {

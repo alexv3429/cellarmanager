@@ -4,6 +4,7 @@ begin;
 -- A check on the balance itself also protects uploads from older binaries.
 alter table public.holdings
   add column held_quantity integer not null default 0,
+  add column stock_change jsonb,
   add constraint holdings_held_bounds check (held_quantity between 0 and quantity);
 
 -- Existing capacity is a planning estimate (including for CSV import).
@@ -266,6 +267,19 @@ begin
     raise exception using errcode='P3001',message='WINE_CHANGED',detail='Check the original wine. It has changed.';
   end if;
 
+  -- The provisional ID may have resolved to an existing wine. Compare the
+  -- ADD's canonical snapshot under the wine lock, including nullable fields.
+  -- A replay already returned its original receipt before reaching this point.
+  if m ? 'add_id' and not exists (
+    select from public.inventory_operations e
+    where e.id=(m->>'add_id')::uuid and e.operation_type='ADD' and e.status='ACCEPTED'
+      and e.household_id=h and e.wine_id=w and e.user_id=op.user_id and e.device_id=op.device_id
+      and jsonb_build_array(e.wine_producer,e.wine_cuvee,e.wine_vintage,e.wine_color,
+        e.wine_format_ml,e.wine_appellation,e.wine_area)=count_identity
+  ) then
+    raise exception using errcode='P3001',message='WINE_CHANGED',detail='Check the wine added on this device before trying again.';
+  end if;
+
   -- The locked wine is the only versioned object available at a never-used
   -- position. Both adjustments and paired count transfers require evidence
   -- captured at observation time. Refuse unstamped drafts as a normal receipt.
@@ -342,6 +356,9 @@ begin
     if (m->>'source_revision')::bigint is distinct from coalesce(origin.revision,0)
       and (k='COUNT' or m->>'source_revision' is not null or not m ? 'add_id' or not exists(
         select from public.inventory_operations e where e.household_id=h and e.wine_id=w
+          -- An intervening replacement can leave the quantity unchanged.
+          -- Only a dependency that wrote this balance can supply its revision.
+          and e.id::text=origin.stock_change->>'id'
           and e.id::text in (select jsonb_array_elements_text(m->'dependencies'))
           and (e.destination_location_id=src or e.source_location_id=src)
       )) then

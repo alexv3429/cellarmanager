@@ -3,7 +3,6 @@ begin;
 -- A position revision alone cannot identify a writer. Preserve the state of
 -- this wine so even a later transfer can arrive before an earlier one.
 -- Existing balances and historical receipts stay untouched.
-alter table public.holdings add column stock_change jsonb;
 alter table public.bottle_allocations add column stock_change jsonb;
 alter table public.inventory_operations add column stock_change jsonb;
 

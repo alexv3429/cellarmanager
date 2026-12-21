@@ -278,6 +278,34 @@ select throws_ok($$ select public.stop_inventory_upload(pg_temp.b(101),pg_temp.i
 select is((select operation_status from public.apply_contextual_inventory_add(pg_temp.b(190),pg_temp.b(10),
   pg_temp.b(12),pg_temp.b(46),'Wilson','Moor',null,'rose',null,null,375,pg_temp.b(30),1,
   '2026-11-18T16:21:00Z',null)),'ACCEPTED','Accept a provisional ADD for an existing identity');
+-- The device knows the ADD, but cannot predict a revision at the
+-- canonical destination. Only the original variant and writer may stand in.
+create function pg_temp.child(key int) returns jsonb language sql stable as $$
+  select pg_temp.intent(key,'TAKE_OUT',46,30,terms=>jsonb_build_object(
+    'dependencies',jsonb_build_array(pg_temp.b(190)),'add_id',pg_temp.b(190)))
+$$;
+savepoint changed;
+select is(public.update_wine_catalog(pg_temp.b(41),'Wilson','Moor',null,'rose',null,null,750),
+  pg_temp.b(41),'The owner can edit the format before preparation');
+select is(pg_temp.act(pg_temp.child(250)),'WINE_CHANGED','A provisional reference cannot silently follow another format');
+select is(pg_temp.slot(41,30),array[1,1],'The rejected preparation keeps all physical and free units');
+select ok(not exists(select from public.bottle_allocations where id=pg_temp.b(250)),'No allocation for an edited label');
+select is(public.update_wine_catalog(pg_temp.b(41),'Wilson','Moor',null,'rose',null,null,375),
+  pg_temp.b(41),'Restore the label');
+select is(pg_temp.act(pg_temp.child(250)),'WINE_CHANGED','Restoring the format cannot rewrite a refusal');
+select is(pg_temp.act(pg_temp.child(251)),'STALE_REVISION','A changed and restored position needs a new review');
+select is(public.update_wine_catalog(pg_temp.b(41),'Wilson','Moor',2019,'rose',null,null,375),
+  pg_temp.b(41),'The owner can set a vintage');
+select is(pg_temp.act(pg_temp.child(252)),'WINE_CHANGED','The original undated ADD does not follow a vintage');
+select is(public.update_wine_catalog(pg_temp.b(41),'Wilson','Moor',null,'white',null,null,375),
+  pg_temp.b(41),'Edit only the original color');
+select is(pg_temp.act(pg_temp.child(253)),'WINE_CHANGED','The provisional action also checks color');
+rollback to changed;
+select is(pg_temp.legacy(254,'REMOVE',41,30,null),'ACCEPTED','A different action takes the new bottle');
+select is(pg_temp.legacy(255,'ADD',41,null,30),'ACCEPTED','Replace it with one identical unit');
+select is(pg_temp.act(pg_temp.child(256)),'STALE_REVISION','An old ADD cannot claim an unrelated replacement');
+rollback to changed;
+release savepoint changed;
 select is(pg_temp.act(pg_temp.intent(191,'TAKE_OUT',46,30,terms=>jsonb_build_object(
   'dependencies',jsonb_build_array(pg_temp.b(190)),'add_id',pg_temp.b(190)))),
   'ACCEPTED','Follow only the accepted ADD resolution');
