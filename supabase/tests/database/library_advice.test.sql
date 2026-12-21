@@ -384,5 +384,117 @@ select ok(not exists(select from pg_proc p join pg_namespace n on n.oid=p.pronam
 select ok(not exists(table initial_stock except select * from public.holdings where household_id=pg_temp.ref(10))
   and not exists(select * from public.holdings where household_id=pg_temp.ref(10) except table initial_stock),
   'Inventory remains unchanged');
+
+-- A private variant choice, a parallel colour, and a colourless estimate.
+-- Use fresh producers with independent scopes to avoid relying on source IDs,
+-- row order, a specific spelling, or a previous maturity model.
+insert into public.wines(id,household_id,producer,cuvee,vintage,color,format_ml,area,appellation)
+select pg_temp.ref(n),pg_temp.ref(10),producer,'Tilleul',y,tint,ml,'Estuaire du Levant','Baie des Vents'
+from (values
+  (201,'Jardins de Sable',2019,'white',750), (202,'Jardins de Sable',2019,'white',750),
+  (203,'Jardins de Sable',2019,'red',750), (204,'Jardins de Sable',2019,'other',750),
+  (205,'Jardins de Sable',null,'other',750), (206,'Atelier des Trois Baies',2019,'white',750),
+  (207,'Atelier des Trois Baies',2019,'white',1500)
+) wines(n,producer,y,tint,ml);
+insert into public.holdings(household_id,wine_id,location_id,quantity)
+select pg_temp.ref(10),pg_temp.ref(n),pg_temp.ref(30),1 from generate_series(201,207) n;
+insert into public.wine_enrichment_projections(
+  household_id,wine_id,knowledge_version_id,projection_type,context_key,
+  method,specificity,confidence,input_fingerprint,recommendation)
+select household_id,id,private.enrichment_seed_uuid('knowledge:pairing-v6'),
+  'pairing','wine-profile','curated-inference','region',0.8,repeat('c',64),
+  jsonb_build_object('wine_color',color,'traits',jsonb_build_object(
+    'body',2,'acidity',4,'tannin',2,'sweetness',0,'alcohol',3,'freshness',4,'savory',4,'concentration',2))
+from public.wines where id between pg_temp.ref(201) and pg_temp.ref(207);
+
+create function pg_temp.tint_doc(producer text, colour text, start_y int, edition_only boolean)
+returns jsonb language sql as $$
+  select jsonb_set(jsonb_set(jsonb_set(pg_temp.document('bloom',750,null,null,null),
+    '{producer,name}',to_jsonb(producer)),'{cuvees,0,name}','"Tilleul"'),
+    '{cuvees,0,color}',to_jsonb(case when edition_only then 'other' else colour end)) ||
+  jsonb_build_object(
+    'editions',case when colour='other' then '[]'::jsonb else jsonb_build_array(jsonb_build_object(
+      'cuvee_id','brise','vintage',2019,'status','produced','format_ml',750,
+      'source_ids',jsonb_build_array('catalog'),'traits',jsonb_build_object('color',colour))) end,
+    'external_drinking_observations',case when start_y is null then '[]'::jsonb else
+      jsonb_build_array(jsonb_build_object('cuvee_id','brise','vintage',2019,'format_ml',750,
+        'source_id','catalog','source_url','https://example.invalid/juniper/catalog',
+        'original_claim_type','explicit_optimum','best_start_year',start_y,'best_end_year',2036)) end)
+$$;
+create function pg_temp.choose_white(n int) returns void language plpgsql as $$
+declare chosen jsonb;
+begin
+  select value into strict chosen from jsonb_array_elements(
+    public.search_library_directory(pg_temp.ref(10),'Jardins',2019)->'items')
+    where value->>'color'='white' and value->>'format_ml'='750';
+  perform public.set_library_link(pg_temp.ref(n),(chosen->>'product_id')::uuid,chosen->>'version','link',
+    public.get_library_link(pg_temp.ref(n))->>'token',false,jsonb_build_object('color','white',
+      'format_ml',750,'vintage',2019,'status','produced'));
+end$$;
+create function pg_temp.wine_version(n int) returns text language sql as $$
+  select public.library_session(pg_temp.ref(10))#>>array['wines',pg_temp.ref(n)::text,'version']
+$$;
+do $$begin
+  perform pg_temp.admit(pg_temp.tint_doc('Jardins de Sable','white',2027,false),'{identity,traits,window}');
+  perform pg_temp.admit(pg_temp.tint_doc('Jardins de Sable','red',2032,false),'{identity,traits,window}');
+  perform pg_temp.admit(pg_temp.tint_doc('Atelier des Trois Baies','other',2025,true),'{identity,traits,window}');
+  perform pg_temp.admit(pg_temp.tint_doc('Atelier des Trois Baies','white',null,true),'{identity,traits,window}');
+  perform set_config('test.red_permission',pg_temp.admit(
+    pg_temp.tint_doc('Atelier des Trois Baies','red',null,true),'{identity,traits,window}')::text,true);
+end$$;
+set local role authenticated;
+do $$begin
+  perform pg_temp.deposit(pg_temp.tint_doc('Jardins de Sable','white',2027,false));
+  perform pg_temp.choose_white(201);
+  perform set_config('test.white',pg_temp.item(201)::text,true);
+  perform pg_temp.deposit(pg_temp.tint_doc('Jardins de Sable','red',2032,false));
+end$$;
+select ok(public.get_library_link(pg_temp.ref(201))->>'status'='linked'
+  and pg_temp.item(201)->>'decision_version'=current_setting('test.white')::jsonb->>'decision_version'
+  and pg_temp.compare_five(201) @> '{"direct_equality":true,"first":null,"start":2027,"end":2036,"state":"ready"}',
+  'A parallel red edition does not veto an existing white link or change its five-way decision');
+select ok(pg_temp.compare_five(202) @> '{"direct_equality":true,"start":2027,"end":2036,"state":"ready"}'
+  and pg_temp.item(203)->>'best_start_year'='2032' and pg_temp.item(204)->>'best_start_year' is null,
+  'Automatic matches separate both colours and leave an ambiguous bottle undecided');
+do $$begin perform pg_temp.choose_white(205); end$$;
+select ok(pg_temp.compare_five(205) @> '{"direct_equality":true,"start":2027,"end":2036,"state":"ready"}'
+  and public.get_library_link(pg_temp.ref(205))#>>'{traits,vintage}'='2019',
+  'An explicit year and colour supply the same decision to the five consumers of an incomplete label');
+do $$begin
+  perform pg_temp.deposit(pg_temp.tint_doc('Atelier des Trois Baies','other',2025,true));
+  perform pg_temp.deposit(pg_temp.tint_doc('Atelier des Trois Baies','white',null,true));
+end$$;
+set local request.jwt.claim.sub='ab793000-9a21-4000-8100-000000000002';
+select ok(pg_temp.compare_five(206) @> '{"direct_equality":true,"state":"ready","start":2025}'
+  and pg_temp.item(207)->>'best_start_year' is null,
+  'Only one compatible colour supports a colourless optimum, restricted to 750 ml');
+do $$begin
+  perform set_config('test.white_session',pg_temp.wine_version(206),true);
+  perform set_config('test.other_volume',pg_temp.wine_version(207),true);
+  perform set_config('test.first_session',public.library_session(pg_temp.ref(10))->>'version',true);
+end$$;
+set local request.jwt.claim.sub='ab793000-9a21-4000-8100-000000000001';
+do $$begin perform pg_temp.deposit(pg_temp.tint_doc('Atelier des Trois Baies','red',null,true)); end$$;
+set local request.jwt.claim.sub='ab793000-9a21-4000-8100-000000000002';
+select ok(public.library_session(pg_temp.ref(10),current_setting('test.first_session')) ? 'wines'
+  and pg_temp.wine_version(206)<>current_setting('test.white_session')
+  and pg_temp.wine_version(207)=current_setting('test.other_volume'),
+  'A second member receives a changed bottle token even though the new colour differs, without touching the magnum');
+select ok(pg_temp.item(206) @> '{"state":null,"best_start_year":null,"effective_storage":null}'
+  and pg_temp.compare_five(206) @> '{"score_state":null,"storage_state":null,"source":"unavailable"}',
+  'Ambiguous colourless advice cannot drive a dinner bonus or a movement');
+reset role;
+do $$begin
+  perform private.revoke_library_authorization(current_setting('test.red_permission')::uuid,
+    'Withdraw only the second colour for this synthetic producer');
+end$$;
+set local role authenticated;
+select ok(pg_temp.wine_version(206)=current_setting('test.white_session')
+  and pg_temp.compare_five(206) @> '{"direct_equality":true,"state":"ready","start":2025}',
+  'A targeted withdrawal restores the unambiguous decision and token');
+reset role;
+select ok((select vintage is null and color='other' and format_ml=750 from public.wines where id=pg_temp.ref(205))
+  and (select sum(quantity)=7 from public.holdings where wine_id between pg_temp.ref(201) and pg_temp.ref(207)),
+  'Variant selection leaves the original private label and all quantities unchanged');
 select * from finish();
 rollback;

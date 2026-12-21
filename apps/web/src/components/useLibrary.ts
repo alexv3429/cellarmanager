@@ -13,7 +13,7 @@ export const LibraryContext = createContext<LibraryState & {
   limited: boolean
   retrying: boolean
   failed: boolean
-  deposit: (files: File[]) => Promise<void>
+  deposit: (files: File[], correctionOf?: string) => Promise<void>
   refresh: () => void
 }>({ ...emptyLibrary, receipts: [], pending: 0, limited: false, retrying: false, failed: false,
   deposit: async () => {}, refresh: () => {} })

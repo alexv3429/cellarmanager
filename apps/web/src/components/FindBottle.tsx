@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { useQuery } from "@powersync/react"
 import { searchLibrary, type DirectoryPage, type LibraryWine } from "../data/libraryDirectory"
-import { bottleChoices, bottleIndex, compatibleEdition, singleValue, type BottleChoice } from "../data/bottleFinder"
+import { bottleChoices, bottleIndex, bottleVariant, compatibleEdition, singleValue, type BottleChoice } from "../data/bottleFinder"
 import { bottleLabelKey, cleanWineText, findMatchingWines, formatWineVolume, type WineCatalogEntry } from "../data/wineCatalog"
 import { appearanceLabel, wineAppearance } from "../data/wineAppearance"
 import type { QueueAddInput } from "../data/powersync/inventoryOperations"
@@ -150,14 +150,10 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
     ? dated.page?.items.filter(item => item.product_id === product.wine.product_id) ?? []
     : product.variants.filter(item => item.vintage === vintage && (!nonVintage || item.status === "non_vintage"))
   const unavailable = product?.incomplete || (refresh && (!online || dated.failed || !dated.page?.complete || !editions.length))
-  const nonProduced = editions.some(item => item.status === "not_produced")
-  const colors = [...new Set(editions.map(item => item.color).filter(value => value !== null))]
-  const tint = colors.length > 1 ? color : colors[0] ?? personal?.color
-  const variants = editions.filter(item => !item.color || item.color === tint)
-  const suggestedFormat = personal?.format_ml ?? singleValue(variants.map(row => row.format_ml)) ?? 750
+  const suggestedFormat = personal?.format_ml ?? singleValue(editions.map(row => row.format_ml)) ?? 750
   const format = volume ?? String(suggestedFormat / 10)
   const formatMl = Math.round(Number(format) * 10)
-  const edition = variants.find(item => item.format_ml === formatMl) ?? variants.find(item => !item.format_ml) ?? variants[0]
+  const { edition, colors, color: tint, undocumented, nonProduced } = bottleVariant(editions, formatMl, color)
   const samePrivate = personal && personal.vintage === vintage && personal.format_ml === formatMl
   const label = entry.kind === "label" ? entry.text : entry.wine.cuvee
   const base = product?.wine ?? personal
@@ -165,7 +161,7 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
   const source = edition ?? (samePrivate ? personal : null)
   const producer = source?.producer ?? base?.producer ?? t("To identify")
   const cuvee = source?.cuvee ?? label
-  const wineColor = tint || "other"
+  const wineColor = tint ?? (samePrivate ? personal.color : "other")
   const context = { appellation: source?.appellation ?? base?.appellation ?? null, area: source?.area ?? base?.area ?? null }
   const exact = findMatchingWines(wines, householdId, producer, cuvee, vintage, wineColor, formatMl, context)
   const aliases = edition && product ? product.aliases.filter(wine => compatibleEdition(wine, edition) &&
@@ -175,7 +171,7 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
     : matches.length === 1 ? matches[0] : matches.find(wine => wine.id === target)
   const conflict = product && existing?.wine_reference_type === "product" && existing.wine_reference_id !== product.wine.product_id
   const uncertain = entry.kind === "label" || !!unavailable || nonProduced || needsDate || !!conflict ||
-    (!!product && (!edition || (colors.length > 1 && !color))) || (matches.length > 1 && !existing) ||
+    (!!product && (!edition || (colors.length > 1 && !tint))) || (matches.length > 1 && !existing) ||
     (!!personal && (!samePrivate || !existing))
   const valid = !disabled && validYear && formatMl > 0 && formatMl <= 2147483647 && !!locationId &&
     Number.isInteger(Number(quantity)) && Number(quantity) > 0 && Number(quantity) <= 2147483647
@@ -220,9 +216,9 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
         {colors.map(value => <option key={value} value={value}>{appearanceLabel(wineAppearance({ color: value }), t)}</option>)}
       </select></label>}
       <label>{t("Format (cl)")}<input type="number" step="0.1" min="0.1" required name="format" list="bottle-formats"
-        value={format} onChange={event => { setVolume(event.target.value); setTarget("") }} /></label>
+        value={format} onChange={event => { setVolume(event.target.value); setTarget(""); setColor("") }} /></label>
       <datalist id="bottle-formats">{[...new Set([37.5, 75, 150,
-        ...variants.flatMap(row => row.format_ml ? [row.format_ml / 10] : [])])].map(value =>
+        ...editions.flatMap(row => row.format_ml ? [row.format_ml / 10] : [])])].map(value =>
           <option key={value} value={value} />)}</datalist>
       <label>{t("Quantity")}<input type="number" name="quantity" min="1" step="1" required inputMode="numeric"
         value={quantity} onChange={event => setQuantity(event.target.value)} /></label>
@@ -244,6 +240,7 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
       : nonProduced ? t("Not produced that year. Check the label.")
       : unavailable ? (refresh && online && !dated.failed && !dated.page?.complete ? t("Looking in the library…")
         : t("Library incomplete. You can still store a private label."))
+      : undocumented ? t("This format has no documented edition.")
       : edition?.status === "non_vintage" ? t("Non-vintage")
       : uncertain ? t("Private label · cuvée advice awaits identification.")
       : edition?.status === "unknown" ? t("Vintage not documented.") : null}</small>

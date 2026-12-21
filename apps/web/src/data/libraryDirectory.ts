@@ -11,9 +11,12 @@ export interface LibraryWine {
   classification: string | null
   vintage: number | null
   format_ml: number | null
+  format_constraint_ml?: number | null
   status: "produced" | "not_produced" | "unknown" | "non_vintage"
   version: string
   traits: WineTraits
+  /** Values applicable to this cuvée and year without evidence from a particular bottle size. */
+  base?: Pick<LibraryWine, "producer" | "cuvee" | "classification" | "status" | "color" | "traits"> & { format_ml?: null }
 }
 export interface LibraryFact {
   kind: string
@@ -67,5 +70,6 @@ export async function readLibraryLink(wineId: string) {
 export function changeLibraryLink(wineId: string, token: string, item: LibraryWine | null) {
   return libraryRpc<LibraryLink>("set_library_link", { p_wine_id: wineId,
     p_action: item ? "link" : "detach", p_product_id: item?.product_id ?? null,
+    p_variant: item ? { vintage: item.vintage, color: item.color, format_ml: item.format_ml, status: item.status } : null,
     p_version: item?.version ?? null, p_expected: token, p_non_vintage: item?.status === "non_vintage" })
 }

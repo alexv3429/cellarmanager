@@ -17,9 +17,10 @@ const outcomes = {
   pending: "Processing", shared: "Integrated", partial: "Partly integrated",
 }
 
-function Issue({ receipt, householdId, choose }: { receipt: Receipt; householdId: string; choose: () => void }) {
+function Issue({ receipt, householdId }: { receipt: Receipt; householdId: string }) {
   const { t } = useLanguage()
-  const { refresh } = useLibrary()
+  const { refresh, deposit } = useLibrary()
+  const replacement = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState("")
   const [copy, setCopy] = useState("")
   const issue = receipt.issue!
@@ -41,7 +42,13 @@ function Issue({ receipt, householdId, choose }: { receipt: Receipt; householdId
     <small>{receipt.filename}</small>
     <p>{reason}</p>
     <div className="library-actions">
-      <button type="button" onClick={choose}>{t("Deposit corrected sheet")}</button>
+      <input type="file" accept=".json,application/json" hidden ref={replacement}
+        aria-label={t("Deposit corrected sheet")} onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ""
+          if (file) void deposit([file], receipt.id)
+        }} />
+      <button type="button" onClick={() => replacement.current?.click()}>{t("Deposit corrected sheet")}</button>
       <button type="button" onClick={copyRequest}>{t("Copy request for ChatGPT")}</button>
       <button type="button" onClick={change}>{issue.aside ? t("Resume") : t("Set aside")}</button>
     </div>
@@ -90,7 +97,7 @@ export function LibraryView({ householdId, isOnline, onCatalog }: {
           { count: String(issues.length) })}</strong>}
       </div>
     </section>
-    {issues.map(r => <Issue key={r.id} receipt={r} householdId={householdId} choose={choose} />)}
+    {issues.map(r => <Issue key={r.id} receipt={r} householdId={householdId} />)}
     {conflicts.map(d => <details className="library-history" key={[d.product_id, d.vintage, d.format_ml, d.color].join("/")}>
       <summary>{t("Diverging opinions")} · {d.product} {d.vintage} · {formatWineVolume(d.format_ml)}</summary>
       <small>{t("No action required")}</small>
@@ -103,9 +110,11 @@ export function LibraryView({ householdId, isOnline, onCatalog }: {
       <summary>{t("My deposits")} · {receipts.length}</summary>
       {receipts.map(r => <div key={r.id} className="library-record">
         <strong>{r.title}</strong><small>{r.filename} · {r.created_at.slice(0, 10)}</small>
-        <span>{r.issue && !r.issue.open && !r.issue.aside ? t("Superseded issue") : t(outcomes[r.status])}</span>
+        <span>{r.issue?.replaced ? t("Replaced by a later attempt") :
+          r.issue && !r.issue.open && !r.issue.aside ? t("Superseded issue") : t(outcomes[r.status])}</span>
         {r.shared_count > 0 && <small>{t("{count} shared contributions", { count: String(r.shared_count) })}</small>}
-        {r.issue?.aside && <Issue receipt={r} householdId={householdId} choose={choose} />}
+        {r.status === "private" && <small>{t("Sharing requires verified sources and authorization for this household.")}</small>}
+        {r.issue?.aside && <Issue receipt={r} householdId={householdId} />}
       </div>)}
     </details>}
   </main>

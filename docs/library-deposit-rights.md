@@ -17,6 +17,12 @@ Le dépôt n’appelle aucun service externe.
 | `partial` | Seule une partie de la fiche a pu être communiquée. |
 | `shared` | Des informations autorisées ont été intégrées. Le reçu ne garantit ni une bouteille présente ni un changement des conseils. |
 
+Le bouton **Déposer la fiche corrigée** associe la nouvelle tentative au
+reçu choisi, y compris si le fichier est illisible ou renommé. Seule la
+dernière tentative non résolue de cette chaîne demande une action. Les
+octets illisibles ne sont pas transmis. La file locale conserve un identifiant
+de tentative et la cible du correctif jusqu’à l’accusé de réception.
+
 Une fiche valide peut clore le rappel d’une source manquante même sans
 droit de partage. Le serveur recherche le même déposant dans le même foyer,
 la même rubrique et la même cible, avec une source du domaine ou du lieu
@@ -38,7 +44,12 @@ normalisées et, le cas échéant, les validations individuelles requises.
 Elle conserve une référence à la preuve. L’archive reçoit des métadonnées,
 des descriptions synthétiques et des pointeurs, jamais de copie des pages.
 
-La décision porte sur **une révision exacte, un foyer, des catégories et
+Deux chemins conduisent au même registre. Une règle de cercle peut couvrir
+une série de futurs apports éditoriaux d’un émetteur habilité. Une décision
+individuelle reste possible pour une révision vérifiée, notamment si les
+droits l’exigent. Elle prime sur toute règle, y compris après son retrait.
+
+Chaque décision porte sur **une révision exacte, un foyer, des catégories et
 des sources vérifiées**. Elle s’applique à tous les éléments compatibles
 de la fiche. Pour deux foyers, enregistrer deux décisions. Le statut reçu,
 un rôle déclaré dans le document, sa confiance ou une URL plausible ne
@@ -66,6 +77,81 @@ Ces exemples utilisent des **variables psql** renseignées par l’opérateur
 dans un environnement autorisé. Les fonctions privées ne sont accessibles
 ni au membre, ni au client de synchronisation, ni au rôle applicatif de
 service. La procédure ne nécessite aucune clé dans le navigateur.
+
+#### Une règle avant la réception
+
+Réserver ce chemin à un compte identifié comme l’auteur ou le mandataire
+éditorial des contributions qu’il fournit pour ce périmètre. Avant toute
+activation, le responsable vérifie hors du fichier l’identité et le mandat
+de l’émetteur, les références du registre, les droits de réutilisation et la
+décision de curation applicable à toutes les projections définies. L’émetteur
+doit savoir que ses dépôts recevables dans ce périmètre alimenteront le
+foyer. Si le compte sert à déposer des brouillons tiers sans ce mandat, ou si
+le contrôle de chaque identité est obligatoire, garder le chemin individuel.
+
+Une commande de configuration couvre plusieurs références. `perimetre`
+est un tableau JSON de tuples exacts, chacun associant une source à son
+sujet. Exemple fictif pour un catalogue de producteur et un atlas régional
+dont le même émetteur aurait la charge.
+
+```json
+[
+  {"schema":"1.2.0","kind":"producer","name":"Clos de la Dune","country":"France",
+   "region":"Rives","title":"Registre des sorties","type":"producer","url":"https://example.invalid/registre"},
+  {"schema":"1.0.0","kind":"region","name":"Rives","country":"FR",
+   "title":"Atlas des Rives","url":"https://example.invalid/atlas"}
+]
+```
+
+`producer` accepte les schémas 1.1.0 et 1.2.0. Une appellation 1.0.0
+(`appellation`) exige aussi la région parente. La commande suivante
+retire les profils et les textes de la liste automatisable, car ils
+requièrent dans cet exemple une validation individuelle. Toutes les sources
+d’une même règle doivent avoir le même régime. Retenir la permission la
+plus étroite si elles diffèrent.
+
+```sql
+select private.register_library_editor_rule(
+  :'foyer'::uuid, :'emetteur'::uuid, :'perimetre'::jsonb,
+  array['identity','traits','fact','window'], array['fact'],
+  :'preuve_mandat', :'preuve_curation_et_droits', :'echeance'::timestamptz
+) as regle;
+```
+
+Le serveur vérifie l’adhésion en cours et l’identité authentifiée du
+déposant. Il vérifie de nouveau le contrat, les renvois, les dates, toutes
+les références et la portée à chaque version. Aucun croisement entre les
+sources et les noms permis. Un pointeur supplémentaire, un domaine
+différent, des conditions particulières ou une restriction de réutilisation
+font rester la fiche privée. Le marqueur standard `rights_not_reviewed`
+demeure sur le brouillon. Seule la décision externe couvre l’usage
+éditorial distinct. Aucun site tiers n’est contacté et la véracité du
+contenu n’est pas établie par le serveur. Les alias et anciens noms
+supplémentaires du domaine ou du lieu restent exclus de cette voie.
+
+Le déposant sélectionne ses fichiers ensemble, sans opération technique.
+Pour chaque révision admissible le serveur crée une décision liée à la
+règle, au reçu et aux pointeurs contrôlés. Consulter les traces par
+`private.library_document_grants.rule_id`, empreinte et foyer.
+L’original, la preuve et l’identité du déposant restent privés. Les autres
+membres voient les seules projections admises. Un changement de droit se
+répercute sur les lectures connectées. Un appareil hors ligne doit se
+reconnecter pour recevoir la nouvelle décision.
+
+```sql
+select private.revoke_library_editor_rule(:'regle'::uuid, :'motif');
+```
+
+Une seule règle active par adhésion. Un retrait, une échéance ou un départ
+coupe ses effets. Pour remplacer une règle encore active, la retirer puis
+enregistrer la nouvelle dans une même transaction. Aucun renouvellement
+automatique. Par défaut, seuls les futurs reçus sont concernés. Si les
+preuves couvrent aussi les réceptions antérieures, ajouter en dernier
+argument `p_received_from => :'depuis'::timestamptz`. Le serveur rejoue
+les contrôles pour les seuls reçus de cette adhésion depuis cette date.
+Un refus individuel ne peut pas être contourné par le rejeu.
+
+#### Décision individuelle sur une fiche
 
 1. Partir de la fiche JSON effectivement vérifiée (`document`), obtenue
    dans le cadre du contrôle autorisé. Contrôler sa version et son empreinte.
@@ -149,6 +235,10 @@ nouvel état. Redéposer le fichier identique ne rétablit pas l’affirmation.
   et [tests SQL du dépôt](../supabase/tests/database/library_deposit.test.sql)
   pour la réception, les refus, la provenance, la portée des destinataires,
   les conflits et retraits, ainsi que l’absence de mouvements.
+- [Règles de cercle](../supabase/migrations/20261221150000_library_editor_rules.sql)
+  et [contrôles](../supabase/tests/database/library_editor_rules.test.sql)
+  pour les nouvelles fiches, les limites d’autorisation, la péremption,
+  le rejeu et l’effet sur le conseil d’une bouteille existante.
 - [Essai parallèle](../scripts/drinking_window/concurrent_deposit_acceptance.mjs)
   pour les trois contrats de fichier, l’exemple 1.2.0, les doublons en
   concurrence et la course entre autorisation et dépôt. Exécuté par la CI

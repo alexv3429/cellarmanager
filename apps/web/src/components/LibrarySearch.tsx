@@ -20,13 +20,27 @@ function WineLine({ wine }: { wine: LibraryWine }) {
     <strong>{wine.cuvee} · {vintage}</strong>
     <span>{wine.producer}</span>
     <small>{[wine.appellation, wine.classification, wine.area, type,
-      wine.format_ml && formatWineVolume(wine.format_ml),
+      wine.format_ml && formatWineVolume(wine.format_ml).replace(" ", "\u00a0"),
       wine.status === "not_produced" ? t("Not produced") : null].filter(Boolean).join(" · ")}</small>
   </>
 }
 
-export function LibrarySearch({ householdId, vintage, select, busy }: {
-  householdId: string; vintage?: number | null; select?: (wine: LibraryWine) => void; busy?: boolean
+type Bottle = { vintage?: number | null; color?: string | null; formatMl?: number }
+
+function mismatch(row: LibraryWine, bottle: Bottle, t: (key: string) => string) {
+  const known = wineAppearance({ color: bottle.color }).tint
+  const proposed = wineAppearance({ color: row.color }, row.traits).tint
+  if (known && proposed && known !== proposed) return t("Different color")
+  if (bottle.formatMl && [row.format_ml, row.format_constraint_ml].some(ml => ml && ml !== bottle.formatMl)) {
+    return t("Different format")
+  }
+  if (bottle.vintage && (row.status === "non_vintage" || (row.vintage && bottle.vintage !== row.vintage))) {
+    return t("Different vintage")
+  }
+}
+
+export function LibrarySearch({ householdId, vintage, color, formatMl, select, busy }: Bottle & {
+  householdId: string; select?: (wine: LibraryWine) => void; busy?: boolean
 }) {
   const { t } = useLanguage()
   const { version } = useLibrary()
@@ -64,11 +78,15 @@ export function LibrarySearch({ householdId, vintage, select, busy }: {
         : !page ? t("Searching…") : !page.items.length && !page.places.length && page.complete ? t("No matching reference") : null}
     </div>}
     {page && <>
-      {page.items.map((row, i) => <div className="library-line" key={i}>
-        <div><WineLine wine={row} /></div>
-        {select && row.status !== "not_produced" &&
-          <button type="button" disabled={busy} onClick={() => select(row)}>{t("Link")}</button>}
-      </div>)}
+      {page.items.map((row, i) => {
+        const reason = select && mismatch(row, { vintage, color, formatMl }, t)
+        return <div className="library-line" key={i}>
+          <div><WineLine wine={row} /></div>
+          {select && row.status !== "not_produced" && (reason
+            ? <small className="library-mismatch">{reason}</small>
+            : <button type="button" disabled={busy} onClick={() => select(row)}>{t("Link")}</button>)}
+        </div>
+      })}
       <FactList facts={page.places} />
       {!page.complete && <button type="button" disabled={!!start} onClick={() => setOffset(page.items.length)}>
         {t("Show more results")}</button>}
@@ -76,15 +94,15 @@ export function LibrarySearch({ householdId, vintage, select, busy }: {
   </section>
 }
 
-export function LibraryWineLink({ householdId, wineId, vintage, canLink, onChanged }: {
+export function LibraryWineLink({ householdId, wineId, vintage, color, formatMl, canLink, onChanged }: Bottle & {
   householdId: string; wineId: string; vintage: number | null; canLink: boolean; onChanged: () => void
 }) {
   const { t } = useLanguage()
   const { refresh, version } = useLibrary()
-  const [result, setResult] = useState<{ key: string; link: LibraryLink | null } | null>(null)
+  const [result, setResult] = useState<{ key: string; link: LibraryLink | null; incompatible?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [retry, setRetry] = useState(0)
-  const key = JSON.stringify([householdId, wineId, version, retry])
+  const key = JSON.stringify([householdId, wineId, vintage, color, formatMl, version, retry])
   const link = result?.key === key ? result.link : null
   const error = result?.key === key && !link
   const sequence = useRef(0)
@@ -108,8 +126,10 @@ export function LibraryWineLink({ householdId, wineId, vintage, canLink, onChang
       if (sequence.current === write) setResult({ key, link: updated })
       onChanged()
       refresh()
-    } catch {
-      if (sequence.current === write) setResult({ key, link: null })
+    } catch (caught) {
+      const cause = caught instanceof Error ? caught.cause : null
+      const incompatible = !!cause && typeof cause === "object" && "code" in cause && cause.code === "22023"
+      if (sequence.current === write) setResult({ key, link: null, incompatible })
     } finally { setBusy(false) }
   }
 
@@ -118,6 +138,7 @@ export function LibraryWineLink({ householdId, wineId, vintage, canLink, onChang
       t("No library link") : t("Library link unavailable")
   return <details className="wine-detail-facts library-link">
     <summary>{link || error ? label : t("Library")}</summary>
+    {error && result.incompatible && <small role="alert">{t("This edition does not match the bottle.")}</small>}
     {error && <button type="button" onClick={() => setRetry(n => n + 1)}>
       {t("Reference unavailable or changed. Check again.")}</button>}
     {link && !error && <>
@@ -128,7 +149,8 @@ export function LibraryWineLink({ householdId, wineId, vintage, canLink, onChang
           .flatMap(v => v.sources?.map(s => s.title) ?? []))].join(" · ")}</small></p>}
       {canLink && (link.status === "linked" || link.status === "unavailable"
         ? <button type="button" disabled={busy} onClick={() => change(null)}>{t("Detach from library")}</button>
-        : <LibrarySearch householdId={householdId} vintage={vintage} select={change} busy={busy} />)}
+        : <LibrarySearch householdId={householdId} vintage={vintage} color={color} formatMl={formatMl}
+          select={change} busy={busy} />)}
     </>}
   </details>
 }

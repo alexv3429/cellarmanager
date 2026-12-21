@@ -6,6 +6,7 @@ type Method = "fortified" | "mutage"
 
 export interface WineTraits {
   non_vintage?: boolean
+  vintage?: number | null
   color?: Tint | null
   sparkling?: boolean | null
   sweetness?: Sweetness | null

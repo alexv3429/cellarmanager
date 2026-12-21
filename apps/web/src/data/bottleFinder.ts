@@ -56,10 +56,34 @@ export function bottleChoices(index: ReturnType<typeof bottleIndex>, query: stri
 
 export function compatibleEdition(wine: WineCatalogEntry, edition: LibraryWine) {
   return (edition.status === "unknown" || edition.vintage === wine.vintage) &&
+    (edition.format_ml === null || edition.format_ml === wine.format_ml) &&
     edition.status !== "not_produced" && (!edition.color || edition.color === wine.color) &&
     compatibleGeography(wine, edition)
 }
 
 export function singleValue<T>(values: T[]): T | null {
   return values.length && values.every(value => value === values[0]) ? values[0] : null
+}
+
+// Scope first, then ask for a colour only if it still distinguishes candidates.
+// Never infer a generic profile by stripping a few attributes from an edition.
+export function bottleVariant(editions: LibraryWine[], formatMl: number, picked: string) {
+  const scoped = editions.filter(row => row.format_ml === null || row.format_ml === formatMl)
+  const undocumented = editions.length > 0 && !scoped.length
+  const eligible = undocumented ? editions.flatMap(row => row.base && !row.format_constraint_ml ? [{
+    ...row, ...row.base, format_ml: null, classification: row.base.classification ?? null,
+    color: row.base.color ?? null, traits: row.base.traits ?? {},
+  }] : []) : scoped
+  const colors = [...new Set(eligible.map(row => row.color)
+    .filter((value): value is string => !!value && value !== "other"))].sort()
+  const color = colors.length === 1 ? colors[0] : colors.includes(picked) ? picked : null
+  const candidates = eligible.filter(row => !row.color || row.color === "other" || row.color === color)
+  const exact = candidates.filter(row => row.format_ml === formatMl)
+  const applicable = exact.length ? exact : candidates
+  const colored = applicable.filter(row => row.color && row.color === color)
+  const best = colored.length ? colored : applicable
+  // Equal priority conflicts must not be decided by the order of the response.
+  const edition = singleValue(best.map(row => JSON.stringify([row.producer, row.cuvee, row.appellation,
+    row.area, row.status, row.classification, row.color, row.traits]))) ? best[0] : undefined
+  return { edition, colors, color, undocumented, nonProduced: eligible.some(row => row.status === "not_produced") }
 }

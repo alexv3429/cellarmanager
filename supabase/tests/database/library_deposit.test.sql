@@ -290,5 +290,67 @@ select is(public.deposit_library_document(pg_temp.depot(),'final.json',
 select is((select count(*)::int from jsonb_array_elements(public.library_deposit_receipts(pg_temp.depot())) r
   where r#>>'{issue,open}'='true'),0,'All and only corrected subjects are closed');
 reset role;
+
+-- A correction may itself be unreadable. The exact receipt travels with
+-- that gesture. The browser sends no file content for an unreadable upload.
+create function pg_temp.attempt(n int,d jsonb,previous uuid default null,filename text default 'same.json')
+returns jsonb language sql as $$
+  select public.submit_library_attempt(pg_temp.remote(),filename,d,
+    ('cf210000-0000-4000-8101-'||lpad(n::text,12,'0'))::uuid,previous)
+$$;
+create function pg_temp.reminders() returns int language sql stable as $$
+  select count(*)::int from jsonb_array_elements(public.library_deposit_receipts(pg_temp.remote())) r
+    where r#>>'{issue,open}'='true'
+$$;
+select ok(not has_function_privilege('anon','public.submit_library_attempt(uuid,text,jsonb,uuid,uuid)','execute'),
+  'Anonymous sessions cannot submit an attempt');
+set local role authenticated;
+set local request.jwt.claim.sub='cf210000-0000-4000-8100-000000000003';
+create temporary table attempts(n int primary key,id uuid,receipt jsonb);
+insert into attempts select 1,(r->>'id')::uuid,r from pg_temp.attempt(1,pg_temp.broken()) r;
+select is(pg_temp.reminders(),1,'One source issue in the household without sharing rights');
+insert into attempts select 2,(r->>'id')::uuid,r from pg_temp.attempt(2,null,(select id from attempts where n=1)) r;
+select is(pg_temp.reminders(),1,'A truncated correction updates one reminder');
+select ok((select receipt#>>'{issue,subject}'='Le Vent' and receipt#>>'{issue,code}'='invalid_document'
+  and (receipt->>'correction_of')::uuid=(select id from attempts where n=1) from attempts where n=2),
+  'The replacement keeps its target and explains the latest error');
+select is((select r#>>'{issue,replaced}' from jsonb_array_elements(public.library_deposit_receipts(pg_temp.remote())) r
+  where r->>'id'=(select id::text from attempts where n=1)),'true','The original receipt is superseded, not yet resolved');
+select is(pg_temp.attempt(2,null,(select id from attempts where n=1),'retry.json')->>'id',
+  (select id::text from attempts where n=2),'Losing a response does not produce a duplicate unreadable receipt');
+select is(pg_temp.attempt(3,pg_temp.folio(),(select id from attempts where n=2),'fixed.json')->>'status',
+  'private','Corrected content is archived without any publication permission');
+select is(pg_temp.reminders(),0,'The initial and replacement receipts close together');
+select is(jsonb_array_length(public.library_deposit_receipts(pg_temp.remote())),3,'All three receipts stay accessible');
+select is(pg_temp.attempt(4,null,(select id from attempts where n=1))#>>'{issue,open}',
+  'false','An out-of-order unreadable retry cannot reopen a resolved issue');
+insert into attempts select 5,(r->>'id')::uuid,r from pg_temp.attempt(5,null) r;
+insert into attempts select 6,(r->>'id')::uuid,r from pg_temp.attempt(6,null) r;
+select is(pg_temp.reminders(),2,'Unrelated unreadable attempts with identical filenames stay separate');
+select is(pg_temp.attempt(7,pg_temp.folio(),(select id from attempts where n=5),'renamed.json')->>'status',
+  'private','Explicitly correct an initially unreadable file even when the valid content is already known');
+select is(pg_temp.reminders(),1,'Only the chosen receipt was resolved');
+select is(pg_temp.attempt(8,pg_temp.revision())->>'status','private','Identical filenames never establish identity');
+select is(pg_temp.reminders(),1,'A general upload cannot clear an unidentified receipt');
+select is(pg_temp.attempt(9,pg_temp.broken()||'{"dataset_version":"2.5.0"}',(select id from attempts where n=6))
+  #>>'{issue,subject}','Le Vent','An unreadable receipt can acquire a documented subject in the next attempt');
+select is(pg_temp.reminders(),1,'The newly identified problem remains a single actionable point');
+select is(pg_temp.attempt(10,null,(select id from attempts where n=6),'still-broken.json')#>>'{issue,open}',
+  'true','A further failed retry stays on the same target');
+select is(public.deposit_library_document(pg_temp.remote(),'general.json',pg_temp.folio()||'{"dataset_version":"2.5.1"}')
+  ->>'status','private','A matching general upload still uses the original three-argument RPC');
+select is(pg_temp.reminders(),0,'General matching closes the complete chain automatically');
+reset role;
+insert into public.household_members(household_id,user_id,role)
+  values(pg_temp.remote(),'cf210000-0000-4000-8100-000000000001','member');
+set local role authenticated;
+set local request.jwt.claim.sub='cf210000-0000-4000-8100-000000000001';
+select throws_ok($$ select pg_temp.attempt(11,null,(select id from attempts where n=1)) $$,
+  '42501',null,'Another member cannot target the depositor’s receipt');
+select is(public.library_deposit_receipts(pg_temp.remote()),'[]'::jsonb,'No private receipt leaked to the member');
+reset role;
+select ok(not exists(select 1 from private.library_admitted_claims(pg_temp.remote()))
+  and not exists(select 1 from public.inventory_operations where household_id=pg_temp.remote()),
+  'No admission or inventory gesture follows a private correction');
 select * from finish();
 rollback;

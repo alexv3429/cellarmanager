@@ -33,11 +33,11 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
     return () => { mounted.current = false }
   }, [])
 
-  async function deposit(files: File[]) {
+  async function deposit(files: File[], correctionOf?: string) {
     setFailed(false)
     try {
       const items = []
-      for (const file of files) items.push(await prepareDocument(file, scope))
+      for (const file of files) items.push(await prepareDocument(file, scope, correctionOf))
       if (!mounted.current) return
       await enqueueDocuments(items)
       setPending(n => n + items.length)

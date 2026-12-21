@@ -106,6 +106,77 @@ describe("Find and store", () => {
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ wineColor: "orange", wineVintage: 2016 }))
   })
 
+  it("uses only the year-level base on another volume, then restores the documented edition", async () => {
+    const dated = { ...sample, cuvee: "Nuée Réserve", classification: "Grand cru", color: "red",
+      traits: { sparkling: true, sweetness: "liquoreux" } as const, base: {
+        producer: sample.producer, cuvee: "Nuée", color: null, classification: "Côte",
+        traits: { fortification: "muted" as const }, status: "unknown" as const,
+      } }
+    lookup.mockResolvedValue(page(dated))
+    await show()
+    await set(field, "nue")
+    await click(result)
+    const original = host.querySelector(".bottle-heading")!.textContent
+    expect(original).toContain("Lusciously sweet")
+    await set("input[name=format]", "150")
+    const magn = host.querySelector(".bottle-heading")!.textContent
+    expect(magn).toContain("Mutage")
+    expect(magn).toContain("Côte")
+    for (const editionOnly of ["Réserve", "Grand cru", "sparkling", "red", "Lusciously sweet"]) {
+      expect(magn).not.toContain(editionOnly)
+    }
+    await set("input[name=format]", "75")
+    expect(host.querySelector(".bottle-heading")!.textContent).toBe(original)
+    await set("input[name=format]", "150")
+    await click(submit)
+    expect(add).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      wineFormatMl: 1500, wineColor: "other", wineVintage: 2018, wineCuvee: "Nuée",
+      selection: { product_id: sample.product_id, version: sample.version },
+    }))
+  })
+
+  it.each([false, true])("filters by format before colour regardless of result order (%s)", async reverse => {
+    const rows = [sample, { ...sample, format_ml: 1500, color: "red", traits: { sweetness: "dry" as const } }]
+    lookup.mockResolvedValue(page(...(reverse ? rows.reverse() : rows)))
+    await show()
+    await set(field, "avett")
+    await click(result)
+    expect(host.querySelector("select[name=color]")).toBeNull()
+    expect(host.textContent).toContain("orange")
+    await set("input[name=format]", "150")
+    expect(host.querySelector("select[name=color]")).toBeNull()
+    expect(host.textContent).toContain("Dry")
+    expect(host.textContent).not.toContain("orange")
+    await click(submit)
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ wineColor: "red", wineFormatMl: 1500 }))
+  })
+
+  it("without a generic profile never guesses a tint from another volume", async () => {
+    lookup.mockResolvedValue(page(sample))
+    await show()
+    await set(field, "avett")
+    await click(result)
+    await set("input[name=format]", "50")
+    expect(host.textContent).not.toContain("Sweet")
+    await click(submit)
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({
+      wineFormatMl: 500, wineColor: "other", selection: { deferred: true },
+    }))
+  })
+
+  it("offers a private label from a cold offline search with no local catalogue", async () => {
+    await show([], false)
+    await set(field, "Collines de pierre")
+    expect(host.textContent).toContain("Offline")
+    expect(host.querySelector(result)).toBeNull()
+    await click(".bottle-finder > button")
+    await click(submit)
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({
+      wineCuvee: "Collines de pierre", wineColor: "other", selection: { deferred: true },
+    }))
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
   it("keeps a single linked alias in view, without disclosing unrelated labels", async () => {
     lookup.mockResolvedValue(page(sample))
     await show([personal, { ...personal, id: "private", household_id: "unrelated", producer: "Do not show" }])

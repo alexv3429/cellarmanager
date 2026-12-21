@@ -1,6 +1,14 @@
 // Only schema-checked research drafts go in this queue. Never queue cellar
 // imports, credentials or unsupported raw data. Supabase owns the receipts.
-export type PendingDocument = { id: string; scope: string; filename: string; document: unknown }
+export type PendingDocument = {
+  id: string
+  scope: string
+  filename: string
+  document: unknown
+  /** Private receipt selected by the depositor, never derived from a filename. */
+  correctionOf?: string
+  queuedAt?: number
+}
 
 const name = "cellarmanager-library-outbox"
 async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
@@ -22,8 +30,10 @@ async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjec
   } finally { db.close() }
 }
 
-export const pendingDocuments = (scope: string): Promise<PendingDocument[]> =>
-  transaction("readonly", store => store.index("scope").getAll(scope))
+export async function pendingDocuments(scope: string): Promise<PendingDocument[]> {
+  const rows: PendingDocument[] = await transaction("readonly", store => store.index("scope").getAll(scope))
+  return rows.sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0))
+}
 export const acknowledgeDocument = (id: string) => transaction("readwrite", store => store.delete(id))
 export async function clearPendingDocuments() {
   if (typeof indexedDB !== "undefined") await transaction("readwrite", store => store.clear())

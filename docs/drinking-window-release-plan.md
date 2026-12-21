@@ -9,7 +9,14 @@ stays private. Owners can link and detach it without moving stock or
 overwriting the label. [Source grants and withdrawal](library-deposit-rights.md)
 and [the 1.2 authoring contract](producer-research-format.md) describe scope
 and provenance. A rights decision applies to a particular document, recipient,
-set of sources and categories. No real grant is shipped with these migrations.
+set of sources and categories. A time-limited, independently accredited
+issuer can supply new editorial contributions under a household rule.
+Individual review requirements still apply. No real grant is shipped.
+
+The private link records the selected variant separately from the household
+label. A new colour can change the applicability of an uncoloured estimate.
+The client invalidates all affected views, including on reconnection. A
+corrected upload records its predecessor even when the file is unreadable.
 
 The existing maturity batch supplies list, detail, tracker, dinner score and
 placement. A partial optimum has no invented trial date. Equally authoritative
@@ -23,7 +30,7 @@ retains inventory and queued files. Advice remains a session cache.
 
 **Delivery and recovery.** Keep a current backup of the database and the
 previous web build. Verify the availability of pg_jsonschema in extensions.
-Apply the four 20261221 migrations in timestamp order, then publish the web
+Apply the five 20261221 migrations in timestamp order, then publish the web
 build before granting access to any new documents. The old web reader does
 not understand a partial optimum or a contested decision. Existing stock
 RPCs remain available with the geographical checks. Previously accepted

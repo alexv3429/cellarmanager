@@ -3,6 +3,8 @@
 .library-view .dinner-heading h1 { font-size: clamp(1.7rem, 6vw, 2.25rem); }
 .library-view *, .library-link * { box-sizing: border-box; }
 .library-line div { min-width: 0; }
+.library-link .library-line button { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
+.library-line .library-mismatch { flex: 0 0 6em; text-align: end; }
 .library-view, .library-link { overflow-wrap: anywhere; }
 .library-view button, .library-link button { min-height: 42px; color: var(--accent); background: var(--surface); border: 1px solid var(--dinner-rule); border-radius: .65rem; padding: .5rem .85rem; }
 .library-view .dinner-primary { background: var(--accent); color: white; font-weight: 650; }

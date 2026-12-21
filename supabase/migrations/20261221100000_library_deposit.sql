@@ -130,11 +130,33 @@ create table private.library_documents (
   created_at timestamptz not null default now()
 );
 
+-- An accredited editorial channel belongs to a specific membership, not
+-- just a login. Leaving and rejoining cannot revive its authorization.
+create table private.library_editor_rules (
+  id uuid primary key default gen_random_uuid(),
+  membership_id uuid not null,
+  household_id uuid not null references public.households(id) on delete cascade,
+  editor_id uuid not null,
+  scope jsonb not null,
+  kinds text[] not null,
+  individual_review text[] not null,
+  accreditation text not null check(length(btrim(accreditation))>=8),
+  editorial_clearance text not null check(length(btrim(editorial_clearance))>=8),
+  received_from timestamptz not null,
+  valid_until timestamptz not null check(isfinite(valid_until) and valid_until>received_from),
+  decided_at timestamptz not null default clock_timestamp(),
+  decided_by text not null default session_user,
+  revoked_at timestamptz, revoked_by text, reason text
+);
+create unique index library_one_editor_policy on private.library_editor_rules(membership_id)
+  where revoked_at is null;
+
 -- Only the database owner can register a decision backed by independently
 -- verified evidence. Each revision, recipient, source URL and category is
 -- checked separately. Neither membership nor a curator UI role implies this.
 create table private.library_document_grants (
   id uuid primary key default gen_random_uuid(),
+  rule_id uuid references private.library_editor_rules(id) on delete cascade,
   digest text not null check(digest ~ '^[0-9a-f]{64}$'),
   household_id uuid not null references public.households(id) on delete cascade,
   kinds text[] not null,
@@ -147,11 +169,14 @@ create table private.library_document_grants (
   incomplete boolean not null default false
 );
 create unique index library_active_document_right on private.library_document_grants(digest,household_id,kinds)
-  where revoked_at is null;
+  where revoked_at is null and rule_id is null;
+create unique index library_editor_decision on private.library_document_grants(digest,rule_id)
+  where rule_id is not null;
 create index library_active_recipient on private.library_document_grants(household_id) where revoked_at is null;
 
 create table private.library_deposits (
   id uuid primary key default gen_random_uuid(),
+  membership_id uuid not null,
   household_id uuid not null references public.households(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   digest text not null,
@@ -165,6 +190,7 @@ create table private.library_deposits (
   origin_keys text[],
   covered_targets text[],
   aside boolean not null default false,
+  correction_of uuid references private.library_deposits(id) on delete set null,
   corrected_by uuid references private.library_deposits(id) on delete set null,
   created_at timestamptz not null default clock_timestamp(),
   unique(household_id,user_id,digest)
@@ -185,8 +211,10 @@ create table private.library_claims (
   payload jsonb not null,
   sources jsonb not null check(jsonb_array_length(sources)>0),
   version text not null unique,
+  opinion_key text,
   withdrawn_at timestamptz, withdrawn_by text, reason text
 );
+create index library_claim_opinion on private.library_claims(opinion_key) where opinion_key is not null;
 create index library_claim_entity on private.library_claims(kind,producer_id,product_id,vintage,format_ml);
 create index library_claim_name on private.library_claims(kind,private.common_library_identity_text(payload->>'name'));
 create table private.library_claim_authorizations (
@@ -196,7 +224,7 @@ create table private.library_claim_authorizations (
 );
 create index library_claim_sources on private.library_claim_authorizations(claim_id);
 
-revoke all on private.library_documents,private.library_document_grants,private.library_deposits,
+revoke all on private.library_editor_rules,private.library_documents,private.library_document_grants,private.library_deposits,
   private.library_claims,private.library_claim_authorizations from public,anon,authenticated,powersync_role,service_role;
 
 -- Do not duplicate the less informative projection of an edition when a
@@ -204,12 +232,21 @@ revoke all on private.library_documents,private.library_document_grants,private.
 -- sources. The narrower grant remains valid if the wider one is revoked.
 create function private.library_effective_grants(h uuid)
 returns setof private.library_document_grants language sql stable set search_path='' as $$
-  select g.* from private.library_document_grants g
-    where g.household_id=h and g.revoked_at is null and not exists(
-      select 1 from private.library_document_grants other
-      where other.household_id=h and other.digest=g.digest and other.id<>g.id
-        and other.revoked_at is null and other.prepared_at is not null
-        and other.kinds @> g.kinds and other.verified_sources @> g.verified_sources)
+  with eligible as materialized (
+    select g.* from private.library_document_grants g
+    where g.household_id=h and g.revoked_at is null and (g.rule_id is null or (
+      exists(select 1 from private.library_editor_rules r join public.household_members m
+        on m.id=r.membership_id and m.household_id=r.household_id and m.user_id=r.editor_id
+        where r.id=g.rule_id and r.household_id=h and r.revoked_at is null and statement_timestamp()<r.valid_until)
+      -- A decision on the individual revision, even a withdrawal, prevails.
+      and not exists(select 1 from private.library_document_grants exact
+        where exact.household_id=h and exact.digest=g.digest
+          and (exact.rule_id is null or exact.revoked_at is not null)))))
+  select g.* from eligible g where not exists(
+    select 1 from eligible other where other.digest=g.digest and other.id<>g.id
+      and other.prepared_at is not null and other.kinds @> g.kinds
+      and other.verified_sources @> g.verified_sources and
+      (other.kinds<>g.kinds or other.verified_sources<>g.verified_sources or other.id<g.id))
 $$;
 
 -- A caller is responsible for a membership check on the requested household.
@@ -241,15 +278,25 @@ create function private.library_add_claim(
   g uuid,k text, p jsonb,s jsonb,producer uuid default null,product uuid default null,
   place uuid default null,release uuid default null,yr int default null,ml int default null
 ) returns void language plpgsql set search_path='' as $$
-declare fingerprint text; cid uuid;
+declare fingerprint text; cid uuid; opinion text;
 begin
   if s is null then
     update private.library_document_grants set incomplete=true where id=g;
     return;
   end if;
+  -- Keep the exact provenance on each version. The narrower equivalence
+  -- used for a withdrawal ignores a local key or a changed consultation date.
+  if k='window' then
+    select private.library_document_hash(jsonb_build_array(product,yr,ml,p,
+      jsonb_agg(distinct value->>'url' order by value->>'url'))) into opinion from jsonb_array_elements(s);
+    if exists(select from private.library_claims where opinion_key=opinion and withdrawn_at is not null) then
+      update private.library_document_grants set incomplete=true where id=g;
+      return;
+    end if;
+  end if;
   fingerprint:=private.library_document_hash(jsonb_build_array(k,producer,product,place,release,yr,ml,p,s));
-  insert into private.library_claims(kind,producer_id,product_id,place_id,release_id,vintage,format_ml,payload,sources,version)
-    values(k,producer,product,place,release,yr,ml,p,s,fingerprint)
+  insert into private.library_claims(kind,producer_id,product_id,place_id,release_id,vintage,format_ml,payload,sources,version,opinion_key)
+    values(k,producer,product,place,release,yr,ml,p,s,fingerprint,opinion)
     on conflict(version) do nothing returning claim_id into cid;
   if cid is null then select claim_id into strict cid from private.library_claims where version=fingerprint; end if;
   insert into private.library_claim_authorizations(grant_id,claim_id) values(g,cid) on conflict do nothing;
@@ -419,6 +466,15 @@ begin
   -- Serialize the brief graph allocation, including differently hashed
   -- revisions arriving simultaneously for the same producer.
   perform pg_advisory_xact_lock(927412,4);
+  -- A rule certifies a named subject. Additional names in the draft cannot
+  -- redirect it to a different producer/place or generate household matches.
+  if g.rule_id is not null then
+    f:=case when d ? 'producer' then 'producer' else 'place' end;
+    if jsonb_array_length(d->f->'aliases')>0 or jsonb_array_length(d->f->'name_history')>0 then
+      d:=jsonb_set(d,array[f],((d->f)-'name_history')||'{"aliases":[]}'::jsonb);
+      update private.library_document_grants set incomplete=true where id=g.id;
+    end if;
+  end if;
   if d->>'format'='cellarmanager.place_profile' then
     p:=d->'place';
     s:=private.library_verified_sources(d,p->'source_ids',g.verified_sources);
@@ -612,10 +668,10 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(substr(h,1,32)::uuid::text,0));
   insert into private.library_document_grants(digest,household_id,kinds,verified_sources,evidence)
     values(h,p_household_id,k,p_verified_sources,p_evidence)
-    on conflict(digest,household_id,kinds) where revoked_at is null do nothing returning id into grant_key;
+    on conflict(digest,household_id,kinds) where revoked_at is null and rule_id is null do nothing returning id into grant_key;
   if grant_key is null then
     select id into grant_key from private.library_document_grants where digest=h and household_id=p_household_id
-      and kinds=k and verified_sources=p_verified_sources and revoked_at is null;
+      and kinds=k and verified_sources=p_verified_sources and revoked_at is null and rule_id is null;
     if not found then
       raise exception using errcode='22023',message='Revoke the previous source decision before replacing it';
     end if;
@@ -637,8 +693,10 @@ create function private.withdraw_library_claim(p_claim_id uuid,p_reason text)
 returns void language plpgsql set search_path='' as $$
 begin
   if nullif(btrim(p_reason),'') is null then raise exception 'Record a reason'; end if;
+  perform pg_advisory_xact_lock(927412,4);
   update private.library_claims set withdrawn_at=clock_timestamp(),withdrawn_by=session_user,reason=p_reason
-    where claim_id=p_claim_id and withdrawn_at is null;
+    where withdrawn_at is null and (claim_id=p_claim_id or opinion_key=(
+      select c.opinion_key from private.library_claims c where c.claim_id=p_claim_id));
 end
 $$;
 
@@ -710,7 +768,7 @@ returns jsonb language sql stable set search_path='' as $$
       or count(distinct w.payload->>'first_trial_year')>1
   )
   select coalesce(jsonb_agg(jsonb_build_object(
-    'id',r.id,'filename',r.filename,'title',r.title,'created_at',r.created_at,
+    'id',r.id,'filename',r.filename,'title',r.title,'created_at',r.created_at,'correction_of',r.correction_of,
     'status',case when r.problem is not null then 'invalid'
       when exists(select 1 from active a where a.digest=r.digest and a.prepared_at is null) then 'pending'
       when counts.n=0 then 'private'
@@ -718,6 +776,7 @@ returns jsonb language sql stable set search_path='' as $$
       else 'shared' end,
     'issue',case when r.problem is not null then jsonb_build_object(
       'code',r.problem,'subject',r.subject,'aside',r.seq=1 and r.aside and r.corrected_by is null,
+      'replaced',r.corrected_by is null and r.seq>1,
       'open',r.corrected_by is null and r.seq=1 and not r.aside) end,
     'shared_count',counts.n,
     'conflicts',coalesce((select jsonb_agg(jsonb_build_object(
@@ -757,28 +816,45 @@ $$;
 
 -- One RPC per file. A lost acknowledgement simply returns the same receipt.
 -- An archive either has all of its admitted projections or none of them.
-create function public.deposit_library_document(p_household_id uuid,p_filename text,p_document jsonb)
+create function public.submit_library_attempt(
+  p_household_id uuid,p_filename text,p_document jsonb,p_attempt_id uuid,p_correction_of uuid
+)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   h text; d jsonb:=p_document; e text; nm text; subj text; k text;
   rev numeric[]; issued date; origins text[]; targets text[];
+  prior private.library_deposits%rowtype;
   grant_key uuid; receipt uuid; u uuid:=auth.uid(); previous_aside boolean;
   fn text:=left(coalesce(nullif(btrim(p_filename),''),'document.json'),240);
 begin
   if not private.is_household_member(p_household_id) then
     raise exception using errcode='42501',message='Household membership required';
   end if;
+  if p_attempt_id is null then raise exception using errcode='22023',message='Missing deposit attempt'; end if;
   e:=private.library_document_error(d);
-  h:=private.library_document_hash(case when d is null or d='null'::jsonb then jsonb_build_array('unreadable',fn) else d end);
+  -- The browser never sends unreadable bytes. Its durable intent ID is the
+  -- only safe retry key. Two unrelated files can have the very same name.
+  h:=private.library_document_hash(case when d is null or d='null'::jsonb
+    then jsonb_build_array('unreadable',p_attempt_id) else d end);
   perform pg_advisory_xact_lock(hashtextextended(substr(h,1,32)::uuid::text,0));
   -- Order corrections and new issues even when their content hashes differ.
   perform pg_advisory_xact_lock(hashtextextended('receipts:'||p_household_id||':'||u,0));
 
+  if p_correction_of is not null then
+    select * into prior from private.library_deposits where id=p_correction_of
+      and household_id=p_household_id and user_id=u and problem is not null for update;
+    if not found then raise exception using errcode='42501',message='Correction receipt unavailable'; end if;
+  end if;
   select id into receipt from private.library_deposits
     where household_id=p_household_id and user_id=u and digest=h;
   if found then
-    -- Retrying a receipt is read-only. In particular it cannot close a
-    -- later issue with an old, previously accepted file.
+    -- Ordinary retries do not close newer issues. Explicitly selecting an
+    -- existing valid draft can resolve an initially unreadable receipt.
+    if e is null and prior.id is not null and prior.revision is null and prior.corrected_by is null then
+      update private.library_deposits set corrected_by=receipt,aside=false
+        where household_id=p_household_id and user_id=u and issue_key=prior.issue_key
+          and revision is null and corrected_by is null;
+    end if;
     return private.library_receipts(p_household_id,u,receipt)->0;
   end if;
   nm:=case when e is distinct from 'invalid_document'
@@ -796,6 +872,17 @@ begin
   if e is not null then
     if e in ('missing_source','inconsistent_source','invalid_dates') then
       select target,subject into k,subj from private.library_issue_targets(d,e) limit 1;
+      if k is not null and prior.id is not null and prior.revision is null and prior.corrected_by is null then
+        -- A previously unreadable chain now has a verifiable subject.
+        update private.library_deposits set issue_key=k,revision=rev,generated_on=issued,origin_keys=origins
+          where household_id=p_household_id and user_id=u and issue_key=prior.issue_key
+            and revision is null and corrected_by is null;
+      end if;
+    elsif prior.id is not null then
+      -- Keep the original subject and evidence if a replacement is itself
+      -- unreadable. A delayed attempt must not revive an already closed case.
+      k:=prior.issue_key; subj:=prior.subject; nm:=prior.title;
+      rev:=prior.revision; issued:=prior.generated_on; origins:=prior.origin_keys;
     end if;
     k:=coalesce(k,h);
     subj:=left(coalesce(subj,nm),240);
@@ -806,9 +893,11 @@ begin
     insert into private.library_documents(digest,document) values(h,d) on conflict do nothing;
   end if;
 
-  insert into private.library_deposits(household_id,user_id,digest,filename,title,problem,subject,issue_key,aside,
-      revision,generated_on,origin_keys,covered_targets)
-    values(p_household_id,u,h,fn,nm,e,subj,k,coalesce(previous_aside,false),rev,issued,origins,targets)
+  insert into private.library_deposits(membership_id,household_id,user_id,digest,filename,title,problem,subject,issue_key,aside,
+      revision,generated_on,origin_keys,covered_targets,correction_of,corrected_by)
+    values((select id from public.household_members where household_id=p_household_id and user_id=u),
+      p_household_id,u,h,fn,nm,e,subj,k,coalesce(previous_aside,false),rev,issued,origins,targets,
+      p_correction_of,case when e='invalid_document' then prior.corrected_by end)
     returning id into receipt;
 
   if e is null then
@@ -818,8 +907,10 @@ begin
     end loop;
     update private.library_deposits set corrected_by=receipt,aside=false
       where household_id=p_household_id and user_id=u and corrected_by is null
-        and issue_key=any(targets) and origin_keys && origins and revision<=rev and generated_on<=issued;
-  elsif rev is not null then
+        and (p_correction_of is null or (issue_key=prior.issue_key and prior.corrected_by is null))
+        and ((issue_key=any(targets) and origin_keys && origins and revision<=rev and generated_on<=issued)
+          or (p_correction_of is not null and revision is null and prior.revision is null));
+  elsif rev is not null and e<>'invalid_document' then
     -- The valid revision may have been processed first in the same batch.
     -- Without a later date or version, preserve an incoming issue.
     update private.library_deposits set corrected_by=(
@@ -834,6 +925,12 @@ begin
 end
 $$;
 
+-- Retain the three-argument PostgREST contract for existing clients.
+create function public.deposit_library_document(p_household_id uuid,p_filename text,p_document jsonb)
+returns jsonb language sql security invoker set search_path='' as $$
+  select public.submit_library_attempt(p_household_id,p_filename,p_document,gen_random_uuid(),null)
+$$;
+
 revoke all on function private.library_document_hash(jsonb),private.library_exchange_schema(jsonb),
   private.library_reference_error(jsonb,jsonb,jsonb),private.library_document_error(jsonb),
   private.library_effective_grants(uuid),private.library_admitted_claims(uuid),private.library_verified_sources(jsonb,jsonb,jsonb),
@@ -845,8 +942,10 @@ revoke all on function private.library_document_hash(jsonb),private.library_exch
   from public,anon,authenticated,powersync_role,service_role;
 
 revoke all on function public.library_deposit_receipts(uuid),public.set_library_deposit_aside(uuid,uuid,boolean),
+  public.submit_library_attempt(uuid,text,jsonb,uuid,uuid),
   public.deposit_library_document(uuid,text,jsonb) from public,anon,authenticated,powersync_role,service_role;
 grant execute on function public.library_deposit_receipts(uuid),public.set_library_deposit_aside(uuid,uuid,boolean),
+  public.submit_library_attempt(uuid,text,jsonb,uuid,uuid),
   public.deposit_library_document(uuid,text,jsonb) to authenticated;
 
 commit;

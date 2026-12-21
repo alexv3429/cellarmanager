@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import example from "../../../../docs/examples/producer-research-1.2.json"
 import { prepareDocument, type Receipt } from "../data/libraryDeposit"
 import { readLibraryLink, searchLibrary } from "../data/libraryDirectory"
-import { acknowledgeDocument, pendingDocuments } from "../data/libraryOutbox"
+import { acknowledgeDocument, enqueueDocuments, pendingDocuments, type PendingDocument } from "../data/libraryOutbox"
 import { supabase } from "../data/supabase"
 import { appearanceLabel, wineAppearance } from "../data/wineAppearance"
 import { LibraryProvider } from "./LibraryProvider"
@@ -129,6 +129,69 @@ describe("Documentary research and private stock", () => {
     const requests = rpc.mock.calls.filter(([name]) => name === "deposit_library_document")
     expect(requests[2]).toEqual(requests[0])
     expect(pendingDocuments).toHaveBeenCalledWith(scope)
+  })
+
+  it("carries a specific correction through offline replay, without retaining unreadable bytes", async () => {
+    const queue: PendingDocument[] = []
+    vi.mocked(pendingDocuments).mockImplementation(async context => queue.filter(item => item.scope === context))
+    vi.mocked(enqueueDocuments).mockImplementation(async batch => { queue.push(...batch) })
+    vi.mocked(acknowledgeDocument).mockImplementation(async id => { queue.splice(queue.findIndex(x => x.id === id), 1) })
+    const other = { ...invalid, id: "independent", issue: { ...invalid.issue!, subject: "Unrelated wine" } }
+    const retry = { ...invalid, id: "truncated", correction_of: invalid.id,
+      issue: { ...invalid.issue!, code: "invalid_document" } }
+    const archived: Receipt = { ...invalid, id: "archived", status: "private", issue: null, correction_of: retry.id }
+    const old = { ...invalid, issue: { ...invalid.issue!, open: false, replaced: true } }
+    let records = [invalid, other]
+    let attempts = 0
+    rpc.mockImplementation(name => {
+      if (name === "submit_library_attempt") {
+        if (++attempts === 1) return response(null, { code: "fetch" })
+        if (attempts === 2) {
+          records = [retry, old, other]
+          return response(retry)
+        }
+        records = [archived, { ...retry, issue: { ...retry.issue, open: false } },
+          { ...old, issue: { ...old.issue, replaced: false } }, other]
+        return response(archived)
+      }
+      return response(name === "library_session" ? session : records)
+    })
+    async function selectReplacement(filename: string, text: string) {
+      const input = host.querySelector<HTMLInputElement>("article.library-issue input")!
+      expect(input.multiple).toBe(false)
+      const open = vi.spyOn(input, "click")
+      host.querySelector<HTMLButtonElement>("article.library-issue button")!.click()
+      expect(open).toHaveBeenCalledOnce()
+      Object.defineProperty(input, "files", { configurable: true, value: [
+        { name: filename, size: text.length, text: async () => text },
+      ] })
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })) })
+    }
+    await render()
+    await render(false)
+    await selectReplacement(invalid.filename, '{"private-sentinel"')
+    expect(queue).toHaveLength(1)
+    expect(queue[0]).toMatchObject({ scope, document: null, correctionOf: invalid.id })
+    expect(JSON.stringify(queue)).not.toContain("private-sentinel")
+    const intent = queue[0].id
+    expect(attempts).toBe(0)
+    await render()
+    expect(host.textContent).toContain("Retrying automatically")
+    await act(async () => vi.advanceTimersByTimeAsync(2500))
+    expect(host.querySelectorAll("article.library-issue")).toHaveLength(2)
+    expect(host.textContent).toContain("Replaced by a later attempt")
+    await selectReplacement("corrected.json", JSON.stringify(example))
+    expect(queue).toEqual([])
+    const calls = rpc.mock.calls.filter(([name]) => name === "submit_library_attempt")
+    expect(calls[0][1]).toEqual({ p_attempt_id: intent, p_document: null, p_correction_of: invalid.id,
+      p_household_id: "house", p_filename: invalid.filename })
+    expect(calls[1]).toEqual(calls[0])
+    expect(calls[2][1]).toMatchObject({ p_correction_of: retry.id, p_filename: "corrected.json", p_document: example })
+    expect(host.querySelectorAll("article.library-issue")).toHaveLength(1)
+    expect(host.querySelector("article.library-issue")?.textContent).toContain("Unrelated wine")
+    expect(host.querySelectorAll(".library-record")).toHaveLength(4)
+    expect(host.textContent).toContain("Sharing requires verified sources")
+    expect(JSON.stringify(rpc.mock.calls)).not.toContain("private-sentinel")
   })
 
   it("fences an old session result behind a withdrawal and drops all receipts on denial", async () => {

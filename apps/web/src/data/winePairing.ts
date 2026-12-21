@@ -333,8 +333,11 @@ function parseSuggestion(value: unknown): PairingSuggestion {
     throw new Error("Invalid pairing response: locations")
   }
   const maturity = item.maturity == null ? undefined : parseMaturityOverview([item.maturity])[0]
+  // An explicit variant may supply the missing year. Keep the original label
+  // unchanged for the live comparison against the household's stock.
+  const vintage = item.vintage ?? (item.characteristics == null ? null : record(item.characteristics, "characteristics").vintage)
   if (item.maturity_version !== maturity?.decisionVersion ||
-    maturity?.windowOpinions?.some((opinion) => opinion.vintage !== item.vintage || opinion.formatMl !== item.format_ml)) {
+    maturity?.windowOpinions?.some((opinion) => opinion.vintage !== vintage || opinion.formatMl !== item.format_ml)) {
     throw new Error("Invalid pairing response: mismatched maturity decision")
   }
 

@@ -71,6 +71,25 @@ try {
   assert.equal(await db.query(`SELECT count(*) FROM private.library_admitted_claims('${household}')`), "3")
   assert.equal(await db.query("SELECT count(*) FROM public.inventory_operations"), "0")
   console.log("PASS: racing authorization and upload converge, retaining both facts without any inventory event.")
+
+  const channel = [{ kind: "region", name: "Arches du Midi", country: "FR", schema: "1.0.0",
+    title: "Atlas des Arches", url: "https://example.invalid/arches" }]
+  const rule = await db.query(`SELECT private.register_library_editor_rule(
+    '${household}', '${member}', ${json(channel)}, array['identity','fact'], array[]::text[],
+    'Isolated atlas delegate', 'Isolated editorial clearance', now()+interval '1 day')`)
+  // Neither the revision nor its digest existed when the channel was registered.
+  const fresh = { ...place, dataset_version: "1.2.0",
+    facts: [{ ...place.facts[0], text: "La première récolte collective date de 1937." }] }
+  const batch = await concurrent(fresh, [deposit(fresh, "new.json"), deposit(reverse(fresh), "copy.json")])
+  const [first, second] = batch.map((x) => JSON.parse(x).receipt)
+  assert.equal(first.id, second.id)
+  assert.equal(first.status, "shared")
+  assert.equal(await db.query(`SELECT count(*) FROM private.library_document_grants WHERE rule_id='${rule}'`), "1")
+  assert.equal(await db.query(`SELECT count(*) FROM private.library_admitted_claims('${household}')`), "4")
+  await db.query(`SELECT private.revoke_library_editor_rule('${rule}','End of test')`)
+  assert.equal(await db.query(`SELECT count(*) FROM private.library_admitted_claims('${household}')`), "3")
+  assert.equal(JSON.parse(await db.query(deposit(fresh, "again.json"))).receipt.status, "private")
+  console.log("PASS: one fresh editorial decision under concurrent retries. Withdrawal preserves independent grants.")
 } finally {
   await db.close()
 }

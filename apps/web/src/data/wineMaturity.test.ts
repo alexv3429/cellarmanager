@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { parsePairingResult } from "./winePairing"
 
 import {
   clearHouseholdProducerWindowRule,
@@ -594,6 +595,27 @@ describe("shared dated drinking decisions", () => {
   const detail = (decision: typeof partial | typeof conflict) => parseWineMaturity({
     ...maturityResponse(), wine_id: "gold", effective_source: decision.effective_source, effective_maturity: decision,
   }).effectiveMaturity
+
+  it("uses a chosen vintage only for an undated label and keeps the pairing tied to its exact format", () => {
+    const read = (vintage: number | null, selected: number | null, ml = 375) => parsePairingResult({
+      assessed_candidates: 1, best_rejected: null, stock_wines: 1, unavailable_profiles: 0,
+      preferred_colors: [], preferred_style: null, status: "suggestions",
+      dish: { name: "Pear", key: "pear", attributes: {
+        acidity: 2, fat: 1, fish: 0, intensity: 1, protein: 0, salt: 0, spice: 0, sweetness: 3, umami: 0,
+      } },
+      suggestions: [{
+        wine_id: partial.wine_id, vintage, format_ml: ml, producer: "Fjord", cuvee: "Gold", color: "other",
+        characteristics: { vintage: selected }, maturity: partial, maturity_version: partial.decision_version,
+        maturity_state: partial.state, quantity: 1, reasons: [], cautions: [], locations: [], feedback_verdict: null,
+        appellation: null, area: null, projection_id: "pair", confidence_label: "medium", score_label: "Strong match",
+      }],
+    }).suggestions[0]
+    expect(read(null, 2020)).toMatchObject({ vintage: null, maturity: { decisionVersion: "selection" } })
+    expect(() => read(null, null)).toThrow("mismatched maturity")
+    expect(() => read(null, 2019)).toThrow("mismatched maturity")
+    expect(() => read(2019, 2020)).toThrow("mismatched maturity")
+    expect(() => read(null, 2020, 750)).toThrow("mismatched maturity")
+  })
 
   it("keeps a linked profile visible while treating a truncated inventory as unknown", () => {
     const row = detail({ ...partial, profile_inventory: { producer: "known", cuvee: "known" } } as typeof partial)

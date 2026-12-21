@@ -13,12 +13,13 @@ export interface Conflict {
 }
 export interface Receipt {
   id: string
+  correction_of?: string | null
   title: string
   filename: string
   status: "shared" | "private" | "partial" | "invalid" | "pending"
   created_at: string
   shared_count: number
-  issue: { open: boolean; aside: boolean; code: string; subject: string } | null
+  issue: { open: boolean; aside: boolean; replaced?: boolean; code: string; subject: string } | null
   conflicts: Conflict[]
 }
 
@@ -39,7 +40,7 @@ export function setAside(householdId: string, receipt: Receipt, aside: boolean) 
   })
 }
 
-export async function prepareDocument(file: File, scope: string): Promise<PendingDocument> {
+export async function prepareDocument(file: File, scope: string, correctionOf?: string): Promise<PendingDocument> {
   let document: unknown = null
   if (file.size <= 8 * 1024 * 1024) {
     try {
@@ -47,13 +48,18 @@ export async function prepareDocument(file: File, scope: string): Promise<Pendin
       if (isLibraryDocument(parsed)) document = parsed
     } catch { /* An unreadable file gets a private rejection, never its raw bytes. */ }
   }
-  return { id: crypto.randomUUID(), filename: file.name, scope, document }
+  return { id: crypto.randomUUID(), filename: file.name, scope, document, correctionOf, queuedAt: Date.now() }
 }
 
 export async function sendDocument(householdId: string, item: PendingDocument) {
-  const receipt = await libraryRpc<Receipt>("deposit_library_document", {
-    p_household_id: householdId, p_filename: item.filename, p_document: item.document,
-  })
+  const args = { p_household_id: householdId, p_filename: item.filename, p_document: item.document }
+  // A null document has no content fingerprint. Keep the same attempt and
+  // correction target across a lost response, navigation or offline replay.
+  const receipt = item.document === null || item.correctionOf
+    ? await libraryRpc<Receipt>("submit_library_attempt", {
+        ...args, p_attempt_id: item.id, p_correction_of: item.correctionOf ?? null,
+      })
+    : await libraryRpc<Receipt>("deposit_library_document", args)
   if (!receipt?.id || !receipt.status) throw new Error("Missing deposit receipt")
   return receipt
 }

@@ -12,7 +12,9 @@ Un même dépôt peut mélanger les producteurs
 [lieux 1.0.0](schemas/place_exchange_v1.schema.json). La fiche reste un
 brouillon. L’activation des informations dépend des
 [droits du destinataire et des sources vérifiées](library-deposit-rights.md).
-Le dépôt préserve le stock.
+Une règle préalable peut couvrir les apports d’un émetteur habilité.
+Chaque révision est contrôlée séparément. Modifier le JSON ne confère
+aucun droit. Le dépôt préserve le stock.
 
 ## Modèle de demande à ChatGPT
 

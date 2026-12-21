@@ -35,9 +35,17 @@ returns jsonb language sql stable set search_path = '' as $$
       and (c.payload->>'original_claim_type' = 'explicit_optimum' or
         (c.payload->>'first_trial_year')::integer <= (c.payload->>'best_start_year')::integer)
   ), bottles as materialized (
-    select w.id, w.vintage, w.format_ml, w.color, private.library_linked_product(w.id) as product_id
-    from public.wines w where w.household_id = p_household_id and w.id = any(p_wine_ids)
+    -- Use a confirmed missing year or tint only within the linked product.
+    -- The physical volume always comes from stock, never from a dossier.
+    select w.id, coalesce(w.vintage,(v.choice->>'vintage')::int) as vintage, w.format_ml,
+      case when w.color in ('red','white','rose','orange') then w.color else v.choice->>'color' end color,
+      private.library_linked_product(w.id) as product_id
+    from public.wines w
+    cross join lateral (select case when w.wine_reference_type='product'
+      then private.library_wine_variant(w.id) end choice offset 0) v
+    where w.household_id = p_household_id and w.id = any(p_wine_ids)
       and w.merged_into_wine_id is null
+      and (v.choice->>'format_ml' is null or (v.choice->>'format_ml')::int=w.format_ml)
       and (w.wine_reference_id is not null or exists(select from claims where kind='product'))
   ), linked_profiles as (
     -- Coverage is independent of the dates. A linked profile still exists
@@ -62,16 +70,24 @@ returns jsonb language sql stable set search_path = '' as $$
     where not exists(select from private.common_library_profile_identity_decisions d where d.exchange_id=p.exchange_id)
   ), documented as (
     select id,bool_or(product) product,bool_or(edition) edition from linked_profiles group by id
+  ), colours as (
+    -- Independent files may declare the colour on the product, the edition
+    -- or the opinion. A colourless optimum is ambiguous with two variants.
+    select s.product_id,s.vintage,s.format_ml,count(distinct c.payload->>'color') as choices,
+      min(c.payload->>'color') as only_colour
+    from (select distinct product_id,vintage,format_ml from windows) s
+    left join claims c on c.product_id=s.product_id
+      and (c.vintage is null or c.vintage=s.vintage)
+      and (coalesce(c.format_ml,(c.payload->>'format_constraint_ml')::int,s.format_ml)=s.format_ml)
+      and c.payload->>'color' in ('red','white','rose','orange')
+    group by s.product_id,s.vintage,s.format_ml
   ), relevant as (
     select b.id, c.opinion, c.format_ml = b.format_ml as same_volume
     from bottles b join windows c on c.product_id = b.product_id and c.vintage = b.vintage
-    where (c.color is null and not exists(
-        select from claims e where e.kind='edition' and e.product_id=b.product_id and e.vintage=b.vintage
-          and (e.format_ml is null or e.format_ml=c.format_ml)
-        having count(distinct e.payload->>'color')>1))
-      or c.color = b.color
-      or (b.color not in ('red','white','rose','orange')
-          and c.color = private.library_wine_traits(b.id)->>'color')
+    join colours t on t.product_id=c.product_id and t.vintage=c.vintage and t.format_ml=c.format_ml
+    where (c.color is null and t.choices<=1 and (t.choices=0 or b.color is null or b.color=t.only_colour))
+      or c.color=b.color
+      or (b.color is null and t.choices=1 and c.color=private.library_wine_traits(b.id)->>'color')
   ), by_wine as (
     select id, jsonb_build_object(
       'opinions', coalesce(jsonb_agg(distinct opinion order by opinion) filter (where same_volume), '[]'::jsonb),

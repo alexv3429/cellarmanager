@@ -6,12 +6,15 @@ import {
   getHouseholdMaturityOverview, getWineMaturity, setWineMaturityOverride, type MaturityOverviewItem, type WineMaturity,
 } from "../data/wineMaturity"
 import { getDinnerPairings, getPairingDishProfiles } from "../data/winePairing"
+import { LibraryProvider } from "./LibraryProvider"
 import { MaturityBadge, MaturityScope, WineMaturitySummary } from "./MaturityBadge"
 import { PairingView } from "./PairingView"
 import { WineMaturityPanel } from "./WineMaturityPanel"
 import { useCellarStock } from "./useCellarStock"
 import { maturityLabel, useMaturityOverview, useMaturitySnapshot } from "./useMaturity"
 
+const rpc = vi.hoisted(() => vi.fn())
+vi.mock("../data/supabase", () => ({ supabase: { rpc } }))
 vi.mock("./useCellarStock", () => ({ useCellarStock: vi.fn() }))
 vi.mock("../data/powersync/inventoryOperations", () => ({ queueRemove: vi.fn() }))
 vi.mock("../data/winePairing", async (original) => ({
@@ -109,6 +112,72 @@ async function choose() {
 }
 
 describe("one session decision across dinner, detail and inventory", () => {
+  it("refreshes both live views after an external library change, withdrawal and slow reconnect", async () => {
+    let active = ready
+    rpc.mockImplementation(async (name: string) => ({
+      data: name === "library_session" ? {
+        version: active.state,
+        wines: { [wineId]: { version: active.state, product_id: "foam", traits: { color: wine.color } } },
+      } : [],
+      error: null,
+    }))
+    let pause: Promise<void> | undefined
+    vi.mocked(getHouseholdMaturityOverview).mockImplementation(async () => {
+      const row = active
+      await pause
+      return [row]
+    })
+    vi.mocked(getDinnerPairings).mockImplementation(async () => {
+      const row = active
+      await pause
+      return { ...pairing, suggestions: pairing.suggestions.map(s => ({ ...s, maturity: row, maturityState: row.state })) }
+    })
+    function List({ online }: { online: boolean }) {
+      const stock = useCellarStock(identity.householdId, false)
+      const { maturityByWineId } = useMaturityOverview(identity.householdId, online, identity.userId, stock)
+      return <aside><MaturityBadge item={maturityByWineId.get(wineId)} isOnline={online} /></aside>
+    }
+    const show = (online: boolean) => act(async () => root.render(<MaturityScope>
+      <LibraryProvider {...identity} isOnline={online}>
+        <List online={online} />
+        <PairingView {...identity} active isOnline={online} canManageInventory={false} onOpenWine={vi.fn()} />
+      </LibraryProvider>
+    </MaturityScope>))
+    const change = (row: MaturityOverviewItem) => act(async () => {
+      active = row
+      window.dispatchEvent(new Event("focus"))
+    })
+    function check(state: string) {
+      expect(target.querySelector(`aside .maturity-dot--${state}`)).toBeTruthy()
+      expect(target.querySelector(`.dinner-match .maturity-dot--${state}`)).toBeTruthy()
+    }
+    await show(true)
+    await choose()
+    check("ready")
+    await change(young)
+    check("hold")
+    await change(ready)
+    check("ready")
+    const late = Promise.withResolvers<void>()
+    pause = late.promise
+    await change(young)
+    expect(target.querySelector("aside .maturity-dot--pending")).toBeTruthy()
+    expect(target.querySelector(".dinner-match .maturity-dot--ready")).toBeNull()
+    pause = undefined
+    await change(ready)
+    await act(async () => late.resolve())
+    check("ready")
+    await show(false)
+    expect(target.querySelector("aside .maturity-dot time")?.getAttribute("datetime")).toBe(date)
+    const reconnect = Promise.withResolvers<void>()
+    pause = reconnect.promise
+    await show(true)
+    expect(target.querySelector("aside .maturity-dot--pending")).toBeTruthy()
+    expect(target.querySelector(".dinner-match .maturity-dot--ready")).toBeNull()
+    await act(async () => reconnect.resolve())
+    check("ready")
+  })
+
   it.each([false, true])("opens a pairing offline, including over an older decision (prior overview: %s)", async (prior) => {
     await render(true, "menu", prior)
     await choose()

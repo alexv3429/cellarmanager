@@ -252,7 +252,7 @@ export function PairingView({
     useState(false)
   const { cellarIds } = useDinner()
   const stock = useCellarStock(householdId, canManageInventory)
-  const { inputs } = useMaturityWines(householdId, userId, active ? stock : {})
+  const { inputs } = useMaturityWines(householdId, userId, active ? stock : {}, isOnline)
   const date = useMaturityDate()
   const revision = useMaturityRevision()
   const { cached, beginRead, remember, rejectRead, shared } = useMaturitySnapshot(householdId, userId)

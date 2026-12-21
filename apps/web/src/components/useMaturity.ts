@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type Dispatch, type SetStateAction,
 } from "react"
 import type { WineCatalogEntry } from "../data/wineCatalog"
@@ -54,6 +54,7 @@ function bottleInputs(wine: Omit<Wine, "id">) {
 // Compare the local rows already used by the screen, before the next paint.
 export function useMaturityWines(
   householdId: string, userId: string | undefined, { wines = noWines, holdings, isLoading }: InventoryInputs,
+  isOnline?: boolean,
 ) {
   const { observe, forgetWines } = useContext(SnapshotContext) ?? {}
   const { wines: evidence } = useLibrary()
@@ -73,7 +74,7 @@ export function useMaturityWines(
     for (const row of holdings ?? []) {
       if (row.authoritative_quantity <= 0) continue
       const catalog = bottles.get(row.wine_id)
-      if (!catalog) keys.set(row.wine_id, JSON.stringify(bottleInputs(row)))
+      if (!catalog) keys.set(row.wine_id, JSON.stringify([...bottleInputs(row), evidence[row.wine_id]?.version]))
       else {
         const values = bottleInputs(catalog)
         if (bottleInputs(row).some((value, i) => (value ?? null) !== (values[i] ?? null))) keys.set(row.wine_id, null)
@@ -82,6 +83,16 @@ export function useMaturityWines(
     return keys
   }, [wines, holdings, isLoading, evidence])
   useLayoutEffect(() => { observe?.(identity, inputs) }, [observe, identity, inputs])
+  // Keep the dated offline advice until reconnecting. While the library and
+  // the fresh reads are in flight, it must not appear as a current decision.
+  const previousOnline = useRef(isOnline)
+  useLayoutEffect(() => {
+    if (isOnline && previousOnline.current === false) {
+      const linked = [...inputs.keys()].filter((id) => evidence[id])
+      if (linked.length) forgetWines?.(identity, linked)
+    }
+    previousOnline.current = isOnline
+  }, [isOnline, identity, inputs, evidence, forgetWines])
   return { inputs, forgetWine: (id: string) => forgetWines?.(identity, [id]) }
 }
 
@@ -170,7 +181,7 @@ export function useMaturityDate() {
 export function useMaturityOverview(
   householdId: string, isOnline: boolean, userId?: string, stock: InventoryInputs = {},
 ) {
-  const { inputs } = useMaturityWines(householdId, userId, stock)
+  const { inputs } = useMaturityWines(householdId, userId, stock, isOnline)
   const version = useMemo(() => stock.isLoading || [...inputs.values()].includes(null)
     ? null : JSON.stringify([...inputs]), [inputs, stock.isLoading])
   const { cached, shared, remember, beginRead, rejectRead } = useMaturitySnapshot(householdId, userId)

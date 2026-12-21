@@ -34,7 +34,8 @@ export function WineIdentity({ wine, heading }: { wine: Wine; heading?: "h1" | "
   const Name = heading ?? "span"
   return <Container className="wine-identity">
     <Glass type={type} />
-    <Name className="wine-name">{wine.cuvee} <b>{wine.vintage ?? (traits?.non_vintage ? t("NV") : t("Vintage not documented"))}</b></Name>
+    <Name className="wine-name">{wine.cuvee} <b>{wine.vintage ?? traits?.vintage ??
+      (traits?.non_vintage ? t("NV") : t("Vintage not documented"))}</b></Name>
     <span className="wine-producer">{wine.producer}</span>
     <span className="wine-meta">{[wine.appellation ?? wine.area, appearanceLabel(type, t),
       formatWineVolume(wine.format_ml)].filter(Boolean).join(" · ")}</span>

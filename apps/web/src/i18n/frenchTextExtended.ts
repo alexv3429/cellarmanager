@@ -3,6 +3,13 @@ import { frenchTextRuntime } from "./frenchTextRuntime"
 /** Additional French interface copy keyed by its English source. */
 export const frenchTextExtended: Readonly<Record<string, string>> = {
   ...frenchTextRuntime,
+  "Replaced by a later attempt": "Remplacé par un nouvel essai",
+  "Different color": "Autre couleur",
+  "Different format": "Autre format",
+  "Different vintage": "Autre millésime",
+  "This edition does not match the bottle.": "Cette édition ne correspond pas à la bouteille.",
+  "This format has no documented edition.": "Format non documenté.",
+  "Sharing requires verified sources and authorization for this household.": "Le partage exige des sources vérifiées et une autorisation pour ce foyer.",
   "First trial": "Premier essai",
   "{count} shared contributions": "{count} contributions partagées",
   "Library": "Bibliothèque",
