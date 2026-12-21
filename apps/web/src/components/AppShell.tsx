@@ -300,13 +300,18 @@ export function AppShell({
           {t("nav.activity")}
         </a>
 
-        {permissions.canManageCatalog ? <a
-          aria-current={view === "catalog" || view === "catalogReview" ? "page" : undefined}
-          href={getAppViewPath("catalog")}
-          onClick={(event) => navigate(event, "catalog")}
+        <a
+          aria-current={view === "library" ? "page" : undefined}
+          href={getAppViewPath("library")}
+          onClick={(event) => navigate(event, "library")}
         >
+          {t("Library")}
+        </a>
+        {permissions.canManageCatalog && <a className="desktop-catalog"
+          aria-current={view === "catalog" || view === "catalogReview" ? "page" : undefined}
+          href={getAppViewPath("catalog")} onClick={(event) => navigate(event, "catalog")}>
           {t("nav.catalog")}
-        </a> : null}
+        </a>}
 
         </div>
       </nav>

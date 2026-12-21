@@ -326,7 +326,8 @@ describe("multi-household workspace isolation", () => {
     await act(async () => container.querySelector<HTMLAnchorElement>('a[href="/members"]')!.click())
     expect(container.textContent).toContain("members in a")
     expect(container.querySelector(".shell-disclosure__panel")).toBeNull()
-    expect(container.querySelectorAll('nav[aria-label="Primary"] a')).toHaveLength(4)
+    expect(Array.from(container.querySelectorAll('nav[aria-label="Primary"] a'), a => a.getAttribute("href")))
+      .toEqual(["/", "/pairing", "/activity", "/library", "/catalog"])
   })
 
   it("does not confirm a destination that lost membership while confirmation was open", async () => {

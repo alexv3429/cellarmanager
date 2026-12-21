@@ -5,7 +5,7 @@ import type {
 } from "./csvStorageReconciliation"
 import type { CsvWineMatchResult } from "./csvWineMatching"
 import {
-  getWineIdentityKey,
+  inventoryWineKey,
   type WineCatalogEntry,
 } from "./wineCatalog"
 
@@ -267,12 +267,13 @@ export function summarizeCsvImportPreview(
         previewRow.row.fields
       const identityKey =
         producer && cuvee && color && formatMl
-          ? getWineIdentityKey(
+          ? inventoryWineKey(
               producer,
               cuvee,
               vintage,
               color,
               formatMl,
+              previewRow.row.fields,
             )
           : null
 

@@ -6,6 +6,7 @@ import {
 import {
   clearDeviceIdentities,
 } from "../../devices/deviceIdentity"
+import { clearPendingDocuments } from "../libraryOutbox"
 import { powerSyncDatabase } from "./database"
 import { PowerSyncConnector } from "./PowerSyncConnector"
 
@@ -32,7 +33,7 @@ function serialize(
 }
 
 async function clearForUserChange(): Promise<void> {
-  await powerSyncDatabase.disconnectAndClear()
+  await Promise.all([powerSyncDatabase.disconnectAndClear(), clearPendingDocuments()])
 
   clearDatabaseOwner(window.localStorage)
   clearDeviceIdentities(window.localStorage)

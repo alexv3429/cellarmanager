@@ -109,6 +109,9 @@ jobs:
       - name: Run concurrent common-reference publication acceptance
         run: npm run reference:acceptance
 
+      - name: Run concurrent library deposit acceptance
+        run: node scripts/drinking_window/concurrent_deposit_acceptance.mjs
+
   dependency-audit:
     name: Dependency audit
     runs-on: ubuntu-latest

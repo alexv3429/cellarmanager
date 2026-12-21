@@ -4,6 +4,7 @@ import {
 } from "react"
 import type { WineCatalogEntry } from "../data/wineCatalog"
 import type { ProjectedHolding } from "../data/inventoryProjection"
+import { useLibrary } from "./useLibrary"
 
 import {
   getHouseholdMaturityOverview,
@@ -55,6 +56,7 @@ export function useMaturityWines(
   householdId: string, userId: string | undefined, { wines = noWines, holdings, isLoading }: InventoryInputs,
 ) {
   const { observe, forgetWines } = useContext(SnapshotContext) ?? {}
+  const { wines: evidence } = useLibrary()
   const identity = JSON.stringify([userId, householdId])
   const inputs = useMemo(() => {
     const keys = new Map<string, string | null>()
@@ -64,7 +66,7 @@ export function useMaturityWines(
       bottles.set(wine.id, wine)
       keys.set(wine.id, JSON.stringify([...bottleInputs(wine), wine.classification, wine.wine_reference_type,
         wine.wine_reference_id, wine.country, wine.vineyard, wine.grape_composition,
-        wine.alcohol_percent, wine.merged_into_wine_id]))
+        wine.alcohol_percent, wine.merged_into_wine_id, evidence[wine.id]?.version]))
     }
     // PowerSync may publish the two queries in either order. Do not attach
     // advice to a mixed version of a bottle while they are converging.
@@ -78,7 +80,7 @@ export function useMaturityWines(
       }
     }
     return keys
-  }, [wines, holdings, isLoading])
+  }, [wines, holdings, isLoading, evidence])
   useLayoutEffect(() => { observe?.(identity, inputs) }, [observe, identity, inputs])
   return { inputs, forgetWine: (id: string) => forgetWines?.(identity, [id]) }
 }
@@ -220,10 +222,12 @@ export function useMaturityOverview(
 }
 
 export type Decision = Pick<MaturityOverviewItem, "asOfDate" | "asOfYear" | "effectiveSource" |
-  "state" | "firstTrialYear" | "bestStartYear" | "bestEndYear">
+  "state" | "firstTrialYear" | "bestStartYear" | "bestEndYear" | "windowConflict" | "optimumOnly">
 
 export function maturityLabel(item: Decision | undefined | null, dinner = false) {
   if (!item) return "Guidance pending"
+  if (item.windowConflict) return "Diverging opinions"
+  if (item.optimumOnly && !item.state) return "First tasting unknown"
   switch (item.state) {
     case "hold": return "Wait to open"
     case "assess": return dinner ? "Worth trying now" : "Worth trying"

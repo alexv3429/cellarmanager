@@ -241,7 +241,7 @@ describe("CSV import regression fixtures", () => {
 
     expect(
       wineMatches.map((match) => match.classification),
-    ).toEqual(["existing", "ambiguous", "new", "new"])
+    ).toEqual(["existing", "existing", "new", "new"])
     expect(
       initialStorage.map((result) => result.status),
     ).toEqual(["ready", "unresolved", "ready", "unresolved"])
@@ -250,7 +250,7 @@ describe("CSV import regression fixtures", () => {
       blockedBottleCount: 3,
       blockedRowCount: 2,
       destinationCount: 2,
-      existingWineCount: 1,
+      existingWineCount: 2,
       newWineCount: 1,
       readyBottleCount: 5,
       readyRowCount: 2,
@@ -269,7 +269,7 @@ describe("CSV import regression fixtures", () => {
           3: "location-a1",
           5: "location-a2",
         },
-        wineIdByRecord: { 3: "wine-ambiguous-b" },
+        wineIdByRecord: {},
       },
       wineMatches,
     })
@@ -343,7 +343,7 @@ describe("CSV import regression fixtures", () => {
         operationId: "operation-3",
         quantity: 1,
         recordNumber: 3,
-        requestedWineId: "wine-ambiguous-b",
+        requestedWineId: "wine-ambiguous-a",
         wineAction: "reuse",
       },
       {
@@ -402,7 +402,7 @@ describe("CSV import regression fixtures", () => {
           expect.objectContaining({
             operation_id: "operation-3",
             record_number: 3,
-            requested_wine_id: "wine-ambiguous-b",
+            requested_wine_id: "wine-ambiguous-a",
             wine_action: "reuse",
           }),
           expect.objectContaining({

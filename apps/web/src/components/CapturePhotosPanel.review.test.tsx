@@ -30,8 +30,7 @@ vi.mock("../data/capturePhotos", () => ({
   uploadCapturePhotos: vi.fn(),
 }))
 vi.mock("../data/captureWineMatching", async (importOriginal) => ({
-  enrichCaptureWineSuggestion: (await importOriginal<typeof import("../data/captureWineMatching")>()).enrichCaptureWineSuggestion,
-  findCaptureWineProductMatches: (await importOriginal<typeof import("../data/captureWineMatching")>()).findCaptureWineProductMatches,
+  ...await importOriginal<typeof import("../data/captureWineMatching")>(),
   findCaptureWineMatchCandidates: vi.fn(() => []),
   findCaptureWineMatchesFromTranscript: vi.fn(() => []),
   findCatalogueAppellationSpelling: vi.fn(() => null),

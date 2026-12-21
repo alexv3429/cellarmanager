@@ -4,6 +4,15 @@ type Tint = "red" | "white" | "rose" | "orange"
 type Sweetness = "bone-dry" | "dry" | "off-dry" | "medium-sweet" | "sweet" | "liquoreux"
 type Method = "fortified" | "mutage"
 
+export interface WineTraits {
+  non_vintage?: boolean
+  color?: Tint | null
+  sparkling?: boolean | null
+  sweetness?: Sweetness | null
+  fortification?: "none" | "fortified" | "muted" | null
+  sources?: Record<string, { scope?: "household"; claim_id?: string; sources?: { title: string; url: string }[] }>
+}
+
 export interface WineAppearance {
   tint?: Tint
   sparkling?: boolean
@@ -45,7 +54,7 @@ const levels: Record<Sweetness, string> = {
   "medium-sweet": "Medium-sweet", sweet: "Sweet", liquoreux: "Lusciously sweet",
 }
 
-export function wineAppearance(wine: { color?: string | null; sweetness_category?: string | null }): WineAppearance {
+function localAppearance(wine: { color?: string | null; sweetness_category?: string | null }): WineAppearance {
   const raw = wine.color?.trim() ?? ""
   const key = normalizeSearchText(raw)
   const type = types.get(key) ?? { other: key === "other" ? "Other" : raw || "Unspecified type" }
@@ -56,6 +65,21 @@ export function wineAppearance(wine: { color?: string | null; sweetness_category
   // the imported wording and avoid presenting the conflict as settled.
   if (type.sweetness && type.sweetness !== category) return { other: raw }
   return { ...type, sweetness: category as Sweetness }
+}
+
+export function wineAppearance(wine: { color?: string | null; sweetness_category?: string | null }, traits?: WineTraits): WineAppearance {
+  const local = localAppearance(wine)
+  if (!traits) return local
+  const method = traits.fortification === "muted" ? "mutage" :
+    traits.fortification === "fortified" ? "fortified" : undefined
+  const tint = local.tint ?? traits.color ?? undefined
+  const sparkling = local.sparkling ?? traits.sparkling ?? undefined
+  const sweetness = local.sweetness === "sweet" && traits.sweetness === "liquoreux"
+    ? traits.sweetness : local.sweetness ?? traits.sweetness ?? undefined
+  return {
+    tint, sparkling, sweetness, method: method ?? local.method,
+    other: tint || sparkling || sweetness || method ? undefined : local.other,
+  }
 }
 
 export function appearanceLabel(type: WineAppearance, t: (key: string) => string) {

@@ -1,7 +1,8 @@
 import type { CsvCleanedSourceRow } from "./csvCleaning"
 import {
   findMatchingWines,
-  getWineIdentityKey,
+  compatibleGeography,
+  inventoryWineKey,
   type WineCatalogEntry,
 } from "./wineCatalog"
 
@@ -64,7 +65,7 @@ function cleanedRowIdentityKey(
     return null
   }
 
-  return getWineIdentityKey(
+  return inventoryWineKey(
     producer,
     cuvee,
     vintage,
@@ -118,6 +119,7 @@ export function matchCsvWine(
     vintage,
     color as string,
     formatMl as number,
+    row.fields,
   ).sort(compareCandidates)
 
   return classifyCsvWine(row, candidates)
@@ -134,11 +136,11 @@ export function matchCsvWines(
   >()
 
   for (const wine of wines) {
-    if (wine.household_id !== householdId) {
+    if (wine.household_id !== householdId || wine.merged_into_wine_id) {
       continue
     }
 
-    const identityKey = getWineIdentityKey(
+    const identityKey = inventoryWineKey(
       wine.producer,
       wine.cuvee,
       wine.vintage,
@@ -165,7 +167,7 @@ export function matchCsvWines(
     const candidates =
       identityKey === null
         ? []
-        : candidatesByIdentity.get(identityKey) ?? []
+        : (candidatesByIdentity.get(identityKey) ?? []).filter((wine) => compatibleGeography(wine, row.fields))
 
     return classifyCsvWine(row, candidates)
   })

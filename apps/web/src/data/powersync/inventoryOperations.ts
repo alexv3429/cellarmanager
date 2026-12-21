@@ -10,6 +10,8 @@ interface QueueInventoryOperationInput {
   quantity: number
 }
 
+export type AddSelection = { product_id: string; version: string; non_vintage?: true } | { deferred: true }
+
 export interface QueueAddInput
   extends QueueInventoryOperationInput {
   destinationLocationId: string
@@ -20,6 +22,7 @@ export interface QueueAddInput
   wineAppellation?: string | null
   wineArea?: string | null
   wineFormatMl?: number
+  selection?: AddSelection
 }
 
 export interface QueueMoveInput
@@ -51,6 +54,7 @@ export interface QueueRemoveInput
 
 interface QueueOperationInput
   extends QueueInventoryOperationInput {
+  selection?: AddSelection
   expected?: ExpectedStock
   operationType: "ADD" | "MOVE" | "REMOVE"
   sourceLocationId: string | null
@@ -166,7 +170,7 @@ function validateOperationShape(
       input.wineAppellation !== null ||
       input.wineArea !== null
 
-    if (hasWineIdentity) {
+    if (hasWineIdentity || input.selection) {
       if (
         input.wineProducer === null ||
         cleanWineText(input.wineProducer).length === 0
@@ -314,10 +318,11 @@ export function createInventoryOperationQueue(
             wine_appellation,
             wine_area,
             wine_format_ml,
+            wine_selection,
             status,
             created_at_client
           )
-          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
         `,
         [
           operationId,
@@ -337,6 +342,7 @@ export function createInventoryOperationQueue(
           input.wineAppellation,
           input.wineArea,
           input.wineFormatMl,
+          input.selection ? JSON.stringify(input.selection) : null,
           createdAtClient,
         ],
       )
@@ -401,6 +407,7 @@ export function createInventoryOperationQueue(
         input.wineArea !== undefined
 
       const hasAnyIdentity =
+        input.selection !== undefined ||
         hasProducer ||
         hasCuvee ||
         hasVintage ||

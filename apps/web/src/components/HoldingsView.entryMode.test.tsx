@@ -54,7 +54,10 @@ vi.mock("./CapturePhotosPanel", () => ({ CapturePhotosPanel: ({ onUseReviewedDet
 vi.mock("./LocationQrScanner", () => ({ LocationQrScanner: ({ onScanned }: { onScanned: (locationId: string) => void }) => (
   <button type="button" onClick={() => onScanned("location-2")}>Scan location 2</button>
 ) }))
-vi.mock("./WineBarcodePanel", () => ({ WineBarcodePanel: () => null }))
+vi.mock("./WineBarcodePanel", () => ({
+  WineBarcodePanel: ({ wines, onUseWine }: { wines: unknown[]; onUseWine: (wine: unknown) => void }) =>
+    wines.length ? <button type="button" onClick={() => onUseWine(wines[0])}>Confirmed barcode</button> : null,
+}))
 
 let root: Root
 let container: HTMLDivElement
@@ -170,7 +173,9 @@ describe("add-bottles entry mode", () => {
     expect(queueAdd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       wineId: "saved-wine", householdId: "household-1", destinationLocationId: "location-1", quantity: 1,
     }))
-    expect(vi.mocked(queueAdd).mock.calls[0][0]).not.toHaveProperty("wineProducer")
+    expect(vi.mocked(queueAdd).mock.calls[0][0]).toMatchObject({
+      wineProducer: "Domaine Barraud", wineAppellation: "Pouilly-Fuissé", wineArea: "Bourgogne",
+    })
   })
 
   it("requires explicit new-wine confirmation after reviewed photo details", async () => {
@@ -193,6 +198,37 @@ describe("add-bottles entry mode", () => {
     expect(queueAdd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       wineProducer: "Domaine Barraud", wineCuvee: "En France", wineVintage: 2020,
       wineColor: "white", quantity: 1,
+    }))
+  })
+
+  it.each([
+    ["appellation", "Rivière haute", "wineAppellation"],
+    ["area", "Sud", "wineArea"],
+  ])("keeps the original %s correction after an explicit barcode choice", async (field, value, key) => {
+    queryData.locations = [{ id: "A", household_id: "household-1", cellar_id: "c", cellar_name: "Maison", code: "A" }]
+    queryData.wines = [{
+      id: "saved", household_id: "household-1", producer: "Ferme des Romarins", cuvee: "La Moisson",
+      vintage: 2011, color: "red", appellation: "Rivière basse", area: "Nord", format_ml: 750,
+    }]
+    await act(async () => root.render(
+      <HoldingsView userId="owner-1" householdId="household-1" isOnline canManageInventory
+        deviceRegistration={{ deviceIdByHousehold: { "household-1": "device-1" } } as RegisteredDevicesState}
+        onOpenWine={() => undefined} />,
+    ))
+    await click("+ Add")
+    await click("Scan a barcode")
+    await click("Confirmed barcode")
+    const form = container.querySelector(".add-bottles-form")!
+    const input = form.querySelector<HTMLInputElement>('input[list="add-' + field + '-suggestions"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+    expect(queueAdd).not.toHaveBeenCalled()
+    await click("Store and identify later")
+    expect(queueAdd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      wineId: expect.not.stringMatching(/^saved$/u), [key]: value, selection: { deferred: true },
     }))
   })
 

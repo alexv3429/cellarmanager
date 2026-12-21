@@ -117,11 +117,21 @@ export function getCatalogFactCoverage(
 export function getCatalogProfileCoverage(
   maturity: MaturityOverviewItem | undefined,
 ): CatalogProfileCoverage {
+  const inventory = maturity?.profileInventory
+  if (inventory) {
+    const subjects = ["vintage", "producer", "cuvee"] as const
+    // Missing or interrupted data cannot justify asking for another profile.
+    if (subjects.some((subject) => !inventory[subject] || inventory[subject] === "unknown")) {
+      return { missingLayers: [], status: maturity?.assessmentReason ? "unavailable" : "pending" }
+    }
+    const missingLayers = subjects.filter((subject) => inventory[subject] === "absent")
+    return { missingLayers, status: missingLayers.length ? "needs-refinement" : "full" }
+  }
   if (maturity?.assessmentReason) {
     return { missingLayers: [], status: "unavailable" }
   }
 
-  if (!maturity?.state) {
+  if (!maturity?.state || maturity.decisionVersion || !maturity.profileLayers.length) {
     return { missingLayers: [], status: "pending" }
   }
 
@@ -321,6 +331,8 @@ export function buildCatalogCurationQueue(
     }
 
     if (maturity.assessmentReason) {
+      if (maturity.assessmentReason === "unsupported-place-profile" &&
+        (maturity.windowOpinions?.length || maturity.profileInventory?.vintage === "known")) continue
       const candidate = assessmentCandidate(wine, maturity.assessmentReason)
       if (candidate) {
         candidates.push(candidate)

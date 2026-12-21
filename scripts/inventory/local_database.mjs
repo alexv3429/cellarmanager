@@ -95,6 +95,7 @@ export async function createLocalDatabase() {
       CREATE EXTENSION "uuid-ossp" WITH SCHEMA extensions;
       CREATE EXTENSION pg_trgm WITH SCHEMA extensions;
       CREATE EXTENSION unaccent WITH SCHEMA extensions;
+      CREATE EXTENSION pg_jsonschema WITH SCHEMA extensions;
     `)
     // Restore original owners and ACLs, including auth's default privileges.
     // The cluster administrator is used only to restore into our empty database;

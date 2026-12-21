@@ -201,6 +201,20 @@ describe("capture wine catalogue matching", () => {
     expect(suggestion.cuvee.value).toBe("MORGON CÔTE DU PY")
   })
 
+  it.each([["appellation", "AOC", "Fleurie"], ["area", "Zone", "Coteaux"]])(
+    "protects the original %s even with a known producer, cuvée and vintage", (field, label, value) => {
+      const known = wine({ producer: "Mas des Acacias", cuvee: "Côte Orme" })
+      const raw = { ...suggestion, producer: text(known.producer), cuvee: text(known.cuvee), [field]: text(value) }
+      const transcript = [known.producer, known.cuvee, String(known.vintage)].join("\n")
+      expect(findCaptureWineMatchesFromTranscript([{ text: transcript }], [known], "household-1")).toHaveLength(1)
+      expect(findCaptureWineMatchesFromTranscript([{ text: transcript + "\n" + label + ": " + value }], [known], "household-1")).toEqual([])
+      expect(findCaptureWineProductMatches(raw, [known], "household-1")).toEqual([])
+      expect(findCaptureWineCrossRoleMatch(raw, [known], "household-1")).toBeNull()
+      expect(findCaptureWineMatchCandidates(raw, [known], "household-1")).toEqual([])
+      expect(enrichCaptureWineSuggestion(raw, [known], "household-1").suggestion[field as "area" | "appellation"].value).toBe(value)
+    },
+  )
+
   it("excludes conflicts, merged entries and other households", () => {
     const redSuggestion = {
       ...suggestion,

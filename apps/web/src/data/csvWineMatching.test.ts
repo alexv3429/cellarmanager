@@ -88,8 +88,8 @@ describe("CSV existing-wine matching", () => {
     const result = matchCsvWine(
       cleanedRow(
         validFields({
-          appellation: "A different supporting value",
-          area: "Another area",
+          appellation: " MORGON ",
+          area: "Beaujolais",
           color: " RED ",
           cuvee: " cuvée   a ",
           producer: " domaine   test ",
@@ -115,6 +115,16 @@ describe("CSV existing-wine matching", () => {
     expect(result.classification).toBe("new")
     expect(result.candidates).toEqual([])
   })
+
+  it.each([{ area: "Another area" }, { appellation: "Another appellation" }])(
+    "keeps a contradicting %j separate on single and batch imports", (change) => {
+      const row = cleanedRow(validFields(change))
+      const single = matchCsvWine(row, wines, "household-1")
+      expect(single.classification).toBe("new")
+      expect(single.candidates).toEqual([])
+      expect(matchCsvWines([row], wines, "household-1")).toEqual([single])
+    },
+  )
 
   it("keeps matches inside the active household", () => {
     const row = cleanedRow(

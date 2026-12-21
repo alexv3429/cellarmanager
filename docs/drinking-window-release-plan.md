@@ -1,5 +1,46 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-21 — Trouver et relier, review candidate
+
+**Gate 5 integration.** A documentary receipt, an authorization and a
+household acquisition are three separate records. The shared directory reads
+authorized claims and compatible existing intake records. A deferred label
+stays private. Owners can link and detach it without moving stock or
+overwriting the label. [Source grants and withdrawal](library-deposit-rights.md)
+and [the 1.2 authoring contract](producer-research-format.md) describe scope
+and provenance. A rights decision applies to a particular document, recipient,
+set of sources and categories. No real grant is shipped with these migrations.
+
+The existing maturity batch supplies list, detail, tracker, dinner score and
+placement. A partial optimum has no invented trial date. Equally authoritative
+conflicting estimates stay visible at their specific year and volume. A
+manual choice keeps precedence. Structure, service and wine characteristics
+have independent evidence. The client fences outstanding reads on a scope
+change. An offline device cannot know about a remote withdrawal until it
+reconnects. Foreground refresh, reconnection, a successful deposit and a
+conditional 30-second poll update the connected session. Reopening offline
+retains inventory and queued files. Advice remains a session cache.
+
+**Delivery and recovery.** Keep a current backup of the database and the
+previous web build. Verify the availability of pg_jsonschema in extensions.
+Apply the four 20261221 migrations in timestamp order, then publish the web
+build before granting access to any new documents. The old web reader does
+not understand a partial optimum or a contested decision. Existing stock
+RPCs remain available with the geographical checks. Previously accepted
+operations keep their identifiers. In case of an incident, pause new grants,
+revoke the affected grant with a reason when warranted, and keep the schema,
+receipts, decisions and pending local data. Deploy a forward fix. Restore the
+previous web build only when no incompatible responses remain and clients
+using the new outbox have drained their queues. Never reset a live database,
+clear a pending queue or reissue an accepted acquisition under another ID.
+
+**Evidence.** The rollback-only database suites cover deposit, directory,
+bottle context and advice. The parallel acceptance check also compares the
+three schemas with the versions installed on PostgreSQL. Web tests cover
+truncated responses, delayed reads, offline retries and household changes.
+Local browser exercises use synthetic data, SQLite, authenticated SQL roles
+and a simulated replication transport. No production access or release.
+
 ## 2026-12-21 — Dinner follow-up, PR #247
 
 **Gate 5 integration, local evidence only.** Pairing, detail and overview

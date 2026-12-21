@@ -17,6 +17,7 @@ export interface QueuedInventoryRequest {
   wine_appellation?: string | null
   wine_area?: string | null
   wine_format_ml?: number | null
+  wine_selection?: string | null
   wine_label: string | null
   household_label: string | null
   device_label: string | null
@@ -38,7 +39,8 @@ export interface StoppedInventoryUpload extends InventoryUploadReceipt {
 
 export const INVENTORY_REQUEST_FIELDS = ["household_id", "user_id", "device_id", "operation_type", "wine_id", "quantity",
   "source_location_id", "destination_location_id", "remove_reason", "created_at_client",
-  "wine_producer", "wine_cuvee", "wine_vintage", "wine_color", "wine_appellation", "wine_area", "wine_format_ml"] as const
+  "wine_producer", "wine_cuvee", "wine_vintage", "wine_color", "wine_appellation", "wine_area", "wine_format_ml",
+  "wine_selection"] as const
 
 export function matchesReviewedInventoryRequest(json: string, id: string, data: Record<string, unknown>): boolean {
   try {

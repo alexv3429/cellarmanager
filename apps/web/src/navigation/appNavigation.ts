@@ -4,6 +4,7 @@ export type AppView =
   | "pairing"
   | "activity"
   | "catalog"
+  | "library"
   | "catalogReview"
   | "referenceAdmin"
   | "import"
@@ -32,6 +33,7 @@ const APP_VIEW_PATHS: Record<AppView, string> = {
   pairing: "/pairing",
   activity: "/activity",
   catalog: "/catalog",
+  library: "/library",
   catalogReview: "/catalog/review",
   referenceAdmin: "/admin/shared-reference",
   import: "/data",
@@ -90,6 +92,8 @@ export function getAppRouteFromPathname(
       return { view: "activity", wineId: null }
     case "/catalog":
       return { view: "catalog", wineId: null }
+    case "/library":
+      return { view: "library", wineId: null }
     case "/catalog/review":
       return { view: "catalogReview", wineId: null }
     case "/admin/shared-reference":
@@ -125,6 +129,7 @@ export function getAppRouteTitle(route: AppRoute): string {
       : {
           activity: "Activity",
           catalog: "Catalog",
+          library: "Library",
           catalogReview: "Improve my catalog",
           referenceAdmin: "Shared database administration",
           cellar: "Cellar",
@@ -158,6 +163,7 @@ export function getWineDetailReturnView(
     returnView === "pairing" ||
     returnView === "activity" ||
     returnView === "catalog" ||
+    returnView === "library" ||
     returnView === "catalogReview" ||
     returnView === "referenceAdmin" ||
     returnView === "import" ||

@@ -1,0 +1,48 @@
+.bottle-finder, .bottle-entry, .bottle-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: clamp(12px, 2vw, 18px);
+  overflow-wrap: anywhere;
+}
+.bottle-receipt { gap: 2px; background: var(--dinner-tint); border-radius: 10px; }
+.app-shell .bottle-finder input, .app-shell .bottle-entry :is(input, select) {
+  min-height: 44px; font-size: 16px; width: 100%; min-width: 0;
+}
+.bottle-finder small:empty, .bottle-entry small:empty, .bottle-results:empty { display: none; }
+.bottle-results, .bottle-heading > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.bottle-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.bottle-heading button { white-space: nowrap; flex-shrink: 0; }
+.app-shell .bottle-results button {
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid var(--dinner-rule);
+  border-radius: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  color: var(--text);
+  padding: 10px;
+  font-weight: normal;
+  background: transparent;
+}
+.app-shell .bottle-results button:is(:hover, :focus-visible) { background: var(--dinner-tint); }
+.app-shell .bottle-results strong, .bottle-heading strong {
+  font: 600 19px/1.2 var(--dinner-serif);
+  color: var(--text-h);
+}
+.bottle-finder small, .bottle-heading small, .bottle-entry small { font-size: 14px; color: var(--text); }
+.bottle-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(99px, 100%), 1fr)); gap: 8px; }
+.bottle-fields label { display: grid; min-width: 0; gap: 3px; font-size: 14px; align-content: end; }
+.bottle-location { grid-column: span 2; }
+.bottle-entry button[type=submit] { justify-self: end; }
+.app-shell .inventory-add-panel .inventory-add-methods { display: flex; margin: 0; padding: 0 12px 10px; flex-wrap: wrap; gap: 4px; }
+.inventory-add-panel .inventory-add-methods button {
+  flex: 1 1 auto; min-height: 44px; font-size: 14px; padding: 6px; border: 0; color: var(--accent); background: transparent;
+}
+@media (max-width: 680px) {
+  .bottle-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bottle-location { grid-column: 1 / -1; }
+  .bottle-fields:has([name=color]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bottle-entry button[type=submit] { justify-self: stretch; }
+}

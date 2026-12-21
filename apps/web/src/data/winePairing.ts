@@ -332,6 +332,11 @@ function parseSuggestion(value: unknown): PairingSuggestion {
   if (!Array.isArray(item.locations)) {
     throw new Error("Invalid pairing response: locations")
   }
+  const maturity = item.maturity == null ? undefined : parseMaturityOverview([item.maturity])[0]
+  if (item.maturity_version !== maturity?.decisionVersion ||
+    maturity?.windowOpinions?.some((opinion) => opinion.vintage !== item.vintage || opinion.formatMl !== item.format_ml)) {
+    throw new Error("Invalid pairing response: mismatched maturity decision")
+  }
 
   return {
     appellation: optionalText(item.appellation, "appellation"),
@@ -346,7 +351,7 @@ function parseSuggestion(value: unknown): PairingSuggestion {
     feedbackVerdict: optionalVerdict(item.feedback_verdict),
     formatMl: integer(item.format_ml, "format"),
     locations: item.locations.map(parseLocation),
-    maturity: item.maturity == null ? undefined : parseMaturityOverview([item.maturity])[0],
+    maturity,
     quantityElsewhere: item.quantity_elsewhere === undefined ? undefined : integer(item.quantity_elsewhere, "quantity elsewhere"),
     maturityState: optionalText(item.maturity_state, "maturity state"),
     producer: text(item.producer, "producer"),

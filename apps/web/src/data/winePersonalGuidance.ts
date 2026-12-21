@@ -82,6 +82,7 @@ export interface WinePersonalGuidance {
   serving: {
     assessmentReason: string | null
     demandStatus: string | null
+    structureSources?: string[]
     model: WineServingRecommendation | null
     override: WineServingOverride | null
   }
@@ -365,6 +366,7 @@ function parseObservation(value: unknown): WineObservation {
 export function parseWinePersonalGuidance(value: unknown): WinePersonalGuidance {
   const item = record(value, "personal guidance")
   const serving = record(item.serving, "serving")
+  const structure = serving.library_structure == null ? null : record(serving.library_structure, "serving structure")
   const editorial = item.editorial_guidance == null ? null : record(item.editorial_guidance, "editorial guidance")
   const advice = (value: unknown): SharedGuidance[] => array(value, "shared advice").map((entry) => {
     const row = record(entry, "shared advice")
@@ -378,6 +380,9 @@ export function parseWinePersonalGuidance(value: unknown): WinePersonalGuidance 
       parseObservation,
     ),
     serving: {
+      ...(structure?.origin === "document"
+        ? { structureSources: stringArray(structure.source_profiles, "serving sources") }
+        : {}),
       assessmentReason: optionalText(
         serving.assessment_reason,
         "serving assessment reason",

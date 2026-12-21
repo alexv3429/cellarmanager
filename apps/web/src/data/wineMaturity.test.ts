@@ -580,6 +580,48 @@ describe("shared dated drinking decisions", () => {
     expected_wine_ids: ids, items: ids.map(row), next_cursor: next,
   })
 
+  const opinion = {
+    claim_id: "one", version: "v1", vintage: 2020, format_ml: 375, kind: "explicit_optimum",
+    first_trial_year: null, best_start_year: 2028, best_end_year: 2031,
+    sources: [{ title: "Winemaker", url: "https://example.invalid/cellarmanager/test" }],
+  }
+  const partial = { ...row("gold"), effective_source: "editorial_estimate", first_trial_year: null,
+    drink_by_year: null, decision_version: "selection", claim_ids: ["one"], window_opinions: [opinion], optimum_only: true }
+  const conflict = { ...row("gold"), state: null, effective_source: "unavailable", first_trial_year: null,
+    best_start_year: null, best_end_year: null, drink_by_year: null, decision_version: "uncertain",
+    claim_ids: ["one", "two"], window_conflict: true,
+    window_opinions: [opinion, { ...opinion, claim_id: "two", best_end_year: 2033 }] }
+  const detail = (decision: typeof partial | typeof conflict) => parseWineMaturity({
+    ...maturityResponse(), wine_id: "gold", effective_source: decision.effective_source, effective_maturity: decision,
+  }).effectiveMaturity
+
+  it("keeps a linked profile visible while treating a truncated inventory as unknown", () => {
+    const row = detail({ ...partial, profile_inventory: { producer: "known", cuvee: "known" } } as typeof partial)
+    expect(row?.profileLayers).toEqual([])
+    expect(row?.profileInventory).toEqual({ producer: "known", cuvee: "known", vintage: "unknown" })
+  })
+
+  it("uses an explicitly sourced optimum without deriving a trial or expiry date", () => {
+    expect(detail(partial)).toMatchObject({ firstTrialYear: null, state: "ready", drinkByYear: null,
+      windowOpinions: [{ claimId: "one", formatMl: 375, sources: [{ title: "Winemaker" }] }] })
+    expect(detail({ ...partial, as_of_year: 2027, as_of_date: "2027-01-15", state: null })?.state).toBeNull()
+    expect(detail({ ...partial, as_of_year: 2032, as_of_date: "2032-01-15", state: "assess-now" })?.state).toBe("assess-now")
+    expect(() => detail({ ...partial, first_trial_year: 2028 })).toThrow("inconsistent opinions")
+    expect(() => detail({ ...partial, window_opinions: [{ ...opinion, kind: "drinking_range" }] })).toThrow("opinion")
+  })
+
+  it("rejects stale, truncated or mismatched opinions instead of showing an old consensus", () => {
+    expect(detail(conflict)).toMatchObject({ state: null, windowConflict: true, decisionVersion: "uncertain" })
+    expect(() => detail({ ...conflict, window_opinions: [opinion] })).toThrow("inconsistent opinions")
+    expect(() => detail({ ...conflict, window_conflict: false })).toThrow("inconsistent opinions")
+    expect(() => detail({ ...partial, claim_ids: ["one", "two"] })).toThrow("incomplete sources")
+    expect(() => detail({ ...partial, window_opinions: [{ ...opinion, sources: [] }] })).toThrow("incomplete opinion")
+    expect(() => parseWineMaturity({ ...maturityResponse(), wine_id: "gold", effective_source: partial.effective_source,
+      effective_maturity: partial, effective_storage: { decision: { decision_version: "prior" } } })).toThrow("stale placement")
+    expect(() => parseWineMaturity({ ...maturityResponse(), wine_id: "gold", effective_source: partial.effective_source,
+      effective_maturity: partial, effective_storage: { decision: { ...partial, best_end_year: 2034 } } })).toThrow("stale placement")
+  })
+
   it("uses the same complete, dated row on the wine and in the overview regardless of page order", async () => {
     const rpc = vi.fn()
       .mockResolvedValueOnce({ data: { ...page(["blue"], "after1"), page_cursors: ["after1"] }, error: null })

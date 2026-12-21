@@ -51,6 +51,13 @@ const RESPONSE = {
 }
 
 describe("wine personal guidance", () => {
+  it("keeps authorized structure sources separate from personal notes", () => {
+    const response = parseWinePersonalGuidance({ ...RESPONSE, serving: { ...RESPONSE.serving,
+      library_structure: { origin: "document", source_profiles: ["Cellar test sheet"] } } })
+    expect(response.serving.structureSources).toEqual(["Cellar test sheet"])
+    expect(response.observations[0].note).toBe(RESPONSE.observations[0].note)
+  })
+
   it("parses serving advice and attributed household observations", () => {
     expect(parseWinePersonalGuidance(RESPONSE)).toMatchObject({
       observations: [

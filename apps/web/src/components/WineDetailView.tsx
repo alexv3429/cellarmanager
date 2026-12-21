@@ -1,4 +1,5 @@
 import { WineIdentity } from "./WineIdentity"
+import { LibraryWineLink } from "./LibrarySearch"
 import { WineMaturitySummary } from "./MaturityBadge"
 import { useMaturityWines } from "./useMaturity"
 import { useQuery } from "@powersync/react"
@@ -341,6 +342,13 @@ export function WineDetailView({
       deviceId,
       userId,
       wineId: wine.id,
+      wineProducer: wine.producer,
+      wineCuvee: wine.cuvee,
+      wineVintage: wine.vintage,
+      wineColor: wine.color,
+      wineAppellation: wine.appellation,
+      wineArea: wine.area,
+      wineFormatMl: wine.format_ml,
       destinationLocationId: destination.id,
       quantity,
     }
@@ -946,6 +954,8 @@ export function WineDetailView({
         )}
       </section>
 
+      {isOnline && <LibraryWineLink key={maturityKey} householdId={householdId} wineId={wine.id}
+        vintage={wine.vintage} canLink={canManageCellar} onChanged={identityChanged} />}
       <details className="wine-detail-facts">
         <summary>{t("Wine facts")}</summary>
         <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}

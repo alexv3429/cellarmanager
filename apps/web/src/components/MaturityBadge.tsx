@@ -77,7 +77,7 @@ export function MaturityBadge({ item, isOnline = true, loading, error, dinner }:
   const state = row?.state ?? (row ? "unknown" : "pending")
   const label = t(maturityLabel(row, dinner))
   const source = maturitySourceLabel(row?.effectiveSource)
-  const description = row?.state
+  const description = row?.state || row?.optimumOnly
     ? [source ? t(source) : "", row.firstTrialYear, `${row.bestStartYear}–${row.bestEndYear}`].filter(Boolean).join(" · ")
     : undefined
   return <span className={`maturity-dot maturity-dot--${state}`} title={description}

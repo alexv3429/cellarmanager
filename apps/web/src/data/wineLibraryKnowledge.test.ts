@@ -45,6 +45,39 @@ beforeEach(() => {
 })
 
 describe("wine library knowledge", () => {
+  it("reads beyond page one, keeps available facts on failure and recovers without resubmission", async () => {
+    let interrupted = true
+    const contribution = (id: string) => ({
+      id, status: "editorial", published: false, color: null, firstVintage: null, lastVintage: null,
+      values: [{ label: "History", value: id }], sources: [],
+    })
+    vi.mocked(getSharedEditorialSubjectFacts).mockImplementation(async (kind, _id, offset = 0) => {
+      if (kind !== "product") return empty
+      if (offset && interrupted) throw new Error("Connection interrupted")
+      return { hasMore: !offset, items: [contribution(offset ? "Second pointer" : "First pointer")] as never }
+    })
+    const limited = await getWineLibraryKnowledge(wine, false)
+    expect(limited.partial).toBe(true)
+    expect(limited.items.map((item) => item.text)).toEqual(["First pointer"])
+    interrupted = false
+    const complete = await getWineLibraryKnowledge(wine, false)
+    expect(complete.partial).toBe(false)
+    expect(complete.items.map((item) => item.text)).toEqual(["First pointer", "Second pointer"])
+    expect(getSharedEditorialSubjectFacts).toHaveBeenCalledWith("product", "product", 1)
+    expect(listFullProfileExchanges).not.toHaveBeenCalled()
+  })
+
+  it("cannot establish unique place context or report absence from a stalled page", async () => {
+    vi.mocked(listFullProfileExchanges).mockResolvedValue([{ ...profile, kind: "region", name: "Example region" }])
+    vi.mocked(searchCommonLibrary).mockResolvedValue({
+      hasMore: true, items: [{ id: "region", kind: "region", name: "Example region", detail: null, parentId: null }],
+    })
+    const result = await getWineLibraryKnowledge(wine, true)
+    expect(result.partial).toBe(true)
+    expect(result.items).toEqual([])
+    expect(searchCommonLibrary).toHaveBeenCalledTimes(4)
+  })
+
   it("uses only published readers for a non-curator", async () => {
     await getWineLibraryKnowledge(wine, false)
     expect(getPublishedCommonSubjectFacts).toHaveBeenCalledTimes(5)

@@ -103,6 +103,9 @@ const inventory_operations = new Table(
     wine_appellation: column.text,
     wine_area: column.text,
     wine_format_ml: column.integer,
+    // Outbound context only. The server stores private intent separately;
+    // a synchronized stock receipt has no raw library selection.
+    wine_selection: column.text,
     source_location_id: column.text,
     destination_location_id: column.text,
     quantity: column.integer,

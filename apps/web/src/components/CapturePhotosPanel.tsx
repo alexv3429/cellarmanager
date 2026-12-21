@@ -20,7 +20,8 @@ import {
   type StoredCaptureOcrResult,
 } from "../data/capturePhotos"
 import { enrichCaptureWineSuggestion, findCaptureWineCrossRoleMatch, findCaptureWineMatchCandidates, findCaptureWineMatchesFromTranscript, findCaptureWineProductMatches, findCatalogueAppellationSpelling, type CaptureReviewStatus } from "../data/captureWineMatching"
-import { formatWineVolume, type WineCatalogEntry } from "../data/wineCatalog"
+import { captureGeography, explicitConflict, printedGeography } from "../data/captureWineMatching"
+import { compatibleGeography, formatWineVolume, type WineCatalogEntry } from "../data/wineCatalog"
 import { useLanguage } from "../i18n/useLanguage"
 
 interface CaptureWinePrefill {
@@ -149,7 +150,10 @@ function prefillFromSuggestion(suggestion: CaptureWineSuggestion, captureSession
   }
 }
 
-function prefillFromWine(wine: WineCatalogEntry, captureSessionId: string): CaptureWinePrefill {
+function prefillFromWine(wine: WineCatalogEntry, captureSessionId: string, pages: { text: string }[],
+  reviewed?: CaptureWineSuggestion): CaptureWinePrefill {
+  const printed = printedGeography(pages)
+  const context = reviewed && captureGeography(reviewed, wine)
   return {
     captureSessionId,
     wineId: wine.id,
@@ -157,8 +161,8 @@ function prefillFromWine(wine: WineCatalogEntry, captureSessionId: string): Capt
     cuvee: wine.cuvee,
     vintage: wine.vintage,
     color: wine.color,
-    appellation: wine.appellation ?? "",
-    area: wine.area ?? "",
+    appellation: printed.appellation ?? context?.appellation ?? wine.appellation ?? "",
+    area: printed.area ?? context?.area ?? wine.area ?? "",
     formatMl: wine.format_ml,
   }
 }
@@ -431,9 +435,15 @@ export function CapturePhotosPanel({ householdId, isOnline, userId, wines, compl
     setSuggestionProgress(sessionId)
     try {
       const saved = await suggestCaptureWineCandidate(sessionId)
-      const originalAppellation = saved.suggestion.appellation.value
-      const matchingWines = findCaptureWineProductMatches(saved.suggestion, wines, householdId)
-      const enriched = enrichCaptureWineSuggestion(saved.suggestion, matchingWines, householdId)
+      const candidate = { ...saved.suggestion }
+      const printed = printedGeography(ocrResults[sessionId]?.pages ?? [])
+      for (const field of ["area", "appellation"] as const) {
+        const evidence = printed[field]
+        if (evidence) candidate[field] = { value: evidence, evidence: [evidence], confidence: "high" }
+      }
+      const originalAppellation = candidate.appellation.value
+      const matchingWines = findCaptureWineProductMatches(candidate, wines, householdId)
+      const enriched = enrichCaptureWineSuggestion(candidate, matchingWines, householdId)
       const catalogueCorrection = matchingWines.length === 0 && enriched.suggestion.appellation.value === originalAppellation
         ? findCatalogueAppellationSpelling(originalAppellation, wines, householdId)
         : null
@@ -514,7 +524,10 @@ export function CapturePhotosPanel({ householdId, isOnline, userId, wines, compl
     const crossRole = wineSuggestions[session.sessionId]
       ? findCaptureWineCrossRoleMatch(wineSuggestions[session.sessionId], wines, householdId)
       : null
+    const printed = printedGeography(ocrResults[session.sessionId]?.pages ?? [])
+    const reviewed = wineSuggestions[session.sessionId]
     return [session.sessionId, [...new Map([...(crossRole ? [crossRole] : []), ...direct, ...inferred]
+      .filter(wine => compatibleGeography(wine, printed) && (!reviewed || !explicitConflict(reviewed, wine)))
       .map((wine) => [wine.id, wine])).values()].slice(0, 3)]
   }))
 
@@ -716,7 +729,8 @@ export function CapturePhotosPanel({ householdId, isOnline, userId, wines, compl
                                 <strong>{match.producer} — {match.cuvee}</strong>
                                 <span>{[match.appellation, match.area, match.vintage ?? t("NV"), colorLabel(match.color, t), formatWineVolume(match.format_ml)].filter(Boolean).join(" · ")}</span>
                               </div>
-                              <button type="button" className="button-secondary" onClick={() => onUseReviewedDetails(prefillFromWine(match, session.sessionId))}>
+                              <button type="button" className="button-secondary" onClick={() => onUseReviewedDetails(prefillFromWine(
+                                match, session.sessionId, ocrResults[session.sessionId]?.pages ?? [], wineSuggestions[session.sessionId]))}>
                                 {t("Continue with this wine")}
                               </button>
                             </article>

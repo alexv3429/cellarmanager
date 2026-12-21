@@ -338,6 +338,42 @@ describe("same dated decision on the wine and its placement", () => {
     }
   }
 
+  it("shows two conflicting sources without a timeline, a placement or a forced choice", async () => {
+    const wine = withPlacement()
+    const conflict = { ...wine.effectiveMaturity!, effectiveSource: "unavailable" as const, windowConflict: true,
+      firstTrialYear: null, bestStartYear: null, bestEndYear: null, state: null, decisionVersion: "conflict",
+      windowOpinions: [2031, 2034].map((start) => ({ claimId: String(start), version: String(start),
+        vintage: 2018, formatMl: 375, firstTrialYear: start - 1, bestStartYear: start, bestEndYear: start + 3,
+        sources: [{ title: "Test " + start, url: "https://example.invalid/" + start }] })) }
+    vi.mocked(getWineMaturity).mockResolvedValue({ ...wine, effectiveSource: "unavailable",
+      effectiveMaturity: conflict, effectiveStorage: null })
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" />))
+    expect(container.textContent).toContain("Diverging opinions")
+    expect(container.textContent).toContain("No action required")
+    expect(container.textContent).toContain("2031–2034")
+    expect(container.textContent).toContain("2034–2037")
+    expect([...container.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Test 2031", "Test 2034"])
+    expect(container.querySelector(".wine-maturity__window")).toBeNull()
+    expect(container.querySelector(".wine-maturity__storage")).toBeNull()
+    expect(container.textContent).not.toContain("At its best")
+  })
+
+  it("displays only the documented optimum without an invented first tasting or waiting period", async () => {
+    const wine = withPlacement()
+    const partial = { ...wine.effectiveMaturity!, effectiveSource: "editorial_estimate" as const,
+      firstTrialYear: null, optimumOnly: true, isPersonalized: false, personalYearShift: 0,
+      windowOpinions: [{ claimId: "partial", version: "partial", vintage: 2020, formatMl: 750,
+        firstTrialYear: null, bestStartYear: 2030, bestEndYear: 2037, sources: [{ title: "Partial review" }] }] }
+    vi.mocked(getWineMaturity).mockResolvedValue({ ...wine, effectiveSource: "editorial_estimate", effectiveMaturity: partial })
+    await act(async () => root.render(<WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" />))
+    expect(container.textContent).toContain("First tasting unknown")
+    expect([...container.querySelectorAll(".wine-maturity__window dd")].map((item) => item.textContent))
+      .toEqual(["—", "2030", "2037"])
+    expect(container.querySelector('[data-segment="waiting"]')).toBeNull()
+    expect(container.querySelector('[data-segment="tasting"]')).toBeNull()
+    expect(container.querySelector('[data-segment="optimal"]')).not.toBeNull()
+  })
+
   it("uses SQL dates and placement despite a delayed documentary candidate, then hides advice for an outdated balance", async () => {
     vi.mocked(getWineMaturity).mockResolvedValue(withPlacement())
     const props = { userId: "member", householdId: "household-1", isOnline: true, wineId: "wine-1", stockVersion: "v2" }

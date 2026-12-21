@@ -220,6 +220,7 @@ function MaturityDetails({
   // Details include source explanations and placement. Do not mix those
   // with a different decision from a newer pairing or overview.
   const sameDecision = latest && row && row.state === latest.state &&
+    row.decisionVersion === latest.decisionVersion &&
     row.effectiveSource === latest.effectiveSource && row.asOfDate === latest.asOfDate &&
     row.firstTrialYear === latest.firstTrialYear && row.bestStartYear === latest.bestStartYear &&
     row.bestEndYear === latest.bestEndYear
@@ -591,12 +592,15 @@ function MaturityDetails({
   } : null
   const displayedRecommendation = activePersonalizedModel ?? model
   const effective = result?.effectiveMaturity
+  const admitted = (effective ?? latest)?.windowOpinions
+  const conflict = (effective ?? latest)?.windowConflict
+  const editorialDecision = Boolean(activeEditorial || admitted)
   // Old installations only supply the SQL-selected source in the detail RPC.
   // Never pick a source from the separate (possibly delayed) curator response.
   const legacyYears = result?.effectiveSource === "unavailable" ? null :
     override ?? activeProducerRule ?? effectiveReference ?? effectiveEditorial ?? displayedRecommendation
   const displayedYears = effective
-    ? effective.firstTrialYear !== null && effective.bestStartYear !== null && effective.bestEndYear !== null
+    ? effective.bestStartYear !== null && effective.bestEndYear !== null
       ? { firstTrialYear: effective.firstTrialYear, bestStartYear: effective.bestStartYear, bestEndYear: effective.bestEndYear }
       : null
     : legacyYears
@@ -656,7 +660,7 @@ function MaturityDetails({
 
       {!result && latest ? <>
         <MaturityBadge item={latest} isOnline={isOnline} />
-        {latest.state ? <p>{t(maturitySourceLabel(latest.effectiveSource))} · {latest.firstTrialYear} / {latest.bestStartYear}–{latest.bestEndYear}</p> : null}
+        {latest.bestStartYear != null ? <p>{t(maturitySourceLabel(latest.effectiveSource))} · {latest.firstTrialYear ?? t("First tasting unknown")} / {latest.bestStartYear}–{latest.bestEndYear}</p> : null}
       </> : null}
       {!isOnline && !latest ? <Notice tone="warning">{t("Maturity advice requires a connection. Your wine and inventory remain available offline.")}</Notice> : null}
 
@@ -674,7 +678,21 @@ function MaturityDetails({
         </Notice>
       ) : null}
 
-      {!isLoading && isOnline && result && !displayedYears ? (
+      {result && conflict ? <p><MaturityBadge item={effective} /> · {t("No action required")}</p> : null}
+      {admitted ? <details className="wine-maturity__explanation">
+        <summary>{t("Opinions for this bottle")}</summary>
+        <ul>{admitted.map((opinion) => <li key={opinion.claimId}>
+          <strong>{opinion.vintage} · {opinion.formatMl} ml</strong>
+          <p>{opinion.firstTrialYear == null ? t("First tasting unknown") :
+            <>{t("Start tasting")} {opinion.firstTrialYear}</>} · {t("Estimated optimum")} {opinion.bestStartYear}–{opinion.bestEndYear}</p>
+          {opinion.sources.map(({ title, url }, index) => <p key={index}>
+            {url ? <a href={url} target="_blank" rel="noopener noreferrer">{title}</a> : title}
+          </p>)}
+        </li>)}</ul>
+      </details> : null}
+      {(effective ?? latest)?.otherFormats ? <p>{t("Other formats have separate guidance.")}</p> : null}
+
+      {!isLoading && isOnline && result && !displayedYears && !conflict ? (
         <Notice tone={result.demandStatus === "needs-review" ? "warning" : undefined}>
           <MaturityBadge item={decision} />{" "}
           {result.demandStatus === "needs-review" || result.effectiveSource === "unavailable"
@@ -685,7 +703,7 @@ function MaturityDetails({
         </Notice>
       ) : null}
 
-      {result?.effectiveSource === "unavailable" && result.referenceStatus && !override ? (
+      {result?.effectiveSource === "unavailable" && result.referenceStatus && !override && !conflict ? (
         <Notice tone="warning">{t("The wine identity needs review before a drinking window can be suggested.")}</Notice>
       ) : null}
 
@@ -704,7 +722,7 @@ function MaturityDetails({
             {effective?.isPersonalized ? <p>{t(maturityCalibrationLabel(effective.personalYearShift))}</p> : null}
             {override?.note || activeProducerRule?.note ? <p>{override?.note ?? activeProducerRule?.note}</p> : null}
             {activeEditorial ? <p>{t("A shared editorial estimate, not an approved reference.")} · {t(maturityLayerLabel(activeEditorial.matchedScope))}</p> : null}
-            {!override && !activeProducerRule && !activeReference && !activeEditorial && model ? (
+            {!override && !activeProducerRule && !activeReference && !editorialDecision && model ? (
               <p>{t(`${model.confidenceLabel[0]?.toUpperCase()}${model.confidenceLabel.slice(1)} canonical confidence`)}</p>
             ) : null}
             {activeEditorial?.largeModelDifference ? <Notice tone="warning">{t("The documentary estimate differs from the previous model by at least five years. Check the sources.")}</Notice> : null}
@@ -715,7 +733,7 @@ function MaturityDetails({
                 {source.name} · {source.documentSha256Prefix}
               </li>)}</ul>
             </details> : null}
-            {!override && !activeProducerRule && !activeReference && !activeEditorial && displayedRecommendation ? (
+            {!override && !activeProducerRule && !activeReference && !editorialDecision && displayedRecommendation ? (
               <p className="wine-maturity__confidence">
                 {t("Existing model drink-by estimate")}: {displayedRecommendation.drinkByYear}. {t("This is not an expiry date.")}
               </p>
@@ -796,7 +814,7 @@ function MaturityDetails({
               </span>
             </header>
 
-            {calibration && personalizedModel && model && !activeReference && !activeProducerRule && !override && !activeEditorial ? (
+            {calibration && personalizedModel && model && !activeReference && !activeProducerRule && !override && !editorialDecision ? (
               <div className="wine-maturity__calibration-comparison">
                 <MaturityComparisonColumn
                   label={t("Canonical guidance")}
@@ -861,7 +879,7 @@ function MaturityDetails({
             </form>
           </details>
 
-          {!activeReference && !activeProducerRule && !activeEditorial && projection && model ? <details className="wine-maturity__explanation">
+          {!activeReference && !activeProducerRule && !editorialDecision && projection && model ? <details className="wine-maturity__explanation">
             <summary>{t("Why this estimate?")}</summary>
             <p>{t("Model specificity:")}{t(projection.specificity.replaceAll("-", " "))}{t(". Calculated")}{formatLocalizedDate(projection.calculatedAt, language)}.
             </p>
@@ -970,7 +988,7 @@ function MaturityDetails({
             ) : null}
           </details> : null}
 
-          {!activeReference && !activeProducerRule && !activeEditorial && projection ? <details className="wine-maturity__explanation">
+          {!activeReference && !activeProducerRule && !editorialDecision && projection ? <details className="wine-maturity__explanation">
             <summary>{t("Review this estimate")}</summary>
             <div className="wine-maturity__feedback">
               <span>{t("Is this model result credible?")}</span>
@@ -1007,7 +1025,7 @@ function MaturityDetails({
               onSubmit={(event) => void saveOverride(event)}
             >
               <label>{t("Start tasting")}<input
-                  defaultValue={displayedYears.firstTrialYear}
+                  defaultValue={displayedYears.firstTrialYear ?? ""}
                   min="1800"
                   name="firstTrialYear"
                   required
