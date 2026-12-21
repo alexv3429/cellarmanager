@@ -1,5 +1,56 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-21 — Dinner follow-up, PR #247
+
+**Gate 5 integration, local evidence only.** Pairing, detail and overview
+reads now contribute to the same in-memory decision per private wine.
+The SQL date and client request order protect a later decision against a
+delayed response from the same day. A role, account or household switch
+isolates the session. A denied read clears the relevant cached advice.
+The client keeps the dated decision offline and omits outdated maturity
+reasons from an earlier pairing when its state has changed.
+
+The six supplied React checks went from one passing control and five failures
+on `efd2624` to six passes in a disposable copy. The regression suites cover
+both navigation directions, a late multi-wine read, loss of access, changed
+identity at constant stock, two successive removals and slow preference
+writes. The browser probes use synthetic data and a simulated remote
+transport. Server changes unseen on the device remain outside the local
+confirmation check. Full offline reload retains inventory but clears the
+advice cache. This follow-up adds no migration or change to the scorer.
+
+## 2026-12-20 — Dinner workflow, local verification
+
+**Gate 5 integration change under review.** Inventory, detail, the activity
+tracker, pairing and placement now consume the same member-specific SQL
+decision. A manual window, a producer rule, a reviewed reference, eligible
+editorial knowledge and the model retain that order of precedence. Three
+annual milestones determine the state. The old drink-by date remains metadata.
+Pagination checks expected IDs, count, date and version. An incomplete read
+produces an unavailable state and leaves stock actions accessible.
+
+Apply `20261220190000_dinner_maturity_decision.sql` before
+`20261220190100_dinner_pairings.sql`, then the web client in any future
+authorized release. The original pairing RPC remains available to older
+clients. The new UI requires the scoped RPC. Neither migration imports
+knowledge, rewrites holdings or changes previously confirmed identities.
+
+**Evidence.** A disposable database replayed the migration history.
+`supabase/tests/database/dinner_decision.test.sql` exercises selected stock
+against 51 competing wines elsewhere, multiple readers, protected feedback,
+culinary eligibility, stable expansion and an idempotent opening. On the
+synthetic 58-wine case, the client checked both overview pages and all five
+suggestions against the database decisions. Frontend tests also reject
+omissions, a changed page version and late results for another cellar.
+Local inventory concurrency tests cover conflicting operations and revocation.
+
+**Remaining risks.** Ranking requires complete structural data. Text alone
+cannot establish culinary suitability. New rankings need connectivity and
+dated advice in memory is lost on reload. An offline removal remains pending
+until the server arbitrates competing writes. Browser verification used
+synthetic accounts and a simulated remote transport. No production migration,
+deployment, publication or live-device acceptance is recorded here.
+
 ## 2026-12-16 — Recommendation integration corrections
 
 This targeted follow-up accepts the existing producer exchange's explicitly

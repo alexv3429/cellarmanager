@@ -4,6 +4,10 @@ CellarManager is a local-first wine cellar inventory application.
 
 **Current release: v0.6.0**
 
+The [dinner workflow under review](apps/web/README.md#dinner-workflow)
+connects cellar search, drinking windows, pairing suggestions and opening
+one bottle at a specific position. It requires two SQL migrations.
+
 ## Architecture
 
 - React + TypeScript + Vite

@@ -15,6 +15,7 @@ export interface AuthoritativeHolding {
   cuvee: string
   vintage: number | null
   color: string
+  sweetness_category?: string | null
   appellation: string | null
   area: string | null
   format_ml: number
@@ -62,6 +63,7 @@ interface WineTemplate {
   cuvee: string
   vintage: number | null
   color: string
+  sweetness_category?: string | null
   appellation: string | null
   area: string | null
   format_ml: number
@@ -96,6 +98,7 @@ export function projectHoldings({
       cuvee: wine.cuvee,
       vintage: wine.vintage,
       color: wine.color,
+      sweetness_category: wine.sweetness_category,
       appellation: wine.appellation,
       area: wine.area,
       format_ml: wine.format_ml,
@@ -114,6 +117,7 @@ export function projectHoldings({
       cuvee: holding.cuvee,
       vintage: holding.vintage,
       color: holding.color,
+      sweetness_category: holding.sweetness_category,
       appellation: holding.appellation,
       area: holding.area,
       format_ml: holding.format_ml,
@@ -204,6 +208,7 @@ export function projectHoldings({
       cuvee: wineTemplate.cuvee,
       vintage: wineTemplate.vintage,
       color: wineTemplate.color,
+      sweetness_category: wineTemplate.sweetness_category,
       appellation: wineTemplate.appellation,
       area: wineTemplate.area,
       format_ml: wineTemplate.format_ml,

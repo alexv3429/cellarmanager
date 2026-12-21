@@ -33,7 +33,14 @@ describe("wine detail priorities", () => {
     const maturity = container.querySelector('[data-testid="maturity"]')!
     const facts = container.querySelector('[data-testid="facts"]')!
     const guidance = container.querySelector('[data-testid="guidance"]')!
-    expect(stock.compareDocumentPosition(maturity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(main.querySelector("h1")?.textContent).toBe("Cuvée 2022")
+    expect(main.querySelector("header .wine-glass")?.getAttribute("data-tint")).toBe("red")
+    expect(main.querySelector("header .wine-producer")?.textContent).toBe("Producer")
+    const dates = main.querySelector("details.window-details") as HTMLDetailsElement
+    expect(dates.open).toBe(false)
+    expect(dates.contains(maturity)).toBe(true)
+    expect(stock.closest("details")).toBeNull()
+    expect(stock.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(maturity.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(facts.compareDocumentPosition(guidance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(main.querySelector("header")?.textContent).toContain("Morgon")

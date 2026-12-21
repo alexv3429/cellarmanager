@@ -9,8 +9,8 @@ toolchain remain authoritative.
 | URL | Workspace |
 |---|---|
 | `/` | Inventory |
-| `/pairing` | Food-pairing suggestions from in-stock bottles |
-| `/activity` | Recent inventory activity |
+| `/pairing` | Food pairings from selected cellars |
+| `/activity` | Recent inventory activity, synchronization, statistics and drinking windows |
 | `/catalog` | Wine catalog |
 | `/import` | Guarded CSV import |
 | `/setup` | Cellar and location setup |
@@ -18,6 +18,61 @@ toolchain remain authoritative.
 
 Navigation uses the History API. Direct refresh, browser Back/Forward, and the
 Cloudflare single-page-application fallback must keep these routes reachable.
+
+## Dinner workflow
+
+The cellar, wine detail, drinking-window tracker and pairing screens share a
+cellar selection for the current member, household and role. Returning from a
+wine restores the inventory query and position. Search runs locally over the
+full projected stock before display limits. Imports, exports and cellar setup
+remain accessible from Settings with their existing permissions.
+
+Choose a known preparation to compare bottles automatically. The server
+applies the selected active cellars before grouping and ranking. Omitted
+cellars mean all accessible cellars. An explicit empty SQL array means none.
+Results start at three and expand in steps of three. Local projections can
+hide a stale position or reduce its quantity. They cannot introduce a wine
+or substitute a different position. Textual editorial advice appears under
+the explanation. Validated structure traits can affect eligibility and rank.
+
+An owner opens a single bottle by confirming its location and quantity
+change. The local transaction checks the position, pending changes, device
+and permissions before queuing the existing REMOVE operation with reason
+DRANK. PowerSync sends the same operation ID on retry. The server has final
+authority. A rejected operation leaves the projected stock and is visible in
+activity. Members have read-only stock access.
+
+The online advice is scoped to the current session. Offline, the client can
+show dated advice already received in that session and projected quantities.
+Reloading offline keeps the local inventory and queue. A new recommendation
+or comparison needs a connection. See the [SQL changes and test evidence](../../docs/drinking-window-release-plan.md).
+
+### Recognizing a bottle
+
+The glass and its visible text describe the wine. The maturity badge answers
+when to open it. `wineAppearance.ts` reads the explicit type in `wines.color`
+and the synchronized `sweetness_category`. It accepts complete known type
+labels, including explicit combinations from imports. A name, appellation
+or numerical pairing trait cannot set the glass. The decorative SVG is
+hidden from assistive technology. The text remains part of the wine button.
+
+The current form uses one field for colour, sparkling, sweet, fortified or
+other. It cannot independently express every combination. The five stored
+sweetness levels have no separate liqueur-sweet category. The French UI
+renders `off-dry` as “Demi-sec” and `medium-sweet` as “Moelleux”. Generic
+`sweet` alone never sets a droplet. An explicit “liquoreux” label can show
+two. Orange, mutage and a sparkling wine's tint require explicit data.
+Independent fields with source provenance and unknown values are a future
+model consideration. No form, sync schema or classification changes are
+required to display existing labels.
+
+The confirmation and SQLite writer both compare the displayed wine and
+location with the live local rows. Refusals take precedence over successes.
+The owner can dismiss each refusal once. On resuming, the existing operation
+journal supplies pending openings and refusals since the browser first
+enabled tracking. Only that timestamp and dismissed operation IDs are
+persisted separately. An edit that has yet to reach the device cannot be
+detected by this local check.
 
 ## Configuration
 

@@ -4,8 +4,21 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { useRegisteredDevices, type RegisteredDevicesState } from "./useRegisteredDevices"
 import { DEVICE_IDS_STORAGE_KEY } from "./deviceIdentity"
-const state = vi.hoisted(() => ({ devices: [] as { id: string; household_id: string; user_id: string; name: string; revoked_at: string | null }[], memberships: [{ household_id: "a" }, { household_id: "b" }], rpc: vi.fn() }))
-vi.mock("@powersync/react", () => ({ useQuery: (sql: string) => ({ data: sql.includes("from devices") ? state.devices : state.memberships, error: null, isLoading: false }) }))
+const state = vi.hoisted(() => ({
+  devices: [] as { id: string; household_id: string; user_id: string; name: string; revoked_at: string | null }[],
+  memberships: [{ household_id: "a" }, { household_id: "b" }],
+  deviceError: undefined as Error | undefined | null,
+  membershipError: undefined as Error | undefined | null,
+  rpc: vi.fn(),
+}))
+vi.mock("@powersync/react", () => ({ useQuery: (sql: string) => {
+  const devices = sql.includes("from devices")
+  return {
+    data: devices ? state.devices : state.memberships,
+    error: devices ? state.deviceError : state.membershipError,
+    isLoading: false,
+  }
+} }))
 vi.mock("../data/supabase", () => ({ supabase: { rpc: state.rpc } }))
 let root: Root
 let container: HTMLDivElement
@@ -14,12 +27,28 @@ function Probe() { result = useRegisteredDevices("self", true); return null }
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   state.rpc.mockReset().mockResolvedValue({ error: null })
+  state.deviceError = state.membershipError = undefined
   state.devices = ["a", "b"].map((id) => ({ id: `device-${id}`, household_id: id, user_id: "self", name: "Browser", revoked_at: null }))
   localStorage.setItem(DEVICE_IDS_STORAGE_KEY, JSON.stringify({ a: "device-a", b: "device-b" }))
   container = document.createElement("div"); root = createRoot(container)
 })
 afterEach(async () => { await act(async () => root.unmount()); localStorage.clear(); vi.unstubAllGlobals() })
 async function render() { await act(async () => root.render(<Probe />)) }
+it("accepts absent PowerSync errors while still reporting failures of either query", async () => {
+  await render()
+  expect(result.isReady).toBe(true)
+  expect(result.error).toBeNull()
+  state.deviceError = new Error("Devices unavailable")
+  await render()
+  expect(result.error).toContain("Devices unavailable")
+  state.deviceError = null
+  state.membershipError = new Error("Memberships unavailable")
+  await render()
+  expect(result.error).toContain("Memberships unavailable")
+  state.membershipError = null
+  await render()
+  expect(result.error).toBeNull()
+})
 it("recognizes revoked registrations without rotating IDs or blocking another household", async () => {
   await render()
   state.devices = state.devices.map((d) => d.household_id === "a" ? { ...d, revoked_at: "2026-09-09T13:00:00Z" } : d)

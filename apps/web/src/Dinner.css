@@ -1,0 +1,363 @@
+/* Shared shell and the short path from cellar to dinner. */
+.app-shell {
+  --dinner-serif: Georgia, "Times New Roman", serif;
+  --dinner-rule: color-mix(in srgb, var(--border) 68%, transparent);
+  --dinner-tint: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+.app-shell [hidden] { display: none !important; }
+.app-shell__brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 26px/1 var(--dinner-serif);
+  letter-spacing: -.9px;
+}
+.app-shell__toolbar { padding-block: 12px 6px; }
+.app-shell__nav-items { padding-block: 0; gap: 22px; }
+.app-shell__nav a, .app-shell__nav a[aria-current="page"] {
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  padding: 10px 4px;
+  font-weight: 500;
+  color: var(--text);
+}
+.app-shell__nav a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+.app-shell__content main:is(.inventory-view,.pairing-view,.wine-detail-view,.member-cellar) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  max-width: 1110px;
+  margin: 0 auto;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.dinner-heading, .dinner-summary, .opening-dialog__place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dinner-heading { padding-top: 24px; }
+.app-shell__content .dinner-heading h1,
+.app-shell__content .wine-detail-hero h1 {
+  margin: 0;
+  font: 500 clamp(31px, 4vw, 42px)/1.14 var(--dinner-serif);
+  letter-spacing: -.8px;
+}
+.app-shell button.dinner-primary, .app-shell button.dinner-open, .opening-dialog button.dinner-open {
+  background: #77263a;
+  color: #fffaf5;
+  border: 1px solid #77263a;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 10px 18px;
+  min-height: 44px;
+}
+.app-shell button.dinner-primary:hover:not(:disabled), .app-shell button.dinner-open:hover:not(:disabled),
+.opening-dialog button.dinner-open:hover:not(:disabled) { background: #561b2b; }
+.app-shell__content main > section.dinner-filters:not([aria-labelledby]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+.inventory-location-qr:empty { display: none; }
+.dinner-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.dinner-search label { position: relative; }
+.dinner-search label::before, .dinner-search label::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  color: var(--text);
+  left: 16px;
+  top: calc(50% - 9px);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.7px solid;
+}
+.dinner-search label::after {
+  left: 27px; top: calc(50% + 6px);
+  width: 8px; height: 2px; background: currentColor;
+  transform: rotate(45deg); border: none;
+}
+.app-shell .dinner-search input {
+  font-size: 16px;
+  padding: 12px 10px 12px 42px;
+  width: 100%;
+  border-radius: 12px;
+  line-height: 1.4;
+}
+.app-shell .dinner-search button { font-size: 14px; padding-inline: 16px; }
+.cellar-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.app-shell .cellar-picker button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.app-shell .cellar-picker button[aria-pressed=true] {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 600;
+}
+.app-shell .dinner-summary button[role="switch"] {
+  display: inline-flex; gap: 7px; align-items: center;
+  font: 500 14px/1.3 var(--sans); background: transparent;
+  color: var(--text-h); border: 0; min-height: 44px; padding: 5px 0;
+}
+.dinner-scope { display: block; font-size: 12px; }
+.dinner-toggle {
+  background: #e4dcd3; border: 1px solid #9a8f84; display: flex;
+  padding: 2px; width: 32px; border-radius: 20px; box-sizing: border-box;
+}
+.dinner-toggle::before {
+  content: ""; height: 14px; width: 14px; border-radius: 100%; background: white;
+  box-shadow: 0 1px 3px #44281f55;
+}
+[aria-checked=true] .dinner-toggle { justify-content: flex-end; background: var(--accent); border-color: var(--accent); }
+@media (forced-colors: active) {
+  .dinner-toggle::before { border: 1px solid ButtonText; }
+}
+.dinner-tools { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,165px),1fr)); gap: 10px; align-items: end; }
+.dinner-tools label { display: grid; gap: 4px; font-size: 14px; }
+.dinner-tools select { width: 100%; }
+.dinner-summary { font-size: 14px; margin-block: -6px; }
+.dinner-list, .dinner-positions { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.dinner-row, .dinner-match, .app-shell__content .member-cellar__wine {
+  background: var(--surface);
+  border: 1px solid var(--dinner-rule);
+  border-radius: 16px;
+  box-shadow: 0 2px 6px #45262305;
+  padding: 18px 22px;
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.dinner-row { grid-template-columns: minmax(0, 1fr) minmax(112px, 18%) minmax(330px, .95fr); }
+.dinner-wine { min-width: 0; }
+.app-shell button.dinner-title {
+  color: var(--text-h);
+  display: grid;
+  padding: 0;
+  min-height: 44px;
+  font: 500 15px/1.35 var(--sans);
+  gap: 2px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.dinner-wine small, .dinner-place span, .dinner-match > small, .dinner-positions small {
+  color: var(--text);
+  display: block;
+  font: 400 14px/1.45 var(--sans);
+}
+.dinner-wine small { margin-top: 3px; }
+.dinner-position { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 6px; }
+.dinner-position + .dinner-position { border-top: 1px solid var(--dinner-rule); padding-top: 10px; }
+.dinner-place strong { font-weight: 600; color: var(--text-h); font-size: 15px; }
+.dinner-manage summary {
+  display: grid; place-items: center;
+  cursor: pointer; min-width: 42px; min-height: 44px;
+  list-style: none; font-weight: 700; letter-spacing: 1px;
+  border-radius: 8px; color: var(--text);
+}
+.dinner-manage summary::-webkit-details-marker { display:none; }
+.dinner-manage summary:hover, .dinner-manage[open] summary { background: var(--surface-muted); }
+.dinner-manage[open] { grid-column: 1 / -1; display: grid; gap: 6px; }
+.dinner-manage[open] summary { justify-self: end; min-height: 36px; }
+.dinner-position:has(.dinner-manage[open]) .dinner-open { grid-column: 2 / -1; }
+.dinner-manage .inventory-action-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.dinner-manage .inventory-action-picker button { flex: 1 1 auto; font-size: 14px; }
+.dinner-manage .inventory-action-form { display: grid; gap: 8px; }
+.dinner-manage :is(input, select) { max-width: 100%; }
+.dinner-more, .dinner-retry { justify-self: center; }
+.dinner-empty { padding-block: 2rem; text-align: center; }
+.opening-dialog {
+  box-sizing: border-box;
+  width: min(420px, 94vw);
+  border-radius: 20px;
+  padding: 23px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.opening-dialog::backdrop { background: #22131a80; }
+.opening-dialog h2 { font: 500 27px/1.25 Georgia, serif; margin-bottom: 20px; }
+.opening-dialog strong { color: var(--text-h); }
+.opening-dialog__place { background: var(--surface-muted); padding: 12px; border-radius: 10px; margin-block: 20px; }
+.opening-dialog > div { display: flex; gap: 8px; flex-wrap: wrap; justify-content: end; margin-top: 20px; }
+.opening-dialog button { min-height: 44px; padding: 10px 16px; background: transparent; border: 1px solid var(--border); border-radius: 10px; color: var(--text-h); font: inherit; cursor: pointer; }
+.opening-dialog button:disabled { opacity: .6; cursor: default; }
+.opening-receipt {
+  position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: #243f34; color: white; z-index: 45;
+  padding: 12px 14px 12px 18px; border-radius: 14px; font-size: 14px; line-height: 1.4;
+  width: min(420px, 90vw); box-sizing: border-box; box-shadow: var(--shadow);
+}
+/* The inline balance already announces this operation in the inventory.
+   Refusals and receipts for other operations must remain visible. */
+body:has(.inventory-view .last-opening) .opening-receipt[data-latest=true][role=status] { display: none; }
+.opening-receipt--error { background: #802c36; }
+.opening-receipt strong { display: block; overflow-wrap: anywhere; }
+.opening-receipt button { border: none; background: transparent; color: white; padding: 14px; cursor: pointer; }
+.app-shell__content main > form.pairing-builder.dinner-builder {
+  padding: 16px 20px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 10px;
+}
+.app-shell .dinner-builder .pairing-builder__dish {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: none;
+  min-width: 0;
+}
+.app-shell .dinner-builder .pairing-builder__dish > label { font: 600 15px/1.4 var(--sans); }
+.dinner-builder .pairing-builder__dish input { font: 500 16px/1.4 var(--sans); width: 100%; }
+.dinner-builder [role=listbox] { max-height: min(32dvh, 300px); overflow-y: auto; overscroll-behavior: contain; }
+.app-shell .dinner-builder [role=option] {
+  display: block;
+  width: 100%;
+  border: none;
+  border-radius: 7px;
+  padding: 10px 12px;
+  min-height: 44px;
+  font-weight: 500;
+  text-align: left;
+  background: none;
+}
+.app-shell .dinner-builder [role=option]:is(:hover,[aria-selected=true]) { color: var(--accent); background: #f5ebe7; }
+.dinner-preferences summary, .dinner-explanation summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--accent); padding-block: 9px; }
+.dinner-preferences[open] { display: grid; gap: 14px; }
+.app-shell__content .pairing-view section.pairing-results[aria-labelledby] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border: 0;
+  background: none;
+  padding: 8px 0;
+}
+.dinner-matches { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 0; margin: 0; gap: 12px; align-items: start; list-style: none; }
+.dinner-match { grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 16px; }
+.dinner-match > .maturity-dot { font-size: 14px; padding: 0; background: transparent; }
+.app-shell .dinner-match:not([data-maturity=ready]) button.dinner-open:not(:hover) {
+  color: var(--accent); border: 1px solid var(--accent-border); background: transparent;
+}
+.dinner-match .dinner-positions { padding-block: 10px; border-block: 1px solid var(--dinner-rule); }
+.dinner-match .pairing-result-card__body { display: block; }
+.dinner-match .pairing-result-card__feedback { display: grid; }
+.dinner-match .pairing-result-card__feedback > div { display: flex; flex-wrap: wrap; }
+.dinner-explanation { font-size: 14px; }
+.app-shell__content .wine-detail-view .wine-detail-hero {
+  padding: 0; border: 0; gap: 18px; background: none; display: grid; grid-template-columns: minmax(0,1fr);
+}
+.wine-maturity-summary {
+  border-top: 1px solid var(--dinner-rule); padding-top: 12px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px;
+  color: var(--text-h); font-size: 15px; font-weight: 500;
+}
+.wine-maturity-summary .maturity-dot { font-size: 15px; }
+.app-shell__content .wine-detail-view .wine-detail-view__back,
+.app-shell__content .wine-detail-view .wine-detail-add,
+.app-shell__content .wine-detail-view .window-details > summary {
+  background: transparent; border: none; padding: 6px 0; justify-self: start;
+  font-size: 14px; font-weight: 600; cursor: pointer; color: var(--accent);
+}
+.app-shell__content .wine-detail-view .window-details { margin-top: -10px; }
+.app-shell__content .wine-detail-view .window-details > summary { padding-block: 10px; }
+.app-shell__content .wine-detail-stock .wine-detail-section-heading {
+  display: flex; flex-direction: row; justify-content: space-between;
+  align-items: baseline; flex-wrap: wrap; gap: 4px;
+}
+.app-shell__content .wine-detail-stock .wine-detail-section-heading small { font-size: 13px; }
+.app-shell__content .wine-detail-stock .wine-detail-section-heading small + small::before { content: " · "; }
+.app-shell__content .wine-detail-stock #wine-stock-heading { font: 600 18px/1.4 var(--sans); }
+.app-shell__content .wine-detail-hero h1 { font-size: clamp(24px, 4vw, 34px); }
+.app-shell__content .wine-detail-view .wine-detail-position {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  padding: 10px;
+  gap: 8px;
+}
+.wine-detail-position__summary { flex-wrap: wrap; }
+.app-shell__content .wine-detail-position__summary h3 { font: 600 16px/1.35 var(--sans); }
+.wine-detail-position .wine-detail-position__quantity { display: flex; align-items: baseline; gap: 4px; }
+.wine-detail-position .wine-detail-position__quantity strong { font: 600 16px/1.35 var(--sans); }
+.app-shell__content .wine-detail-view .wine-detail-total { padding: 10px; min-width: 0; }
+.app-shell__content .wine-detail-view .wine-detail-total strong { font-size: 28px; }
+.app-shell__content .wine-detail-view .wine-detail-view__back { margin: 10px 0 0; }
+@media (max-width: 940px) {
+  .dinner-row { grid-template-columns: minmax(0,1fr) auto; }
+  .dinner-row .dinner-positions { grid-column: 1 / -1; border-top: 1px solid var(--dinner-rule); padding-top: 10px; }
+  .dinner-matches { grid-template-columns: minmax(0,1fr); }
+  .dinner-row > .maturity-dot { align-self: start; max-width: 135px; box-sizing: border-box; }
+}
+@media (max-width: 720px) {
+  .app-shell__toolbar { grid-template-columns: minmax(0,1fr) auto; row-gap: 0; padding-block: max(6px, env(safe-area-inset-top)) 3px; }
+  .app-shell__brand { font-size: 21px; gap: 5px; }
+  .app-shell__brand svg { width: 24px; height: 30px; }
+  .app-shell__toolbar .app-shell__household .shell-disclosure__trigger { justify-content: start; border: 0; padding: 0; background: transparent; }
+  .app-shell__toolbar .app-shell__settings .shell-disclosure__trigger { width: 44px; border: 0; padding: 0; background: none; }
+  .app-shell__settings { justify-self: end; }
+  .app-shell__settings :is(.settings-title, .shell-disclosure__chevron) { display:none; }
+  .app-shell__nav-items { display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 4px; padding: 0 14px; }
+  .app-shell__nav a { flex: 1 1 auto; padding: 8px 1px; min-width: 0; font-size: clamp(12px, 3.65vw, 15px); overflow-wrap: anywhere; }
+  .app-shell__content main:is(.inventory-view,.pairing-view,.wine-detail-view,.member-cellar) { gap: 12px; }
+  .dinner-heading { padding-top: 16px; }
+  .dinner-row { padding: 14px; gap: 10px 6px; }
+  .dinner-row > .maturity-dot { max-width: 110px; }
+  .dinner-wine small, .dinner-place span { font-size: 13px; }
+  .app-shell button.dinner-open { padding-inline: 13px; }
+  .app-shell .dinner-search button { padding-inline: 11px; }
+  .app-shell .dinner-search input { font-size: 16px; }
+  .app-shell .cellar-picker button { padding: 7px 11px; font-size: 13px; }
+  .app-shell__content main > form.pairing-builder.dinner-builder { padding: 12px; gap: 4px; }
+  .dinner-match { padding: 14px 14px 6px; gap: 5px; }
+  .dinner-match .dinner-positions { border: none; padding-block: 0; gap: 0; }
+  .dinner-match .dinner-explanation summary { padding-block: 10px; }
+  .dinner-summary { font-size: 13px; gap: 4px; }
+  .app-shell .dinner-summary button[role="switch"] { font-size: 13px; gap: 5px; }
+  .wine-maturity-summary { margin-top: 6px; }
+  .app-shell__content .wine-detail-view .wine-detail-hero { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; }
+  .app-shell__content .wine-detail-view .wine-detail-stock { padding: 10px; gap: 8px; }
+  .wine-detail-position .wine-detail-position__summary { display: block; }
+  .app-shell__content .wine-detail-view .wine-detail-position { padding: 6px; gap: 3px; }
+  .wine-detail-view .wine-detail-position .wine-detail-position__quantity { margin: 0; justify-content: start; font-size: 14px; }
+  .app-shell__content .wine-detail-view .wine-detail-position__quantity strong { font-size: 14px; }
+}
+
+.last-opening { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.last-opening > small { text-transform: uppercase; font-weight: 600; letter-spacing: .1em; }
+.last-opening .dinner-position { grid-template-columns: minmax(0,1fr) auto; font-size: 15px; }
+.last-opening__status { border-radius: 10px; padding: 10px 12px; background: #e8efdf; color: #405c2e; font-size: 14px; }
+.last-opening__status[data-pending=true] { background: #f9edd4; color: #6a4109; }
+.last-opening__others {
+  display: grid; gap: 6px; background: var(--surface); padding: 12px;
+  border: 1px solid var(--dinner-rule); border-radius: 12px;
+}
+.wine-detail-facts > summary { cursor: pointer; color: var(--accent); font-weight: 600; padding-block: 10px; }

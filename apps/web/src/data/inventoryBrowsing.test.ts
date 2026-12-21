@@ -29,7 +29,7 @@ describe("inventory browsing", () => {
   it("matches a cellar without requiring one exact location", () => {
     expect(
       matchesInventoryBrowseFilters(holding, location, {
-        cellarId: "cellar-1",
+        cellarIds: ["cellar-1"],
         locationId: null,
         search: "",
       }),
@@ -37,7 +37,7 @@ describe("inventory browsing", () => {
 
     expect(
       matchesInventoryBrowseFilters(holding, location, {
-        cellarId: "cellar-2",
+        cellarIds: ["cellar-2"],
         locationId: null,
         search: "",
       }),
@@ -47,7 +47,7 @@ describe("inventory browsing", () => {
   it("matches one exact location inside a cellar", () => {
     expect(
       matchesInventoryBrowseFilters(holding, location, {
-        cellarId: "cellar-1",
+        cellarIds: ["cellar-1"],
         locationId: "location-1",
         search: "heritage a12",
       }),
@@ -55,7 +55,7 @@ describe("inventory browsing", () => {
 
     expect(
       matchesInventoryBrowseFilters(holding, location, {
-        cellarId: "cellar-1",
+        cellarIds: ["cellar-1"],
         locationId: "location-2",
         search: "",
       }),
@@ -65,17 +65,23 @@ describe("inventory browsing", () => {
   it("searches wine, format, and cellar fields accent-insensitively", () => {
     expect(
       matchesInventoryBrowseFilters(holding, location, {
-        cellarId: null,
+        cellarIds: [],
         locationId: null,
         search: "saint emilion 75 cl main",
       }),
     ).toBe(true)
   })
 
+  it("matches the localized color and any selected cellar while respecting explicit color filters", () => {
+    const filters = { cellarIds: ["cellar-2", "cellar-1"], locationId: null, search: "rouge heritage" }
+    expect(matchesInventoryBrowseFilters(holding, location, filters, "rouge")).toBe(true)
+    expect(matchesInventoryBrowseFilters(holding, location, { ...filters, color: "white" }, "rouge")).toBe(false)
+  })
+
   it("does not match a cellar filter when location data is missing", () => {
     expect(
       matchesInventoryBrowseFilters(holding, undefined, {
-        cellarId: "cellar-1",
+        cellarIds: ["cellar-1"],
         locationId: null,
         search: "",
       }),
