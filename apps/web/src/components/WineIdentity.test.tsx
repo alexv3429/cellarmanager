@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import { LanguageContext, type LanguageContextValue } from "../i18n/LanguageContext"
 import { translate } from "../i18n/messages"
 import { WineIdentity } from "./WineIdentity"
+import { LibraryContext, emptyLibrary } from "./useLibrary"
 
 const french: LanguageContextValue = {
   language: "fr", preference: "fr", setSavedPreference: () => undefined,
@@ -64,4 +65,16 @@ describe("wine identity", () => {
     expect(white.textContent?.match(/blanc/g)).toHaveLength(1)
     expect(red.textContent).not.toBe(white.textContent)
   })
+})
+
+it("withholds borrowed characteristics when source authorization is unavailable", () => {
+  const library = { ...emptyLibrary, authorizationCurrent: false, limited: true, receipts: [], pending: 0,
+    retrying: true, failed: false, deposit: async () => {}, refresh: () => {},
+    wines: { synthetic: { version: "v1", product_id: "p", traits: { color: "white" as const, sparkling: true } } } }
+  const html = renderToStaticMarkup(<LibraryContext.Provider value={library}>
+    <WineIdentity wine={{ id: "synthetic", cuvee: "Synthetic", producer: "Maker", color: "other",
+      vintage: 2020, format_ml: 750, appellation: null, area: null }} />
+  </LibraryContext.Provider>)
+  expect(html).not.toContain('data-tint="white"')
+  expect(html).not.toContain("wine-glass__bubble")
 })

@@ -122,6 +122,31 @@ begin
   perform set_config('test.page',pg_temp.first_page()::text,true);
 end;
 $$;
+-- Explain an origin from the same complete, cellar-scoped candidate ordering.
+select ok(not has_function_privilege('anon',
+ 'public.get_dinner_pairing_with_origin(uuid,text,jsonb,text[],text,uuid[],integer,uuid)','execute'),
+ 'Anonymous clients cannot request an origin explanation');
+select ok(has_function_privilege('authenticated',
+ 'public.get_dinner_pairing_with_origin(uuid,text,jsonb,text[],text,uuid[],integer,uuid)','execute'),
+ 'A household member can request an origin explanation');
+select set_config('test.origin_fourth',public.get_dinner_pairing_with_origin(
+ 'd1000000-0000-4000-8100-000000000010','mushroom-risotto',null,null,null,
+ array['d1000000-0000-4000-8100-000000000020'::uuid],3,
+ (current_setting('test.menu')::jsonb#>>'{suggestions,3,wine_id}')::uuid)::text,true);
+select is(current_setting('test.origin_fourth')::jsonb#>>'{origin_decision,rank}','4',
+ 'A fourth-ranked origin is explained without being promoted into the first three');
+select is(current_setting('test.origin_fourth')::jsonb->'suggestions',pg_temp.menu(max_items=>3)->'suggestions',
+ 'Origin context preserves exactly the original ranked candidates and order');
+select is(public.get_dinner_pairing_with_origin(
+ 'd1000000-0000-4000-8100-000000000010','mushroom-risotto',null,null,null,
+ array['d1000000-0000-4000-8100-000000000020'::uuid],3,
+ 'd1000000-0000-4000-8200-000000000003')#>>'{origin_decision,suitable}','false',
+ 'A structurally incompatible wine is distinguished from a fourth-ranked wine');
+select is(public.get_dinner_pairing_with_origin(
+ 'd1000000-0000-4000-8100-000000000010','mushroom-risotto',null,null,null,
+ array['d1000000-0000-4000-8100-000000000020'::uuid],3,
+ 'd1000000-0000-4000-8200-000000000058')->'origin_decision','null'::jsonb,
+ 'An origin outside the selected cellar contributes no candidate or disclosure');
 select is(current_setting('test.menu')::jsonb->>'stock_wines','7','Only accessible stocked wines enter this request');
 select is(current_setting('test.menu')::jsonb->>'unavailable_profiles','1','Missing traits stay unassessed');
 select is(current_setting('test.menu')::jsonb->>'total_count','5','The sweet wine is excluded before preferences');

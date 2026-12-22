@@ -3,7 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { getWineMaturity, setHouseholdProducerWindowRule, setWineMaturityOverride, supportsThreeMilestoneManualOverrides, type WineMaturity } from "../data/wineMaturity"
+import { clearWineMaturityOverride, getWineMaturity, setHouseholdProducerWindowRule, setWineMaturityOverride, supportsThreeMilestoneManualOverrides, type WineMaturity } from "../data/wineMaturity"
 import { getProfileReviewInbox, getWineProfileReviewTargets } from "../data/profileReviews"
 import { LanguageContext } from "../i18n/LanguageContext"
 import { translate } from "../i18n/messages"
@@ -17,6 +17,7 @@ const testLibrary = { ...emptyLibrary, identity_tokens: { "wine-1": "session" },
 vi.mock("../data/wineMaturity", async (importOriginal) => ({
   ...await importOriginal<typeof import("../data/wineMaturity")>(),
   getWineMaturity: vi.fn(),
+  clearWineMaturityOverride: vi.fn(),
   setWineMaturityOverride: vi.fn(),
   setHouseholdProducerWindowRule: vi.fn(),
   supportsThreeMilestoneManualOverrides: vi.fn(),
@@ -234,6 +235,48 @@ describe("wine maturity manual window", () => {
     expect(container.textContent).toContain('Not assessed: no reviewed profile safely matches this wine yet')
     expect(container.textContent).not.toContain('Assessment is being prepared')
     expect(container.querySelector('.wine-maturity__window')).toBeNull()
+  })
+
+  it("retains only user-edited window and producer fields across a source refresh", async () => {
+    const data = maturity(null, true)
+    data.producerRules = { status: "ok", context: { producerName: "Synthetic", productName: "Cliff", appellationName: "Hills", regionName: "North", vintageYear: 2020 }, applicable: [], selected: null }
+    vi.mocked(getWineMaturity).mockResolvedValue(data)
+    const show = (authorizationCurrent: boolean) => act(async () => root.render(<LibraryContext.Provider value={{ ...testLibrary, authorizationCurrent }}><WineMaturityPanel displayedWine={shownWine} userId="user" canManageCellar householdId="household-1" isOnline wineId="wine-1" /></LibraryContext.Provider>))
+    const edit = async (selector: string, value: string) => {
+      const input = container.querySelector<HTMLInputElement>(selector)!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value)
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+      })
+    }
+    await show(true)
+    await edit('.wine-maturity__override input[name="bestStartYear"]', "2031")
+    await edit('.wine-maturity__producer-rule input[name="note"]', "Personal draft")
+    await show(false)
+    await show(true)
+    expect(container.querySelector<HTMLInputElement>('.wine-maturity__override input[name="bestStartYear"]')?.value).toBe("2031")
+    expect(container.querySelector<HTMLInputElement>('.wine-maturity__override input[name="bestEndYear"]')?.value).toBe("2035")
+    expect(container.querySelector<HTMLInputElement>('.wine-maturity__producer-rule input[name="note"]')?.value).toBe("Personal draft")
+  })
+
+  it("does not publish an old clear response after the authorization generation changes", async () => {
+    const current = maturity(null, true)
+    const stale = maturity(null, false)
+    stale.reference = { ...stale.reference!, firstTrialYear: 2043, bestStartYear: 2045, bestEndYear: 2049 }
+    vi.mocked(getWineMaturity).mockResolvedValue(current)
+    let finish!: (value: WineMaturity) => void
+    vi.mocked(clearWineMaturityOverride).mockReturnValue(new Promise(resolve => { finish = resolve }))
+    const refresh = vi.fn()
+    const show = (authorizationCurrent: boolean) => act(async () => root.render(<LibraryContext.Provider value={{ ...testLibrary, authorizationCurrent, refresh }}><WineMaturityPanel displayedWine={shownWine} userId="user" canManageCellar householdId="household-1" isOnline wineId="wine-1" /></LibraryContext.Provider>))
+    await show(true)
+    const clear = [...container.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.includes("Use shared guidance"))!
+    expect(clear).toBeTruthy()
+    await act(async () => clear.click())
+    await show(false)
+    await show(true)
+    await act(async () => finish(stale))
+    expect(container.textContent).not.toContain("2049")
+    expect(refresh).toHaveBeenCalled()
   })
 
   it("keeps a legacy personal fourth year visible and explicitly clearable", async () => {

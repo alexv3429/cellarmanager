@@ -32,6 +32,18 @@ definitions as (
   where n.nspname in ('public', 'private') and c.relkind in ('r', 'v', 'm', 'p')
     and a.attnum > 0 and not a.attisdropped
 ),
+dish_definitions as (
+  select jsonb_build_array('constraint', c.relname, k.conname, pg_get_constraintdef(k.oid),
+    k.convalidated, k.condeferrable, k.condeferred)::text as item
+  from pg_constraint k join pg_class c on c.oid=k.conrelid join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='private' and c.relname in ('dish_reference_identities','dish_reference_aliases','dish_reference_mappings')
+  union all
+  select jsonb_build_array('index', c.relname, i.relname, pg_get_indexdef(i.oid),
+    x.indisvalid, x.indisready, x.indisunique)::text
+  from pg_index x join pg_class c on c.oid=x.indrelid join pg_class i on i.oid=x.indexrelid
+  join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='private' and c.relname in ('dish_reference_identities','dish_reference_aliases','dish_reference_mappings')
+),
 published as (
   select t.tablename, jsonb_agg(a.col order by a.col) as cols
   from pg_publication_tables t join pg_publication p on t.pubname = p.pubname
@@ -73,6 +85,8 @@ select
       and pg_catalog.has_schema_privilege('service_role', 'public', 'usage')) as "workerRoutines",
   (select encode(sha256(convert_to(string_agg(item, E'\n' order by item collate "C"), 'UTF8')), 'hex')
     from definitions) as "definitionHash",
+  (select encode(sha256(convert_to(coalesce(string_agg(item, E'\n' order by item collate "C"),''), 'UTF8')), 'hex')
+    from dish_definitions) as "dishDefinitionHash",
   (select jsonb_object_agg(tablename, cols) from published) as published,
   exists (
     select 1 from pg_replication_slots s join pg_stat_replication a on a.pid = s.active_pid

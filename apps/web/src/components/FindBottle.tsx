@@ -29,12 +29,18 @@ type Result = { key: object; page?: DirectoryPage; failed?: boolean }
 // First results can render immediately. Absence and variant choice require a complete answer.
 function useDirectory(householdId: string, query: string, online: boolean, vintage: number | null) {
   // Typing the same search after reconnecting starts a new reading too.
-  const { version } = useLibrary()
-  const key = useMemo(() => ({ householdId, query, vintage, online, version }), [householdId, query, vintage, online, version])
+  const { version, authorizationCurrent, limited } = useLibrary()
+  const available = online && authorizationCurrent !== false && !limited
+  const [rightsSession, setRightsSession] = useState({ available, epoch: 0 })
+  if (rightsSession.available !== available) {
+    setRightsSession({ available, epoch: rightsSession.epoch + (available ? 1 : 0) })
+  }
+  const key = useMemo(() => ({ householdId, query, vintage, available, version, epoch: rightsSession.epoch }),
+    [householdId, query, vintage, available, version, rightsSession.epoch])
   const [result, setResult] = useState<Result>()
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!online || query.length < 2) return
+    if (!available || query.length < 2) return
     let cancelled = false
     const timer = window.setTimeout(async () => {
       let page: DirectoryPage | undefined
@@ -50,10 +56,10 @@ function useDirectory(householdId: string, query: string, online: boolean, vinta
       }
     }, 140)
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [key, householdId, query, online, vintage, retry])
+  }, [key, householdId, query, available, vintage, retry])
   return {
-    generation: version,
-    ...((result?.key === key && online) ? result : {}),
+    generation: available ? version : "",
+    ...((result?.key === key && available) ? result : {}),
     again: () => { setResult(undefined); setRetry(current => current + 1) },
   }
 }
@@ -71,6 +77,7 @@ export function FindBottle(props: Props) {
   const query = cleanWineText(text)
   const [limit, setLimit] = useState(8)
   const [entry, setEntry] = useState<Entry>()
+  const [quantity, setQuantity] = useState("1")
   const search = useRef<HTMLInputElement>(null)
   useEffect(() => { if (!entry) search.current?.focus() }, [entry])
   const index = useMemo(() => bottleIndex(wines, householdId), [wines, householdId])
@@ -85,10 +92,12 @@ export function FindBottle(props: Props) {
     item.kind === "product" && item.wine.product_id === entry.wine.product_id &&
     item.wine.version === entry.wine.version)
   const current: Entry | undefined = recheck
-    ? verified || (entry.generation && !directory.generation ? { kind: "label", text: query } : { ...entry, incomplete: true })
+    ? verified || (entry.incomplete && entry.generation === directory.generation && !directory.page?.complete
+      ? entry : { kind: "label", text: "" })
     : entry
-  if (current) return <BottleEntry {...props} entry={current} query={query}
-    onBack={() => setEntry(undefined)} onDone={() => { setEntry(undefined); setText("") }} />
+  if (current) return <BottleEntry {...props} key={current.kind} entry={current} query={query}
+    quantity={quantity} setQuantity={setQuantity}
+    onBack={() => setEntry(undefined)} onDone={() => { setEntry(undefined); setText(""); setQuantity("1") }} />
   const incomplete = !directory.page?.complete
   return <div className="bottle-finder">
     <input type="search" ref={search} value={text} autoComplete="off" maxLength={120}
@@ -127,7 +136,7 @@ export function FindBottle(props: Props) {
 }
 
 function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online, disabled,
-  locations, locationId, onLocation, onStore }: Props & { entry: Entry; query: string; onBack: () => void; onDone: () => void }) {
+  locations, locationId, onLocation, onStore, quantity, setQuantity }: Props & { entry: Entry; query: string; onBack: () => void; onDone: () => void; quantity: string; setQuantity: (value: string) => void }) {
   const { t } = useLanguage()
   const product = entry.kind === "product" ? entry : null
   const personal = entry.kind === "private" ? entry.wine : null
@@ -138,7 +147,7 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
     singleValue(product.variants.map(item => item.vintage))) ?? ""))
   const vintage = year ? Number(year) : null
   const validYear = !year || (/^\d{4}$/u.test(year) && Number(year) >= 1800 && Number(year) <= 2200)
-  const [quantity, setQuantity] = useState("1")
+  const [privateLabel, setPrivateLabel] = useState(entry.kind === "label" ? entry.text : "")
   const [volume, setVolume] = useState<string>()
   const [color, setColor] = useState("")
   const [target, setTarget] = useState("")
@@ -155,7 +164,7 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
   const formatMl = Math.round(Number(format) * 10)
   const { edition, colors, color: tint, undocumented, nonProduced } = bottleVariant(editions, formatMl, color)
   const samePrivate = personal && personal.vintage === vintage && personal.format_ml === formatMl
-  const label = entry.kind === "label" ? entry.text : entry.wine.cuvee
+  const label = entry.kind === "label" ? privateLabel.trim() : entry.wine.cuvee
   const base = product?.wine ?? personal
   // Never carry historical classification, producer name, colour or region across a year change.
   const source = edition ?? (samePrivate ? personal : null)
@@ -173,7 +182,7 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
   const uncertain = entry.kind === "label" || !!unavailable || nonProduced || needsDate || !!conflict ||
     (!!product && (!edition || (colors.length > 1 && !tint))) || (matches.length > 1 && !existing) ||
     (!!personal && (!samePrivate || !existing))
-  const valid = !disabled && validYear && formatMl > 0 && formatMl <= 2147483647 && !!locationId &&
+  const valid = !disabled && !!label && validYear && formatMl > 0 && formatMl <= 2147483647 && !!locationId &&
     Number.isInteger(Number(quantity)) && Number(quantity) > 0 && Number(quantity) <= 2147483647
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -205,6 +214,8 @@ function BottleEntry({ entry, query, onBack, onDone, wines, householdId, online,
       <button type="button" className="button-secondary" onClick={onBack}>{t("Change")}</button>
     </div>
     <div className="bottle-fields">
+      {entry.kind === "label" && !entry.text && <label>{t("Wine name")}<input name="privateLabel" required value={privateLabel}
+        onChange={event => setPrivateLabel(event.target.value)} /></label>}
       <label>{t("Vintage")}<input name="vintage" inputMode="numeric" placeholder={t("Optional")}
         value={year} list="bottle-years" onChange={event => {
           setYear(event.target.value); setColor(""); setTarget(""); setNonVintage(false)

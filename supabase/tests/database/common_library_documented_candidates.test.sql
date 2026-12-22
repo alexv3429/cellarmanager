@@ -38,7 +38,7 @@ select set_config('test.candidate_profile',(public.import_drinking_window_profil
  "pairing_profiles":[{"cuvee_id":"supported","scope":"style_de_cuvee","confidence":"low",
    "hypothesis_basis":"structural_inference_not_directly_tasted","source_ids":["source"],
    "service":{"temperature_c":[12,14],"young_aeration_minutes":[10,20]},
-   "pairings":[{"dish_key":"poisson_grille","rationale":"A synthetic combination.","source_ids":["source"]}]}],
+   "pairings":[{"dish_key":"poisson_grille","strength":"possible","rationale":"A synthetic combination.","source_ids":["source"]}]}],
  "sources":[{"id":"source","title":"Synthetic documentary source","url":"https://example.test/meridian"},
    {"id":"bad","title":"Unsupported source","url":"http://example.test/insecure"}]}
  $json$::jsonb)->>'id'),true);
@@ -74,7 +74,8 @@ select is((select count(*)::integer from private.common_library_cuvee_guidance_i
  'Both guidance facts retain their authorized editorial provenance');
 insert into public.households(id,name) values('fb994500-0000-4000-8000-000000000011','Synthetic cellar');
 insert into public.household_members(household_id,user_id,role)
- values('fb994500-0000-4000-8000-000000000011','fb994500-0000-4000-8000-000000000001','owner');
+ values('fb994500-0000-4000-8000-000000000011','fb994500-0000-4000-8000-000000000001','owner'),
+ ('fb994500-0000-4000-8000-000000000011','fb994500-0000-4000-8000-000000000002','member');
 insert into public.wines(id,household_id,producer,cuvee,vintage,color,area,appellation,format_ml,wine_reference_type,wine_reference_id)
  select 'fb994500-0000-4000-8000-000000000012','fb994500-0000-4000-8000-000000000011',
   'Domaine Synthetic Meridian','Synthetic Comet',2021,'red','Synthetic Meridian Valley','Synthetic Meridian Cru',750,
@@ -84,6 +85,26 @@ select is(private.common_library_editorial_guidance_uncached('fb994500-0000-4000
  'product','The wine receives cuvée-specific service without needing a vintage window');
 select is(private.common_library_editorial_guidance_uncached('fb994500-0000-4000-8000-000000000012','pairing')#>>'{0,status}',
  'editorial_estimate','Cuvée pairing advice remains labelled as an editorial estimate');
+set local request.jwt.claim.sub='fb994500-0000-4000-8000-000000000002'; set local role authenticated;
+select is((select count(*) from jsonb_array_elements(public.get_wine_dish_references('fb994500-0000-4000-8000-000000000012')) x
+ where x->>'polarity'='positive' and x->'source_names' @> '[{"language":"fr","text":"poisson grille"}]'::jsonb),1::bigint,
+ 'An ordinary member can recover the exact structured shared item without reupload');
+select ok((select bool_and(evidence#>>'{0,sources,0,url}' is null)
+ from jsonb_to_recordset(public.get_wine_dish_references('fb994500-0000-4000-8000-000000000012')) x(evidence jsonb)),
+ 'Owned editorial attribution does not disclose unverified source URLs');
+reset role;
+create temp table saved_dish_share as select s.* from private.common_library_editorial_shares s
+ join private.common_library_cuvee_guidance_imports i on i.revision_id=s.revision_id and i.exchange_id=s.exchange_id
+ where i.exchange_id=current_setting('test.candidate_profile')::uuid and i.category='pairing';
+update private.common_library_editorial_shares s set content_sha256=repeat('0',64) from saved_dish_share a
+ where s.revision_id=a.revision_id and s.exchange_id=a.exchange_id;
+set local role authenticated;
+select is(jsonb_array_length(public.get_wine_dish_references('fb994500-0000-4000-8000-000000000012')),0,
+ 'A stale shared revision cannot lend a structured item');
+reset role;
+update private.common_library_editorial_shares s set content_sha256=a.content_sha256 from saved_dish_share a
+ where s.revision_id=a.revision_id and s.exchange_id=a.exchange_id;
+set local request.jwt.claim.sub='fb994500-0000-4000-8000-000000000001';
 select is((private.common_library_effective_pairing_traits('fb994500-0000-4000-8000-000000000012','{}'::jsonb)->>'body')::numeric,
  4::numeric,'The pairing scorer receives the cuvée structure without a vintage window');
 set local role authenticated;

@@ -152,12 +152,19 @@ function PersonalGuidance({
 }: WinePersonalGuidancePanelProps) {
   const { language, t } = useLanguage()
   const library = useLibrary()
+  const sourceCurrent = library.authorizationCurrent !== false && !library.limited
+  const [sourceSession, setSourceSession] = useState({ current: sourceCurrent, epoch: 0 })
+  if (sourceSession.current !== sourceCurrent) {
+    setSourceSession({ current: sourceCurrent, epoch: sourceSession.epoch + (sourceCurrent ? 1 : 0) })
+  }
   const { invalidate } = useMaturitySnapshot(householdId, userId)
-  const version = JSON.stringify([library.wines[wineId]?.version, library.maturity_versions?.[wineId], library.identity_tokens?.[wineId]])
+  const version = JSON.stringify([library.version, library.pairing_version, library.wines[wineId]?.version,
+    library.maturity_versions?.[wineId], library.identity_tokens?.[wineId]])
   const revision = useMaturityRevision()
-  const identity = identityKey === null ? null : JSON.stringify([identityKey, version, revision])
+  const identity = identityKey === null ? null : JSON.stringify([identityKey, version, revision, sourceSession.epoch])
   const [loaded, setLoaded] = useState<{ data: WinePersonalGuidance; identity: string | null; identityKey: string | null } | null>(null)
   const [refresh, reload] = useState(0)
+  const [servingDraft, setServingDraft] = useState<{ scope: string; fields: Record<string, string> } | null>(null)
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [draftIdentity, setDraftIdentity] = useState<string | null>(null)
   const wineIdentity = displayedWine ? JSON.stringify([displayedWine.id, displayedWine.producer, displayedWine.cuvee,
@@ -165,6 +172,8 @@ function PersonalGuidance({
     displayedWine.appellation, displayedWine.area, displayedWine.classification, displayedWine.wine_reference_type,
     displayedWine.wine_reference_id, displayedWine.country, displayedWine.vineyard, displayedWine.grape_composition,
     displayedWine.alcohol_percent, displayedWine.merged_into_wine_id]) : wineId
+  const servingScope = JSON.stringify([userId, householdId, wineId, wineIdentity, library.identity_tokens?.[wineId]])
+  const servingFields = servingDraft?.scope === servingScope ? servingDraft.fields : {}
   const permissionEpoch = useRef(0)
   const deniedSession = useRef(false)
   const currentVersion = identity !== null && loaded?.identity === identity
@@ -174,7 +183,7 @@ function PersonalGuidance({
   const activeVersion = useRef(identity)
   useLayoutEffect(() => { activeVersion.current = identity }, [identity])
   const [finished, setFinished] = useState<{ identity: string | null; refresh: number; failure?: string }>()
-  const isLoading = isOnline && (finished?.refresh !== refresh || finished.identity !== identity)
+  const isLoading = isOnline && sourceCurrent && (finished?.refresh !== refresh || finished.identity !== identity)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -185,7 +194,7 @@ function PersonalGuidance({
     useState<WineObservationType>("tasting")
 
   useEffect(() => {
-    if (!isOnline || identity === null) return
+    if (!isOnline || !sourceCurrent || identity === null) return
     let cancelled = false
     const epoch = permissionEpoch.current
     void getWinePersonalGuidance(wineId)
@@ -207,7 +216,7 @@ function PersonalGuidance({
     return () => {
       cancelled = true
     }
-  }, [isOnline, wineId, identity, identityKey, refresh])
+  }, [isOnline, sourceCurrent, wineId, identity, identityKey, refresh])
 
   function deny(error: unknown) {
     if (!accessDenied(error)) return
@@ -218,6 +227,7 @@ function PersonalGuidance({
       library.refresh()
     }
     setLoaded(null)
+    setServingDraft(null)
     setDraft({})
     setDraftIdentity(null)
     setEditingObservation(null)
@@ -346,7 +356,7 @@ function PersonalGuidance({
 
   async function submitServingOverride(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canManageCellar) return
+    if (!canManageCellar || !sourceCurrent) return
     if (!isOnline) {
       return
     }
@@ -370,6 +380,7 @@ function PersonalGuidance({
           wineId,
         }), epoch,
       )) return
+      setServingDraft(null)
       setMessage(t("Your serving guidance now takes priority over the estimate."))
     } catch (caughtError: unknown) {
       deny(caughtError)
@@ -395,6 +406,7 @@ function PersonalGuidance({
     try {
       if (!current || !result?.wineIdentityToken || !matchesDisplayedWine(displayedWine, result.wineIdentity, result.wineEditToken, library.identity_tokens?.[wineId])) throw new Error("Current wine identity is unavailable. Refresh before saving.")
       if (!setResult(await clearWineServingOverride(wineId, undefined, result.wineIdentityToken), epoch)) return
+      setServingDraft(null)
       setMessage(t("The reviewed serving estimate is active again."))
     } catch (caughtError: unknown) {
       deny(caughtError)
@@ -408,20 +420,20 @@ function PersonalGuidance({
     }
   }
 
-  const model = current ? result?.serving.model ?? null : null
+  const model = current && sourceCurrent ? result?.serving.model ?? null : null
   const override = current ? result?.serving.override ?? null : null
   const serving = override ?? model
-  const serviceCandidates = referenceKnowledge.filter((item) => item.service && !item.provisionalIdentity)
+  const serviceCandidates = (sourceCurrent ? referenceKnowledge : []).filter((item) => item.service && !item.provisionalIdentity)
   const uniqueServices = new Map(serviceCandidates.map((item) => [JSON.stringify(item.service), item]))
   const editorialService = current && !override && uniqueServices.size === 1 ? [...uniqueServices.values()][0] : null
-  const editorialPairings = current ? referenceKnowledge.filter((item) => item.dishKey && !item.provisionalIdentity) : []
-  const sharedService = current && !override ? result?.editorialGuidance?.service ?? [] : []
-  const sharedPairing = current ? result?.editorialGuidance?.pairing ?? [] : []
+  const editorialPairings = current && sourceCurrent ? referenceKnowledge.filter((item) => item.dishKey && !item.provisionalIdentity) : []
+  const sharedService = current && sourceCurrent && !override ? result?.editorialGuidance?.service ?? [] : []
+  const sharedPairing = current && sourceCurrent ? result?.editorialGuidance?.pairing ?? [] : []
   const dishLabels: Record<string, string> = { aperitif: "Aperitif", beef_roast: "Roast beef", beef_stew: "Beef stew",
     charcuterie: "Charcuterie", duck_breast: "Duck breast", game_roast: "Roast game", grilled_vegetables: "Grilled vegetables",
     hard_cheese: "Hard cheese", lamb_herbs: "Lamb with herbs", mushroom_dish: "Mushrooms", pork_roast: "Roast pork",
     poultry_roast: "Roast poultry", veal_roast: "Roast veal", white_fish_butter: "White fish with butter" }
-  const documentaryAdvice = current ? referenceKnowledge.filter((item) =>
+  const documentaryAdvice = current && sourceCurrent ? referenceKnowledge.filter((item) =>
     ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase()) &&
     ![...sharedService, ...sharedPairing].some((advice) => advice.text === item.text)) : []
   const observationFormOpen = isAddingObservation || editingObservation !== null
@@ -582,14 +594,20 @@ function PersonalGuidance({
               </Notice>
             )}
 
-            {canManageCellar ? <details className="wine-serving__override" key={override?.updatedAt ?? "model"}>
+            {canManageCellar ? <details className="wine-serving__override" key={JSON.stringify([servingScope, override?.updatedAt, sourceCurrent, sourceSession.epoch, override ? null : model])}>
               <summary>
                 {override ? t("Edit your serving guidance") : t("Adjust serving guidance")}
               </summary>
               <p>{t("Your values take priority for this household; the reviewed estimate remains unchanged.")}</p>
-              <form onSubmit={(event) => void submitServingOverride(event)}>
+              <form onSubmit={(event) => void submitServingOverride(event)} onChange={(event) => {
+                const target = event.nativeEvent.target
+                if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) return
+                if (!target.name) return
+                setServingDraft((previous) => ({ scope: servingScope,
+                  fields: { ...(previous?.scope === servingScope ? previous.fields : {}), [target.name]: target.value } }))
+              }}>
                 <label>{t("Minimum temperature (°C)")}<input
-                    defaultValue={serving?.temperatureMinC ?? 12}
+                    defaultValue={servingFields.temperatureMinC ?? serving?.temperatureMinC ?? 12}
                     max="30"
                     min="0"
                     name="temperatureMinC"
@@ -599,7 +617,7 @@ function PersonalGuidance({
                   />
                 </label>
                 <label>{t("Maximum temperature (°C)")}<input
-                    defaultValue={serving?.temperatureMaxC ?? 16}
+                    defaultValue={servingFields.temperatureMaxC ?? serving?.temperatureMaxC ?? 16}
                     max="30"
                     min="0"
                     name="temperatureMaxC"
@@ -609,7 +627,7 @@ function PersonalGuidance({
                   />
                 </label>
                 <label>{t("Minimum aeration (minutes)")}<input
-                    defaultValue={serving?.aerationMinMinutes ?? 0}
+                    defaultValue={servingFields.aerationMinMinutes ?? serving?.aerationMinMinutes ?? 0}
                     max="360"
                     min="0"
                     name="aerationMinMinutes"
@@ -619,7 +637,7 @@ function PersonalGuidance({
                   />
                 </label>
                 <label>{t("Maximum aeration (minutes)")}<input
-                    defaultValue={serving?.aerationMaxMinutes ?? 15}
+                    defaultValue={servingFields.aerationMaxMinutes ?? serving?.aerationMaxMinutes ?? 15}
                     max="360"
                     min="0"
                     name="aerationMaxMinutes"
@@ -628,7 +646,7 @@ function PersonalGuidance({
                     type="number"
                   />
                 </label>
-                <label>{t("Handling")}<select defaultValue={serving?.method ?? "none"} name="method">
+                <label>{t("Handling")}<select defaultValue={servingFields.method ?? serving?.method ?? "none"} name="method">
                     {SERVING_METHODS.map((method) => (
                       <option key={method.value} value={method.value}>
                         {t(method.label)}
@@ -637,7 +655,7 @@ function PersonalGuidance({
                   </select>
                 </label>
                 <label className="wine-serving__override-note">{t("Note (optional)")}<textarea
-                    defaultValue={override?.note ?? ""}
+                    defaultValue={servingFields.note ?? override?.note ?? ""}
                     maxLength={2000}
                     name="note"
                     placeholder={t("For example: producer recommended one hour in a carafe")}
@@ -645,7 +663,7 @@ function PersonalGuidance({
                   />
                 </label>
                 <div>
-                  <button disabled={busyAction !== null} type="submit">
+                  <button disabled={!sourceCurrent || busyAction !== null} type="submit">
                     {busyAction === "serving" ? t("Saving…") : t("Save my guidance")}
                   </button>
                   {override ? (

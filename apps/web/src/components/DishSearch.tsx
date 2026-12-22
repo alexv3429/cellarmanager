@@ -35,7 +35,6 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
   const close = () => { setExpanded(false); setIndex(-1) }
   const choose = (dish: PairingDishProfile) => {
     close()
-    onQueryChange("")
     onSelect(dish)
   }
 

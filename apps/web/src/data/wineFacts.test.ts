@@ -288,6 +288,24 @@ describe("wine facts", () => {
     )
   })
 
+  it.each([{ grapes: ["Synthetic cultivar"] }, { grapes: [{ name: "Synthetic cultivar" }] }, { grapes: [{ name: "Synthetic cultivar", percentage: null }] }])(
+    "accepts historical and optional-percentage researched suggestions without guessing a percentage: %j", async ({ grapes }) => {
+      const rpc = vi.fn().mockImplementation(async (name: string) => ({ error: null, data:
+        name === "get_researched_wine_fact_suggestions" ? { status: "available", reason: null, sources: [{ kind: "reviewed-web", name: "Synthetic source", reviewed_at: "2030-01-01" }],
+          values: { grape_composition: grapes } } : { status: "unavailable", reason: null, sources: [], values: null } }))
+      const result = await getWineFactSuggestions("synthetic-wine", { rpc })
+      expect(result.values?.grapeComposition).toEqual([{ name: "Synthetic cultivar", percentage: null }])
+    })
+
+  it("rejects malformed suggested grapes and keeps household facts strict", async () => {
+    const rpc = vi.fn().mockImplementation(async (name: string) => ({ error: null, data:
+      name === "get_researched_wine_fact_suggestions" ? { status: "available", reason: null, sources: [{ kind: "reviewed-web", name: "Synthetic source", reviewed_at: "2030-01-01" }],
+        values: { grape_composition: [{ name: "Synthetic cultivar", percentage: -1 }] } }
+        : { status: "unavailable", reason: null, sources: [], values: null } }))
+    await expect(getWineFactSuggestions("synthetic-wine", { rpc })).rejects.toThrow("invalid percentage")
+    expect(() => parseWineFacts({ grape_composition: ["Synthetic cultivar"] })).toThrow("must be an object")
+  })
+
   it("sends only the bounded rich-facts RPC contract", async () => {
     const rpc = vi.fn().mockResolvedValue({ error: null })
 

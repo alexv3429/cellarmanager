@@ -193,7 +193,9 @@ export function useMaturityOverview(
   householdId: string, isOnline: boolean, userId?: string, stock: InventoryInputs = {},
 ) {
   const { inputs } = useMaturityWines(householdId, userId, stock, isOnline)
-  const { identity_tokens: identityTokens } = useLibrary()
+  const library = useLibrary()
+  const { identity_tokens: identityTokens } = library
+  const sourcesCurrent = isOnline && library.authorizationCurrent !== false && !library.limited
   const currentInputs = useRef({ wines: stock.wines, identityTokens })
   currentInputs.current = { wines: stock.wines, identityTokens }
   const version = useMemo(() => stock.isLoading || [...inputs.values()].includes(null)
@@ -203,8 +205,8 @@ export function useMaturityOverview(
   const refresh = useCallback(() => setRevision((value) => value + 1), [])
   const date = useMaturityDate()
   const settings = useMaturityRevision()
-  const request = useMemo(() => ({ householdId, userId, isOnline, revision, date, settings, version }),
-    [householdId, userId, isOnline, revision, date, settings, version])
+  const request = useMemo(() => ({ householdId, userId, isOnline: sourcesCurrent, revision, date, settings, version }),
+    [householdId, userId, sourcesCurrent, revision, date, settings, version])
   const [resolved, setResolved] = useState<{
     request: typeof request
     rows: Map<string, MaturityOverviewItem> | null
@@ -239,7 +241,7 @@ export function useMaturityOverview(
   const current = resolved?.request === request ? resolved : null
   const rows = current?.rows
   const visible = useMemo(() => {
-    if (!isOnline) return new Map([...cached].filter(([, item]) => item.offlineAllowed === true))
+    if (!sourcesCurrent) return new Map([...cached].filter(([, item]) => item.offlineAllowed === true))
     if (!current) return cached
     if (!rows) return empty
     if (!shared) return rows
@@ -247,11 +249,11 @@ export function useMaturityOverview(
     const result = new Map(cached)
     for (const [id, row] of rows) if (!row.asOfDate && !result.has(id)) result.set(id, row)
     return result
-  }, [cached, isOnline, current, rows, shared])
+  }, [cached, sourcesCurrent, current, rows, shared])
   return {
     maturityByWineId: visible,
-    loading: isOnline && current === null && !visible.size,
-    error: isOnline && current?.rows === null,
+    loading: sourcesCurrent && current === null && !visible.size,
+    error: sourcesCurrent && current?.rows === null,
     refresh,
   }
 }

@@ -119,6 +119,7 @@ describe("one session decision across dinner, detail and inventory", () => {
     rpc.mockImplementation(async (name: string) => ({
       data: name === "library_session" ? {
         version: active.state,
+        server_time: "2031-02-01T10:00:00Z", source_deadline: "2031-02-02T00:00:00Z",
         wines: { [wineId]: { version: source === "link" ? active.state : "unchanged", product_id: "foam", traits: { color: wine.color } } },
         maturity_versions: { [wineId]: source === "advice" ? active.state : "unchanged" },
       } : [],

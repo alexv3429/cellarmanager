@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { formatLocalizedDate } from "../i18n/formatting"
 import { useLanguage } from "../i18n/useLanguage"
+import { useLibrary } from "./useLibrary"
 import {
   SnapshotContext, emptySnapshot, maturityLabel, maturitySourceLabel, useMaturityDate, useMaturitySnapshot,
   type Decision, type Snapshot,
@@ -63,11 +64,13 @@ export function WineMaturitySummary({ householdId, userId, wineId, isOnline }: {
 }) {
   const { t } = useLanguage()
   const cached = useMaturitySnapshot(householdId, userId).cached.get(wineId)
-  const item = isOnline || cached?.offlineAllowed === true ? cached : undefined
+  const library = useLibrary()
+  const sourcesCurrent = isOnline && library.authorizationCurrent !== false && !library.limited
+  const item = sourcesCurrent || cached?.offlineAllowed === true ? cached : undefined
   const start = item?.bestStartYear
   const end = item?.bestEndYear
   return <div className="wine-maturity-summary">
-    <MaturityBadge item={item} isOnline={isOnline} />
+    <MaturityBadge item={item} isOnline={sourcesCurrent} />
     {start != null && end != null && <span>
       {t(item?.effectiveSource === "manual" ? "Manual optimum" : "Estimated optimum")}{" "}
       {start === end ? start : `${start}–${end}`}
@@ -83,7 +86,9 @@ export function MaturityBadge({ item, isOnline = true, loading, error, dinner }:
   dinner?: boolean
 }) {
   const { language, t } = useLanguage()
-  const row = loading || error || (!isOnline && (!item?.asOfDate || item.offlineAllowed !== true)) ? undefined : item
+  const library = useLibrary()
+  const sourcesCurrent = isOnline && library.authorizationCurrent !== false && !library.limited
+  const row = loading || error || (!sourcesCurrent && (!item?.asOfDate || item.offlineAllowed !== true)) ? undefined : item
   const state = row?.state ?? (row ? "unknown" : "pending")
   const label = t(maturityLabel(row, dinner))
   const source = maturitySourceLabel(row?.effectiveSource)
@@ -93,7 +98,7 @@ export function MaturityBadge({ item, isOnline = true, loading, error, dinner }:
   return <span className={`maturity-dot maturity-dot--${state}`} title={description}
     data-source={row?.effectiveSource} data-as-of={row?.asOfDate}>
     {label}
-    {!isOnline && row?.asOfDate ? <time dateTime={row.asOfDate}>
+    {!sourcesCurrent && row?.asOfDate ? <time dateTime={row.asOfDate}>
       {formatLocalizedDate(`${row.asOfDate}T12:00:00`, language)}
     </time> : null}
   </span>

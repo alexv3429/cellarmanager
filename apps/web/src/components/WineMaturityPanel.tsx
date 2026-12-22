@@ -212,7 +212,20 @@ function MaturityDetails({
 }: WineMaturityPanelProps & { date: string }) {
   const { language, t } = useLanguage()
   const library = useLibrary()
+  const sourcesCurrent = isOnline && library.authorizationCurrent !== false && !library.limited
+  const [sourceSession, setSourceSession] = useState({ current: sourcesCurrent, epoch: 0 })
+  if (sourceSession.current !== sourcesCurrent) {
+    setSourceSession({ current: sourcesCurrent, epoch: sourceSession.epoch + (sourcesCurrent ? 1 : 0) })
+  }
   const sessionIdentityToken = library.identity_tokens?.[wineId]
+  const draftScope = JSON.stringify([userId, householdId, wineId, displayedWine, sessionIdentityToken])
+  const [windowDraft, setWindowDraft] = useState<{ scope: string; fields: Record<string, string> } | null>(null)
+  const [producerDraft, setProducerDraft] = useState<{ scope: string; fields: Record<string, string> } | null>(null)
+  const windowFields = windowDraft?.scope === draftScope ? windowDraft.fields : {}
+  const producerFields = producerDraft?.scope === draftScope ? producerDraft.fields : {}
+  const contextKey = JSON.stringify([draftScope, sourceSession.epoch])
+  const currentContext = useRef({ key: contextKey, allowed: sourcesCurrent })
+  useLayoutEffect(() => { currentContext.current = { key: contextKey, allowed: sourcesCurrent } }, [contextKey, sourcesCurrent])
   const { cached, shared, beginRead, rememberWine, forget, rejectRead, invalidate } = useMaturitySnapshot(householdId, userId)
   // An edit can finish after this panel has been replaced. Its response must
   // not obtain a new read ticket for a different version of the same wine.
@@ -221,9 +234,10 @@ function MaturityDetails({
     activePanel.current = true
     return () => { activePanel.current = false }
   }, [])
-  const [details, setDetails] = useState<WineMaturity | null>(null)
+  const [detailsRecord, setDetailsRecord] = useState<{ value: WineMaturity; epoch: number } | null>(null)
+  const details = sourcesCurrent && detailsRecord?.epoch === sourceSession.epoch ? detailsRecord.value : null
   const stored = cached.get(wineId)
-  const latest = isOnline || stored?.offlineAllowed === true ? stored : undefined
+  const latest = sourcesCurrent || stored?.offlineAllowed === true ? stored : undefined
   const row = details?.effectiveMaturity
   // Details include source explanations and placement. Do not mix those
   // with a different decision from a newer pairing or overview.
@@ -246,21 +260,33 @@ function MaturityDetails({
   >([])
   const [reviewTarget, setReviewTarget] = useState<IssueReviewTarget | null>(null)
 
+  function continuationIsCurrent(stamp: string) {
+    if (!activePanel.current) return false
+    if (!currentContext.current.allowed || currentContext.current.key !== stamp) {
+      library.refresh()
+      return false
+    }
+    return true
+  }
+
   const accept = useCallback((next: WineMaturity, ticket: number) => {
     if (next.wineId !== wineId || (displayedWine && !matchesDisplayedWine(displayedWine, next.wineIdentity, next.wineEditToken, sessionIdentityToken))) {
       forget([wineId], ticket)
       throw new Error("Invalid maturity response: mismatched wine")
     }
     if (next.effectiveMaturity) rememberWine(next.effectiveMaturity, ticket)
-    setDetails(next)
-  }, [rememberWine, forget, wineId, displayedWine, sessionIdentityToken])
+    setDetailsRecord({ value: next, epoch: sourceSession.epoch })
+  }, [rememberWine, forget, wineId, displayedWine, sessionIdentityToken, sourceSession.epoch])
 
-  async function reloadAfterChange() {
-    if (!activePanel.current) return
+  async function reloadAfterChange(stamp: string) {
+    if (!continuationIsCurrent(stamp)) return false
     invalidate()
-    setDetails(null)
+    setDetailsRecord(null)
     const ticket = beginRead()
-    accept(await getWineMaturity(wineId), ticket)
+    const fresh = await getWineMaturity(wineId)
+    if (!continuationIsCurrent(stamp)) return false
+    accept(fresh, ticket)
+    return true
   }
 
   useEffect(() => {
@@ -273,7 +299,7 @@ function MaturityDetails({
   }, [canManageCellar, isOnline])
 
   useEffect(() => {
-    if (!isOnline) return
+    if (!sourcesCurrent) return
 
     let cancelled = false
     const ticket = beginRead()
@@ -288,7 +314,7 @@ function MaturityDetails({
       .catch((error: unknown) => {
         if (!cancelled) {
           rejectRead(error, ticket)
-          setDetails(null)
+          setDetailsRecord(null)
           setError(t("Maturity guidance is temporarily unavailable."))
         }
       })
@@ -301,7 +327,7 @@ function MaturityDetails({
     return () => {
       cancelled = true
     }
-  }, [isOnline, wineId, accept, beginRead, rejectRead, t, stockVersion])
+  }, [sourcesCurrent, wineId, accept, beginRead, rejectRead, t, stockVersion])
 
   useEffect(() => {
     if (!isOnline) return
@@ -342,9 +368,12 @@ function MaturityDetails({
     setError(null)
     setMessage(null)
 
+    const stamp = contextKey
     try {
       const ticket = beginRead()
-      accept(await reviewWineMaturity(projectionId, verdict, ""), ticket)
+      const next = await reviewWineMaturity(projectionId, verdict, "")
+      if (!continuationIsCurrent(stamp)) return
+      accept(next, ticket)
       setMessage(t("Your review was saved for this model result."))
     } catch (caughtError: unknown) {
       setError(
@@ -374,6 +403,7 @@ function MaturityDetails({
     setBusyAction("override")
     setError(null)
     setMessage(null)
+    const stamp = contextKey
 
     try {
       if (!result?.wineIdentityToken || !matchesDisplayedWine(displayedWine, result.wineIdentity, result.wineEditToken, library.identity_tokens?.[wineId])) throw new Error("Current wine identity is unavailable. Refresh before saving.")
@@ -392,9 +422,10 @@ function MaturityDetails({
         undefined,
         result.wineIdentityToken,
       )
-      if (!activePanel.current) return
+      if (!continuationIsCurrent(stamp)) return
       invalidate()
       accept(next, beginRead())
+      setWindowDraft(null)
       setMessage(t("Your manual window now takes priority."))
     } catch (caughtError: unknown) {
       setError(
@@ -416,13 +447,15 @@ function MaturityDetails({
     setBusyAction("clear-override")
     setError(null)
     setMessage(null)
+    const stamp = contextKey
 
     try {
       if (!result?.wineIdentityToken || !matchesDisplayedWine(displayedWine, result.wineIdentity, result.wineEditToken, library.identity_tokens?.[wineId])) throw new Error("Current wine identity is unavailable. Refresh before saving.")
       const next = await clearWineMaturityOverride(wineId, undefined, result.wineIdentityToken)
-      if (!activePanel.current) return
+      if (!continuationIsCurrent(stamp)) return
       invalidate()
       accept(next, beginRead())
+      setWindowDraft(null)
       setMessage(t("Shared guidance is active again."))
     } catch (caughtError: unknown) {
       setError(
@@ -447,10 +480,11 @@ function MaturityDetails({
     setBusyAction("calibration")
     setError(null)
     setMessage(null)
+    const stamp = contextKey
 
     try {
       await setMemberMaturityCalibration(yearShift)
-      await reloadAfterChange()
+      if (!await reloadAfterChange(stamp)) return
       setMessage(t(
         yearShift === 0
           ? "Your recommendations now use canonical timing."
@@ -477,10 +511,11 @@ function MaturityDetails({
     setBusyAction("clear-calibration")
     setError(null)
     setMessage(null)
+    const stamp = contextKey
 
     try {
       await clearMemberMaturityCalibration()
-      await reloadAfterChange()
+      if (!await reloadAfterChange(stamp)) return
       setMessage(t("Your recommendations now use canonical timing."))
     } catch (caughtError: unknown) {
       setError(
@@ -501,6 +536,7 @@ function MaturityDetails({
     setBusyAction("producer-rule")
     setError(null)
     setMessage(null)
+    const stamp = contextKey
     try {
       await setHouseholdProducerWindowRule(
         wineId,
@@ -512,7 +548,8 @@ function MaturityDetails({
         },
         String(data.get("note") ?? ""),
       )
-      await reloadAfterChange()
+      if (!await reloadAfterChange(stamp)) return
+      setProducerDraft(null)
       setMessage(t("Your cellar producer rule was saved. It does not change the shared database."))
     } catch (caughtError: unknown) {
       setError(caughtError instanceof Error ? caughtError.message : "Unable to save the producer rule")
@@ -526,9 +563,10 @@ function MaturityDetails({
     setBusyAction(`clear-producer-rule:${ruleId}`)
     setError(null)
     setMessage(null)
+    const stamp = contextKey
     try {
       await clearHouseholdProducerWindowRule(ruleId)
-      await reloadAfterChange()
+      if (!await reloadAfterChange(stamp)) return
       setMessage(t("The cellar producer rule was removed. The next applicable source is restored."))
     } catch (caughtError: unknown) {
       setError(caughtError instanceof Error ? caughtError.message : "Unable to remove the producer rule")
@@ -607,8 +645,8 @@ function MaturityDetails({
   } : null
   const displayedRecommendation = activePersonalizedModel ?? model
   const effective = result?.effectiveMaturity
-  const admitted = (effective ?? latest)?.windowOpinions
-  const conflict = (effective ?? latest)?.windowConflict
+  const admitted = sourcesCurrent ? (effective ?? latest)?.windowOpinions : undefined
+  const conflict = sourcesCurrent ? (effective ?? latest)?.windowConflict : undefined
   const editorialDecision = Boolean(activeEditorial || admitted)
   // Old installations only supply the SQL-selected source in the detail RPC.
   // Never pick a source from the separate (possibly delayed) curator response.
@@ -705,7 +743,7 @@ function MaturityDetails({
           </p>)}
         </li>)}</ul>
       </details> : null}
-      {(effective ?? latest)?.otherFormats ? <p>{t("Other formats have separate guidance.")}</p> : null}
+      {sourcesCurrent && (effective ?? latest)?.otherFormats ? <p>{t("Other formats have separate guidance.")}</p> : null}
 
       {!isLoading && isOnline && result && !displayedYears && !conflict ? (
         <Notice tone={result.demandStatus === "needs-review" ? "warning" : undefined}>
@@ -1036,11 +1074,19 @@ function MaturityDetails({
               : t("Your values take priority in the app; the original model and its evidence remain unchanged.")}</p>
             {!threeMilestoneEditing ? <p>{t("The three-date editor is not active in this cellar yet. You can keep using the current four-date form.")}</p> : null}
             <form
-              key={override?.updatedAt ?? activeProducerRule?.updatedAt ?? projection?.calculatedAt ?? activeReference?.referenceRowId}
+              key={JSON.stringify([draftScope, sourceSession.epoch, override?.updatedAt, activeProducerRule?.updatedAt,
+                projection?.calculatedAt, activeReference?.referenceRowId, displayedYears])}
+              onChange={(event) => {
+                const target = event.nativeEvent.target
+                if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return
+                if (!target.name) return
+                setWindowDraft((previous) => ({ scope: draftScope,
+                  fields: { ...(previous?.scope === draftScope ? previous.fields : {}), [target.name]: target.value } }))
+              }}
               onSubmit={(event) => void saveOverride(event)}
             >
               <label>{t("Start tasting")}<input
-                  defaultValue={displayedYears.firstTrialYear ?? ""}
+                  defaultValue={windowFields.firstTrialYear ?? displayedYears.firstTrialYear ?? ""}
                   min="1800"
                   name="firstTrialYear"
                   required
@@ -1048,7 +1094,7 @@ function MaturityDetails({
                 />
               </label>
               <label>{t("Probable optimal period starts")}<input
-                  defaultValue={displayedYears.bestStartYear}
+                  defaultValue={windowFields.bestStartYear ?? displayedYears.bestStartYear}
                   min="1800"
                   name="bestStartYear"
                   required
@@ -1056,7 +1102,7 @@ function MaturityDetails({
                 />
               </label>
               <label>{t("Probable optimal period ends")}<input
-                  defaultValue={displayedYears.bestEndYear}
+                  defaultValue={windowFields.bestEndYear ?? displayedYears.bestEndYear}
                   min="1800"
                   name="bestEndYear"
                   required
@@ -1064,14 +1110,14 @@ function MaturityDetails({
                 />
               </label>
               {threeMilestoneEditing && override?.drinkByYear !== null && override?.drinkByYear !== undefined ? <label>{t("Previously recorded personal drink-by year (optional)")}<input
-                  defaultValue={override.drinkByYear}
+                  defaultValue={windowFields.drinkByYear ?? override.drinkByYear}
                   min="1800"
                   name="drinkByYear"
                   type="number"
                 />
               </label> : null}
               {!threeMilestoneEditing ? <label>{t("Drink by")}<input
-                  defaultValue={override?.drinkByYear ?? displayedRecommendation?.drinkByYear ?? ""}
+                  defaultValue={windowFields.drinkByYear ?? override?.drinkByYear ?? displayedRecommendation?.drinkByYear ?? ""}
                   min="1800"
                   name="drinkByYear"
                   required
@@ -1079,7 +1125,7 @@ function MaturityDetails({
                 />
               </label> : null}
               <label>{t("Preferred storage (optional)")}<select
-                  defaultValue={override?.storagePurpose ?? ""}
+                  defaultValue={windowFields.storagePurpose ?? override?.storagePurpose ?? ""}
                   name="storagePurpose"
                 >
                   <option value="">{t("Use model suggestion")}</option>
@@ -1091,7 +1137,7 @@ function MaturityDetails({
                 </select>
               </label>
               <label className="wine-maturity__override-note">{t("Note (optional)")}<input
-                  defaultValue={override?.note ?? ""}
+                  defaultValue={windowFields.note ?? override?.note ?? ""}
                   name="note"
                   placeholder={t("For example: producer advice")}
                 />
@@ -1121,7 +1167,7 @@ function MaturityDetails({
         </>
       ) : null}
 
-      {referenceKnowledge.filter((item) => isOnline && item.window && (!displayedYears ||
+      {referenceKnowledge.filter((item) => sourcesCurrent && item.window && (!displayedYears ||
         item.window.firstTrialYear !== displayedYears.firstTrialYear || item.window.bestStartYear !== displayedYears.bestStartYear ||
         item.window.bestEndYear !== displayedYears.bestEndYear)).map((item, index) => <details className="wine-maturity__explanation" key={`${item.text}-${index}`}>
         <summary>{t("Unapproved documentary drinking estimate")}</summary>
@@ -1155,10 +1201,16 @@ function MaturityDetails({
                   ))}
                 </ul>
               ) : null}
-              <form key={result.producerRules.selected?.updatedAt ?? "new-rule"}
-                onSubmit={(event) => void saveProducerRule(event)}>
+              <form key={JSON.stringify([draftScope, sourceSession.epoch, result.producerRules.selected?.updatedAt, producerRuleSuggestedYears])}
+                onChange={(event) => {
+                  const target = event.nativeEvent.target
+                if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return
+                  if (!target.name) return
+                  setProducerDraft((previous) => ({ scope: draftScope,
+                    fields: { ...(previous?.scope === draftScope ? previous.fields : {}), [target.name]: target.value } }))
+                }} onSubmit={(event) => void saveProducerRule(event)}>
                 <label>{t("This rule applies to")}
-                  <select defaultValue={result.producerRules.selected?.scope ??
+                  <select defaultValue={producerFields.scope ?? result.producerRules.selected?.scope ??
                     (result.producerRules.context.appellationName
                       ? result.producerRules.context.productName ? "product" : "producer_appellation"
                       : "producer_region")} name="scope">
@@ -1172,13 +1224,13 @@ function MaturityDetails({
                     <option value="producer_region">{t(producerRuleScopeLabel("producer_region"))}</option>
                   </select>
                 </label>
-                <label>{t("Start tasting")}<input defaultValue={producerRuleSuggestedYears?.firstTrialYear ?? ""}
+                <label>{t("Start tasting")}<input defaultValue={producerFields.firstTrialYear ?? producerRuleSuggestedYears?.firstTrialYear ?? ""}
                   min={result.producerRules.context.vintageYear ?? 1800} name="firstTrialYear" required type="number" /></label>
-                <label>{t("Probable optimal period starts")}<input defaultValue={producerRuleSuggestedYears?.bestStartYear ?? ""}
+                <label>{t("Probable optimal period starts")}<input defaultValue={producerFields.bestStartYear ?? producerRuleSuggestedYears?.bestStartYear ?? ""}
                   min={result.producerRules.context.vintageYear ?? 1800} name="bestStartYear" required type="number" /></label>
-                <label>{t("Probable optimal period ends")}<input defaultValue={producerRuleSuggestedYears?.bestEndYear ?? ""}
+                <label>{t("Probable optimal period ends")}<input defaultValue={producerFields.bestEndYear ?? producerRuleSuggestedYears?.bestEndYear ?? ""}
                   min={result.producerRules.context.vintageYear ?? 1800} name="bestEndYear" required type="number" /></label>
-                <label>{t("Why these dates?")}<input defaultValue={result.producerRules.selected?.note ?? ""}
+                <label>{t("Why these dates?")}<input defaultValue={producerFields.note ?? result.producerRules.selected?.note ?? ""}
                   maxLength={1000} name="note" required type="text" /></label>
                 <div><button disabled={!isOnline || busyAction !== null} type="submit">
                   {busyAction === "producer-rule" ? t("Saving…") : t("Save cellar producer rule")}

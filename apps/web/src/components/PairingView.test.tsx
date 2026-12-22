@@ -305,3 +305,74 @@ it("preserves typed dish words while the connection changes", async () => {
     vi.unstubAllGlobals()
   }
 })
+
+
+it("shows a documented conflict beside a scored wine and retains both reasons on demand", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  const response = ranked("Patio", 3)
+  response.suggestions[0] = { ...response.suggestions[0], scoreLabel: "Conflicting pairing evidence",
+    structuredPairing: { polarity: "conflict", evidence: [
+      { strength: "strong", reason: "Synthetic positive evidence.", sources: ["Source one"] },
+      { strength: "avoid", reason: "Synthetic caution evidence.", sources: ["Source two"] },
+    ] } }
+  vi.mocked(getDinnerPairings).mockResolvedValue(response)
+  vi.mocked(useCellarStock).mockReturnValue({ holdings, wines: holdings.map((row) => ({ ...row, id: row.wine_id })),
+    locations, locationsById: new Map(locations.map((location) => [location.id, location])) } as never)
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  try {
+    await act(async () => root.render(<MaturityScope><DinnerProvider householdId="h" userId="u">
+      <PairingView householdId="h" userId="u" active isOnline canManageInventory={false} onOpenWine={vi.fn()} />
+    </DinnerProvider></MaturityScope>))
+    await act(async () => target.querySelector<HTMLInputElement>('[role="combobox"]')!.focus())
+    await act(async () => target.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    const card = target.querySelector(".dinner-match")!
+    expect(card.querySelector('[role="status"]')?.textContent).toBe("Conflicting pairing evidence")
+    expect(card.querySelector("details")?.textContent).toContain("Synthetic positive evidence.")
+    expect(card.querySelector("details")?.textContent).toContain("Synthetic caution evidence.")
+    expect(card.querySelector("details")?.textContent).toContain("Source two")
+  } finally {
+    await act(async () => root.unmount())
+    vi.resetAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it("does not keep a cached dish profile past the UTC source-rights day", async () => {
+  vi.clearAllMocks()
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date("2031-02-01T23:59:59.000Z"))
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(getDinnerPairings).mockResolvedValue(ranked("Patio", 3))
+  vi.mocked(useCellarStock).mockReturnValue({ holdings, wines: holdings.map((row) => ({ ...row, id: row.wine_id })),
+    locations, locationsById: new Map(locations.map((location) => [location.id, location])) } as never)
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  const show = (online: boolean) => act(async () => root.render(<MaturityScope><DinnerProvider householdId="h" userId="u">
+    <PairingView householdId="h" userId="u" active isOnline={online} canManageInventory={false} onOpenWine={vi.fn()} />
+  </DinnerProvider></MaturityScope>))
+  try {
+    await show(true)
+    const input = target.querySelector<HTMLInputElement>('[role="combobox"]')!
+    await act(async () => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "pasta")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => target.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    await show(false)
+    expect(input.value).toBe("Tomato pasta")
+    await act(async () => { await vi.advanceTimersByTimeAsync(1200) })
+    expect(input.value).toBe("pasta")
+    expect(target.querySelector(".dinner-match")).toBeNull()
+    expect(getPairingDishProfiles).toHaveBeenCalledTimes(1)
+  } finally {
+    await act(async () => root.unmount())
+    vi.resetAllMocks()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})

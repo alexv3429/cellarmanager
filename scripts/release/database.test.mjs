@@ -14,7 +14,8 @@ const phase3 = databaseRequirements([...files.slice(0, 249),
   "20261222110000_bottle_availability.sql",
   "20261222120000_bottle_checkpoints.sql",
 ])
-const advice = databaseRequirements(files)
+const advice = databaseRequirements(files.slice(0, 263))
+const dishes = databaseRequirements(files)
 
 test("Supabase shell and agent responses require exactly one catalog row", () => {
   const row = syntheticDatabase(phase2)
@@ -32,12 +33,13 @@ test("a single metadata query reads no application rows or application RPCs", ()
 })
 
 test("compatible cuts pass, both historical mismatches fail", () => {
-  for (const cut of [phase0, phase1, phase2, phase3, advice]) {
+  for (const cut of [phase0, phase1, phase2, phase3, advice, dishes]) {
     assert.deepEqual(databaseIssues(syntheticDatabase(cut), cut), [])
   }
   assert.match(databaseIssues(syntheticDatabase(phase0), phase2).join(" "), /library_session/)
   assert.match(databaseIssues(syntheticDatabase(phase2), phase3).join(" "), /apply_bottle_movement/)
   assert.match(databaseIssues(syntheticDatabase(phase3), advice).join(" "), /get_wine_override_recovery/)
+  assert.match(databaseIssues(syntheticDatabase(advice), dishes).join(" "), /get_pairing_dish_references/)
   assert.ok(databaseIssues(null, phase2).length)
 })
 
@@ -45,7 +47,7 @@ test("matching ledger length cannot conceal a missing ID, replaced RPC or stale 
   const actual = syntheticDatabase(phase2)
   actual.migrations[55] = actual.migrations[54]
   assert.match(databaseIssues(actual, phase2).join(" "), /position 56/)
-  for (const phase of [phase2, phase3, advice]) {
+  for (const phase of [phase2, phase3, advice, dishes]) {
     // Includes both legacy ADD overloads, stopped uploads and contextual ADD.
     const expected = syntheticDatabase(phase)
     for (const [index, signature] of expected.routines.entries()) {
@@ -55,6 +57,14 @@ test("matching ledger length cannot conceal a missing ID, replaced RPC or stale 
     const stale = { ...expected, definitionHash: phase0.definitionHash }
     assert.match(databaseIssues(stale, phase).join(" "), /definitions/)
   }
+})
+
+test("dish identity constraints and indexes must match the reviewed release", () => {
+  const actual = syntheticDatabase(dishes)
+  for (const dishDefinitionHash of [undefined, "wrong"]) {
+    assert.match(databaseIssues({ ...actual, dishDefinitionHash }, dishes).join(" "), /constraints or indexes/)
+  }
+  assert.deepEqual(databaseIssues(syntheticDatabase(advice), advice), [])
 })
 
 test("Worker access is required independently of member RPCs and the definition hash", () => {

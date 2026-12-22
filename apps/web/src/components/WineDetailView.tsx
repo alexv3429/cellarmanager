@@ -124,7 +124,13 @@ export function WineDetailView({
   wineId,
 }: WineDetailViewProps) {
   const [knowledgeSnapshot, setKnowledgeSnapshot] = useState<{ key: string; items: WineKnowledgeItem[] } | null>(null)
-  const libraryVersion = useLibrary().version
+  const library = useLibrary()
+  const libraryVersion = library.version
+  const evidenceAvailable = isOnline && library.authorizationCurrent !== false && !library.limited
+  const [evidenceSession, setEvidenceSession] = useState({ available: evidenceAvailable, epoch: 0 })
+  if (evidenceSession.available !== evidenceAvailable) {
+    setEvidenceSession({ available: evidenceAvailable, epoch: evidenceSession.epoch + (evidenceAvailable ? 1 : 0) })
+  }
   const { language, t } = useLanguage()
   const {
     data: wines,
@@ -167,8 +173,10 @@ export function WineDetailView({
 
   const [isEditing, setIsEditing] = useState(false)
   const [identityRevision, setIdentityRevision] = useState(0)
-  const knowledgeKey = JSON.stringify([userId, householdId, wineId, maturityKey, identityRevision, isOnline, canCurateSharedReference, libraryVersion])
-  const knowledgeItems = isOnline && maturityKey != null && knowledgeSnapshot?.key === knowledgeKey ? knowledgeSnapshot.items : []
+
+  const knowledgeKey = JSON.stringify([userId, householdId, wineId, maturityKey, identityRevision, isOnline,
+    canCurateSharedReference, libraryVersion, evidenceSession.epoch])
+  const knowledgeItems = evidenceAvailable && maturityKey != null && knowledgeSnapshot?.key === knowledgeKey ? knowledgeSnapshot.items : []
   const acceptKnowledge = useCallback((items: WineKnowledgeItem[]) => setKnowledgeSnapshot({ key: knowledgeKey, items }), [knowledgeKey])
   function identityChanged() {
     forgetWine(wineId)
@@ -590,15 +598,19 @@ export function WineDetailView({
         {renderActionPanel(DETAIL_ADD_ACTION_ID)}
       </section>
 
-      {isOnline && <LibraryWineLink key={maturityKey} householdId={householdId} wineId={wine.id}
+      {evidenceAvailable && <LibraryWineLink key={maturityKey} householdId={householdId} wineId={wine.id}
         vintage={wine.vintage} color={wine.color} formatMl={wine.format_ml}
         canLink={canManageCellar} onChanged={identityChanged} />}
       <details className="wine-detail-facts">
         <summary>{t("Wine facts")}</summary>
         <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
-          knowledge={<WineLibraryKnowledge key={knowledgeKey} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={acceptKnowledge} />} />
+          knowledge={evidenceAvailable ? <WineLibraryKnowledge key={knowledgeKey} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={acceptKnowledge} /> : undefined} />
       </details>
 
+      {isOnline && !evidenceAvailable && <Notice role="status" tone="warning">
+        {t("Documentary authorization needs to be refreshed.")}
+        <button type="button" onClick={library.refresh}>{t("Retry")}</button>
+      </Notice>}
       <WineOverrideRecovery displayedWine={wine} wineId={wine.id} householdId={householdId} userId={userId} identityKey={maturityKey ?? null} isOnline={isOnline} canManageCellar={canManageCellar} />
       <WinePersonalGuidancePanel householdId={householdId} userId={userId} displayedWine={wine} canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} identityKey={maturityKey ?? null} referenceKnowledge={knowledgeItems} />
 

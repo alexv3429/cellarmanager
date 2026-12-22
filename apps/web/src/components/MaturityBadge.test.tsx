@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getHouseholdMaturityOverview, type MaturityOverviewItem } from "../data/wineMaturity"
 import { translate } from "../i18n/messages"
 import { MaturityBadge, MaturityScope } from "./MaturityBadge"
+import { LibraryContext, emptyLibrary } from "./useLibrary"
 import { maturityLabel, useMaturityOverview, useMaturityRevision, useMaturitySnapshot } from "./useMaturity"
 
 vi.mock("../data/wineMaturity", () => ({ getHouseholdMaturityOverview: vi.fn() }))
@@ -131,4 +132,17 @@ describe("one maturity label", () => {
     expect(container.querySelector("button")?.textContent).toBe("1")
     expect(load).toHaveBeenCalledTimes(2)
   })
+})
+
+it("withholds source-dependent maturity during an authorization outage and dates allowed offline advice", async () => {
+  const library = { ...emptyLibrary, authorizationCurrent: false, limited: true, receipts: [], pending: 0,
+    retrying: true, failed: false, deposit: async () => {}, refresh: () => {} }
+  await act(async () => root.render(<LibraryContext.Provider value={library}>
+    <MaturityBadge item={{ ...decision, offlineAllowed: false }} isOnline />
+  </LibraryContext.Provider>))
+  expect(container.textContent).toContain("Guidance pending")
+  await act(async () => root.render(<LibraryContext.Provider value={library}>
+    <MaturityBadge item={decision} isOnline />
+  </LibraryContext.Provider>))
+  expect(container.querySelector("time")?.dateTime).toBe(decision.asOfDate)
 })

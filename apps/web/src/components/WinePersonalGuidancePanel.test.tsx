@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest"
 import { getWinePersonalGuidance, type WinePersonalGuidance } from "../data/winePersonalGuidance"
 import { WinePersonalGuidancePanel } from "./WinePersonalGuidancePanel"
 
-const library = { wines: { white: { version: "first" } }, refresh: () => {} }
+const library = { version: "global-1", pairing_version: "pairing-1", wines: { white: { version: "first" } }, authorizationCurrent: true, limited: false, refresh: () => {} }
 vi.mock("./useLibrary", () => ({ useLibrary: () => library }))
 vi.mock("../data/winePersonalGuidance", () => ({ getWinePersonalGuidance: vi.fn() }))
 
@@ -137,6 +137,111 @@ it("clears private guidance on a coded denial and does not restore a late respon
     expect(container.textContent).not.toContain("Revoked response")
     expect(container.textContent).not.toContain("Private source")
   } finally {
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
+it("hides source-derived service when authorization expires without discarding a private draft", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const container = document.createElement("div")
+  const root = createRoot(container)
+  let finish!: (value: WinePersonalGuidance) => void
+  vi.mocked(getWinePersonalGuidance).mockReset().mockResolvedValueOnce(serving(10, ["Synthetic licensed source"]))
+    .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  const show = () => act(async () => root.render(<WinePersonalGuidancePanel wineId="white" isOnline />))
+  try {
+    library.authorizationCurrent = true
+    await show()
+    expect(container.textContent).toContain("Synthetic licensed source")
+    await act(async () => container.querySelector<HTMLButtonElement>(".wine-observations button")!.click())
+    const note = () => container.querySelector<HTMLTextAreaElement>(".wine-observations textarea")
+    note()!.value = "Private draft"
+    library.authorizationCurrent = false
+    await show()
+    expect(container.textContent).not.toContain("Synthetic licensed source")
+    expect(container.textContent).not.toContain("10–13")
+    expect(note()?.value).toBe("Private draft")
+    library.authorizationCurrent = true
+    await show()
+    expect(container.textContent).not.toContain("Synthetic licensed source")
+    await act(async () => finish(serving(8)))
+    expect(container.textContent).toContain("8–11")
+    expect(note()?.value).toBe("Private draft")
+  } finally {
+    library.authorizationCurrent = true
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
+it("refreshes untouched serving fields while retaining only explicit edits after rights change", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const container = document.createElement("div")
+  const root = createRoot(container)
+  let finish!: (value: WinePersonalGuidance) => void
+  const first = serving(7)
+  first.serving.model = { ...first.serving.model!, aerationMinMinutes: 25, aerationMaxMinutes: 50, method: "decant" }
+  vi.mocked(getWinePersonalGuidance).mockReset().mockResolvedValueOnce(first)
+    .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  const show = () => act(async () => root.render(<WinePersonalGuidancePanel wineId="white" canManageCellar isOnline />))
+  const input = (name: string) => container.querySelector<HTMLInputElement>(`.wine-serving__override [name="${name}"]`)!
+  try {
+    library.authorizationCurrent = true
+    await show()
+    expect(input("temperatureMaxC").value).toBe("10")
+    expect(container.querySelector<HTMLSelectElement>('[name="method"]')?.value).toBe("decant")
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input("temperatureMinC"), "9")
+      input("temperatureMinC").dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    library.authorizationCurrent = false
+    await show()
+    expect(input("temperatureMinC").value).toBe("9")
+    expect(input("temperatureMaxC").value).toBe("16")
+    expect(input("aerationMaxMinutes").value).toBe("15")
+    expect(container.querySelector<HTMLSelectElement>('[name="method"]')?.value).toBe("none")
+    expect(container.querySelector<HTMLButtonElement>('.wine-serving__override [type="submit"]')?.disabled).toBe(true)
+    library.authorizationCurrent = true
+    await show()
+    await act(async () => finish(serving(17)))
+    expect(input("temperatureMinC").value).toBe("9")
+    expect(input("temperatureMaxC").value).toBe("20")
+    expect(container.querySelector<HTMLSelectElement>('[name="method"]')?.value).toBe("none")
+  } finally {
+    library.authorizationCurrent = true
+    await act(async () => root.unmount())
+    vi.unstubAllGlobals()
+  }
+})
+
+it("invalidates an archived narrative when only shared source generation changes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const container = document.createElement("div")
+  const root = createRoot(container)
+  let finish!: (value: WinePersonalGuidance) => void
+  const first = serving(10)
+  first.editorialGuidance = { service: [], pairing: [{ text: "Synthetic archived pairing", scope: "product",
+    language: "en", published: false, sources: [] }] }
+  vi.mocked(getWinePersonalGuidance).mockReset().mockResolvedValueOnce(first)
+    .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+  const show = () => act(async () => root.render(<WinePersonalGuidancePanel wineId="white" isOnline />))
+  try {
+    library.version = "generation-one"
+    await show()
+    expect(container.textContent).toContain("Synthetic archived pairing")
+    await act(async () => container.querySelector<HTMLButtonElement>(".wine-observations button")!.click())
+    const note = () => container.querySelector<HTMLTextAreaElement>(".wine-observations textarea")
+    note()!.value = "Private draft"
+    library.version = "generation-two"
+    await show()
+    expect(container.textContent).not.toContain("Synthetic archived pairing")
+    expect(note()?.value).toBe("Private draft")
+    await act(async () => finish(serving(8)))
+    expect(container.textContent).not.toContain("Synthetic archived pairing")
+    expect(note()?.value).toBe("Private draft")
+  } finally {
+    library.version = "global-1"
     await act(async () => root.unmount())
     vi.unstubAllGlobals()
   }
