@@ -3105,3 +3105,17 @@ identified source-authorization and stale-response defects that were corrected.
 The full Phase 3b end-to-end acceptance matrix and an operational workflow for
 reviewed dish mappings remain outstanding. Installed-client coordination and
 the existing release preflight remain required before any future release.
+
+## 2026-12-22 — Phase 3b dish discovery draft
+
+The dependent Phase 3b.2 draft connects permitted documentary preparations to
+wine-page navigation and fresh dish search. It separates unscored associations
+from numeric comparisons and uses current wine identity, stock and common
+response generations when displaying results. It does not publish references
+or authorize a production release.
+
+Local application CI passed with one skipped test. Focused UI checks cover
+late directory responses, conflicting generations, duplicate cards, offline
+behavior and unconfirmed stock. The bilingual end-to-end acceptance matrix,
+additional transitions and the verified-mapping workflow remain incomplete;
+this draft is not yet a merge recommendation.
