@@ -47,6 +47,9 @@ jobs:
       - name: Check release metadata
         run: npm run release:check
 
+      - name: Test release safeguards with offline fixtures
+        run: npm run release:test
+
       - name: Test legacy data import safeguards
         run: npm run v01:test
 
@@ -93,6 +96,9 @@ jobs:
 
       - name: Start local Supabase
         run: npm run supabase -- start
+
+      - name: Match the release contract against the migrated local database
+        run: npm run release:catalog
 
       - name: Run Supabase database tests
         run: npm run supabase -- test db

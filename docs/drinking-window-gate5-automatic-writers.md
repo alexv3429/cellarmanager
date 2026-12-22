@@ -1,5 +1,9 @@
 # Gate 5 — automatic writers during the cutover
 
+**22 December 2026.** The Builds behavior recorded below is historical.
+Both branch commands now upload inactive versions. Follow the
+[current release procedure](release-safety.md).
+
 **Updated proposal, 7 December 2026. No remote change is authorized by this file.**
 The owner is the only active user and has checked the Mac and iPhone queues;
 they will not use the app during the intervention. Do not create a global
