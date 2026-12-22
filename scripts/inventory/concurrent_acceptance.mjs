@@ -54,6 +54,26 @@ function operation(f, actorIndex, type, options = {}) {
     FROM public.apply_inventory_operation(${args.map(quote).join(",")}) r;`) }
 }
 
+function movement(f, actorIndex, type, movement, options = {}) {
+  const { request } = operation(f, actorIndex, type, options)
+  request.movement = movement
+  request.destination_location_id = options.destination ?? null
+  return { id: request.id, request, sql: asUser(f.actors[actorIndex],
+    `SELECT json_build_object('pid', pg_backend_pid(), 'receipt', row_to_json(r))
+     FROM public.apply_bottle_movement(${quote(JSON.stringify(request))}::jsonb) r;`) }
+}
+
+async function submit(op) {
+  const receipt = JSON.parse(await db.query(op.sql)).receipt
+  assert.equal(receipt.operation_id, op.id)
+  assert.equal(receipt.operation_status, "ACCEPTED", receipt.operation_error_message)
+}
+
+async function outstanding(f) {
+  return Number(await db.query(`SELECT coalesce(sum(quantity),0) FROM public.bottle_allocations
+    WHERE household_id='${f.household}';`))
+}
+
 function newWine(f, actorIndex, quantity) {
   const actor = f.actors[actorIndex]
   const id = randomUUID()
@@ -102,6 +122,7 @@ async function stock(f, a, b, count) {
 async function assertConvergedReads(f) {
   const sql = `SELECT json_build_object(
     'holdings', (SELECT json_agg(h ORDER BY h.id) FROM public.holdings h WHERE household_id = '${f.household}'),
+    'allocations', (SELECT json_agg(a ORDER BY a.id) FROM public.bottle_allocations a WHERE household_id = '${f.household}'),
     'operations', (SELECT json_agg(o ORDER BY o.id) FROM public.inventory_operations o WHERE household_id = '${f.household}'));`
   const views = await Promise.all([0, 2, 3].map((index) => db.query(asUser(f.actors[index], sql))))
   assert.equal(views[0], views[1], "Both Owners read the same committed stock and terminal journal")
@@ -348,6 +369,78 @@ try {
     assert.match(result[0].reason.message, /42501.*Household owner permission is required/s)
     assert.equal(JSON.parse(result[1].value).receipt.operation_status, "ACCEPTED")
     await stock(f, 0, 0, 1)
+    await assertConvergedReads(f)
+  })
+  for (const first of ["HOLD", "MOVE", "REMOVE"]) {
+    await check(`set-aside, opening and relocation compete for one unit (${first} first)`, async () => {
+      const f = await fixture(1)
+      const ops = [movement(f, 0, "HOLD", { source_revision: 0 }),
+        operation(f, 1, "MOVE"), operation(f, 2, "REMOVE")]
+      const chosen = ops.findIndex((op) => op.request.operation_type === first)
+      ops.unshift(...ops.splice(chosen, 1))
+      const results = receipts(await race(f, ops))
+      assert.deepEqual(results.map((r) => r.operation_status), ["ACCEPTED", "REJECTED", "REJECTED"])
+      await stock(f, first === "HOLD" ? 1 : 0, first === "MOVE" ? 1 : 0, 3)
+      assert.equal(await outstanding(f), first === "HOLD" ? 1 : 0)
+      const state = await assertConvergedReads(f)
+      assert.deepEqual(receipts(await race(f, ops)), results)
+      assert.equal(await assertConvergedReads(f), state)
+    })
+  }
+  await check("two arrivals compete for the same remaining unit", async () => {
+    const f = await fixture(3)
+    const departure = movement(f, 0, "DEPART", { source_revision: 0 }, { destination: f.b, quantity: 3 })
+    await submit(departure)
+    const allocation = { allocation_id: departure.id, allocation_revision: 1 }
+    await submit(movement(f, 1, "ARRIVE", allocation, { destination: f.b, quantity: 2 }))
+    const rest = { ...allocation, allocation_revision: 2 }
+    const ops = [movement(f, 0, "ARRIVE", rest, { destination: f.b }),
+      movement(f, 2, "ARRIVE", rest, { destination: f.a })]
+    const results = receipts(await race(f, ops))
+    assert.deepEqual(results.map((r) => r.operation_error_code), [null, "ALLOCATION_CHANGED"])
+    assert.equal(await outstanding(f), 0)
+    await stock(f, 0, 3, 4)
+    assert.deepEqual(receipts(await race(f, ops.reverse())), results.reverse())
+    await stock(f, 0, 3, 4)
+    await assertConvergedReads(f)
+  })
+  await check("two different returns compete for the last permitted slot", async () => {
+    const f = await fixture(2)
+    await db.query(asUser(f.actors[0], `SELECT public.set_bottle_limits('${f.b}', 1, null);`))
+    const left = movement(f, 0, "TAKE_OUT", { source_revision: 0 })
+    const right = movement(f, 2, "TAKE_OUT", { source_revision: 1 })
+    await submit(left)
+    await submit(right)
+    const ops = [left, right].map((op, i) => movement(f, i * 2, "RETURN",
+      { allocation_id: op.id, allocation_revision: 1 }, { destination: f.b }))
+    const results = receipts(await race(f, ops))
+    assert.deepEqual(results.map((r) => r.operation_error_code), [null, "LOCATION_FULL"])
+    await stock(f, 0, 1, 4)
+    assert.equal(await outstanding(f), 1)
+    await submit(movement(f, 2, "RETURN", { allocation_id: right.id, allocation_revision: 1 }, { destination: f.a }))
+    await stock(f, 1, 1, 5)
+    assert.equal(await outstanding(f), 0)
+    await assertConvergedReads(f)
+  })
+  await check("a hold invalidates the other device’s count despite an unchanged rack quantity", async () => {
+    const f = await fixture(2)
+    const ops = [movement(f, 2, "HOLD", { source_revision: 0 }),
+      movement(f, 0, "COUNT", { expected: 2, observed: 1, source_revision: 0, reason: "unknown",
+        reviewed_identity: ["Synthetic Domaine", "Concurrency", 2020, "red", 750, null, null] })]
+    const results = receipts(await race(f, ops))
+    assert.deepEqual(results.map((r) => r.operation_error_code), [null, "STALE_REVISION"])
+    await stock(f, 2, 0, 2)
+    assert.equal(await outstanding(f), 1)
+    await assertConvergedReads(f)
+  })
+  await check("concurrent compensations of one confirmed transfer reverse it just once", async () => {
+    const f = await fixture()
+    const move = movement(f, 0, "MOVE", { source_revision: 0 }, { destination: f.b })
+    await submit(move)
+    const ops = [0, 2].map((i) => movement(f, i, "UNDO", { undo_of: move.id }, { destination: f.b }))
+    const results = receipts(await race(f, ops))
+    assert.deepEqual(results.map((r) => r.operation_error_code), [null, "UNDO_UNAVAILABLE"])
+    await stock(f, 1, 0, 3)
     await assertConvergedReads(f)
   })
   console.log(`${passed} concurrent inventory acceptance scenarios passed.`)

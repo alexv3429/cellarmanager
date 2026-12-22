@@ -22,8 +22,8 @@ vi.mock("@powersync/react", () => ({
     const place = { id: "casier", household_id: "h", cellar_id: "c", code: "B3", cellar_name: "Maison" }
     const balance = { ...env.wine, id: "stock", wine_id: "w1", location_id: "casier",
       location_code: "B3", quantity: 1, revision: 3, operation: null }
-    const data = sql.includes("left join holdings") ? [{ ...balance, id: "w1", cellar_id: "c", cellar_name: "Maison" }] :
-      sql.includes("from holdings h") ? [balance] : sql.includes("from locations l") ?
+    const data = sql.includes("with holdings_by_origin") ? [{ ...balance, id: "w1", cellar_id: "c", cellar_name: "Maison" }] :
+      sql.includes("from holdings h") ? [{ ...balance, kind: "holding", value: JSON.stringify(balance) }] : sql.includes("from locations l") ?
       [place] : sql.includes("from wines") ? [env.wine] : []
     return { data, isLoading: false, error: null }
   },

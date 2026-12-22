@@ -27,6 +27,18 @@ const cellarRows: MemberCellarRow[] = [
 beforeEach(() => vi.clearAllMocks())
 
 describe("Member cellar access", () => {
+  it("keeps all unavailable bottles findable with no stock controls", () => {
+    query.mockReturnValue({ data: [{ ...cellarRows[0], producer: "Cloud Vale", cuvee: "Stillbrook",
+      available_quantity: 0, held_quantity: 1, away_quantity: 1, transit_quantity: 1 }],
+      isLoading: false, error: null })
+    const html = renderToStaticMarkup(<MemberCellarView householdId="household" isOnline={false} onOpenWine={vi.fn()} />)
+    for (const part of ["Stillbrook", "1 wine · 3 bottles", "Available · 0", "Reserved here · 1",
+      "Taken out · 1", "In transit · 1", "Aging cellar / 2B"]) expect(html).toContain(part)
+    for (const action of ["Open bottle", "Prepare from", "Count a rack", "Receive or return"]) {
+      expect(html).not.toContain(action)
+    }
+  })
+
   it.each([true, false])("combines positions into one read-only wine card (online: %s)", (isOnline) => {
     query.mockReturnValue({ data: cellarRows, isLoading: false, error: null })
     const html = renderToStaticMarkup(<MemberCellarView householdId="household" isOnline={isOnline} onOpenWine={vi.fn()} />)
@@ -47,7 +59,8 @@ describe("Member cellar access", () => {
 
   it.each([false, true])("wine deep links respect shared editing permission %s", (canManageCellar) => {
     query.mockImplementation((sql) => ({ data: sql.includes("from wines\n") ? [wine]
-      : sql.includes("from holdings h") ? [{ ...wine, id: "holding", wine_id: wine.id, location_id: "location", location_code: "A1", quantity: 3, revision: 1 }]
+      : sql.includes("from holdings h") ? [{ kind: "holding", household_id: wine.household_id, wine_id: wine.id,
+        value: JSON.stringify({ ...wine, id: "holding", wine_id: wine.id, location_id: "location", location_code: "A1", quantity: 3, revision: 1 }) }]
       : sql.includes("from locations l") ? [{ id: "location", household_id: "household", cellar_id: "cellar", cellar_name: "Main cellar", code: "A1" }]
       : [], isLoading: false, error: null }))
     const html = renderToStaticMarkup(<WineDetailView canManageCellar={canManageCellar}
@@ -58,7 +71,7 @@ describe("Member cellar access", () => {
     expect(html).toContain("Clos de la Garenne")
     expect(html).toContain("Main cellar / A1")
     expect(html).toContain("Back to cellar")
-    for (const action of ["Edit wine", "Edit facts", "Add bottles", "Add more", "Consume/remove", "Reference library match"]) {
+    for (const action of ["Edit wine", "Edit facts", "Add bottles", "Add more", "Open bottle", "Prepare from", "Other exit", "Count this rack", "Reference library match"]) {
       expect(html.includes(action), action).toBe(canManageCellar)
     }
     expect(html.includes("Acquisitions")).toBe(canManageCellar)

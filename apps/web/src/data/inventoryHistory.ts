@@ -1,10 +1,27 @@
+import { parseMovement, type InventoryOperation, type Movement } from "./inventoryProjection"
+
+export function compensatedOperationIds(operations: readonly {
+  household_id: string; operation_type: string; status: string; received_at_server: string | null
+  movement?: string | Movement | null
+}[], householdId: string) {
+  const ids = new Set<string>()
+  for (const row of operations) {
+    if (row.household_id !== householdId || row.operation_type !== "UNDO" ||
+        row.status !== "ACCEPTED" || !row.received_at_server) continue
+    const target = parseMovement(row.movement)?.undo_of
+    if (target) ids.add(target)
+  }
+  return ids
+}
+
 // Local-first counterpart of public.inventory_reporting_events. Reporting may
 // describe accepted operations, but holdings remain authoritative stock.
 export interface InventoryHistoryOperationRow {
   id: string
   household_id: string
   user_id: string
-  operation_type: "ADD" | "MOVE" | "REMOVE"
+  operation_type: InventoryOperation["operation_type"]
+  movement?: string | Movement | null
   wine_id: string
   source_location_id: string | null
   destination_location_id: string | null
@@ -21,7 +38,9 @@ export interface InventoryHistoryEvent {
   source_record_id: string
   household_id: string
   wine_id: string
-  event_type: "ADD" | "MOVE" | "REMOVE" | "OPENING_BALANCE"
+  event_type: InventoryOperation["operation_type"] | "OPENING_BALANCE"
+  is_compensated?: boolean
+  movement?: Movement | null
   quantity: number
   source_location_id: string | null
   destination_location_id: string | null
@@ -56,6 +75,7 @@ export function acceptedInventoryHistoryEvents(
   operations: readonly InventoryHistoryOperationRow[],
   householdId: string,
 ): InventoryHistoryEvent[] {
+  const undone = compensatedOperationIds(operations, householdId)
   return operations.flatMap((operation) => {
     if (
       operation.household_id !== householdId ||
@@ -72,6 +92,8 @@ export function acceptedInventoryHistoryEvents(
       household_id: operation.household_id,
       wine_id: operation.wine_id,
       event_type: operation.operation_type,
+      ...(undone.has(operation.id) ? { is_compensated: true } : {}),
+      ...(operation.movement ? { movement: parseMovement(operation.movement) } : {}),
       quantity: operation.quantity,
       source_location_id: operation.source_location_id,
       destination_location_id: operation.destination_location_id,
@@ -86,7 +108,7 @@ export function acceptedInventoryHistoryEvents(
 }
 
 export function isConfirmedConsumption(event: InventoryHistoryEvent): boolean {
-  return event.event_type === "REMOVE" && event.remove_reason === "DRANK"
+  return !event.is_compensated && event.event_type === "REMOVE" && event.remove_reason === "DRANK"
 }
 
 export function legacyInventoryHistoryEvents(

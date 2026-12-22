@@ -7,7 +7,8 @@ import {
 
 import { environment } from "../env"
 import { supabase } from "../supabase"
-import { matchesReviewedInventoryRequest } from "../inventoryRecovery"
+import { INVENTORY_REQUEST_FIELDS, matchesReviewedInventoryRequest } from "../inventoryRecovery"
+import { bottleActions, parseMovement, type BottleAction } from "../inventoryProjection"
 
 function uploadError(prefix: string, error: { code?: string; message: string }): Error {
   if (error.code === "42501" && error.message === "Device registration is no longer active") {
@@ -86,6 +87,31 @@ function requirePositiveInteger(
   return value
 }
 
+async function confirmInventoryUpload(
+  database: AbstractPowerSyncDatabase,
+  id: string,
+  data: Record<string, unknown>,
+  result: unknown,
+): Promise<void> {
+  const receipt = Array.isArray(result) && result.length === 1 ? result[0] : null
+  if (receipt?.operation_id !== id || !["ACCEPTED", "REJECTED"].includes(receipt.operation_status)) {
+    throw new Error("Unconfirmed inventory operation. The original request remains queued.")
+  }
+  if (receipt.operation_status === "ACCEPTED") return
+
+  // A refusal ends the provisional projection before the next checkpoint.
+  // Preserve the original serialized fields for exact matching on restart.
+  const request = Object.fromEntries(INVENTORY_REQUEST_FIELDS.map(field => [field, data[field] ?? null]))
+  const code = optionalString(receipt, "operation_error_code")
+  await database.execute(`insert or replace into inventory_upload_receipts
+    (id, household_id, user_id, device_id, status, error_code, request, recorded_at)
+    values (?, ?, ?, ?, ?, ?, ?, ?)`, [
+    id, data.household_id, requireString(data, "user_id"), data.device_id,
+    code === "USER_CANCELLED" ? "STOPPED" : "REJECTED", code,
+    JSON.stringify({ id, ...request }), new Date().toISOString(),
+  ])
+}
+
 export class PowerSyncConnector implements PowerSyncBackendConnector {
   async fetchCredentials(): Promise<PowerSyncCredentials | null> {
     const {
@@ -136,7 +162,7 @@ export class PowerSyncConnector implements PowerSyncBackendConnector {
 
       // A narrowly verified server receipt lets a reviewed request leave the
       // queue even if the author lost Owner access since it was accepted.
-      // This local-only record is written only after explicit server review.
+      // The record may also be a refusal saved during an interrupted batch.
       const reviewed = await database.getOptional<{ status: string; request: string }>(
         `select status, request from inventory_upload_receipts where id = ? and household_id = ? and user_id = ? and device_id = ?`,
         [operation.id, data.household_id, data.user_id, data.device_id],
@@ -184,6 +210,27 @@ export class PowerSyncConnector implements PowerSyncBackendConnector {
         "wine_cuvee",
       )
 
+      const options = optionalString(data, "movement")
+      if (options !== null) {
+        const movement = parseMovement(options)
+        if (!movement || !bottleActions.includes(operationType as BottleAction)) {
+          throw new Error("Invalid inventory movement")
+        }
+        const userId = requireString(data, "user_id")
+        const request = {
+          id: operation.id, household_id: householdId, device_id: deviceId, user_id: userId,
+          wine_id: wineId, operation_type: operationType, quantity, created_at_client: createdAtClient,
+          source_location_id: requireString(data, "source_location_id"),
+          destination_location_id: optionalString(data, "destination_location_id"),
+          remove_reason: optionalString(data, "remove_reason"), movement,
+        }
+        const { data: result, error } = await supabase.rpc("apply_bottle_movement", { p_request: request })
+        if (error) throw uploadError("Inventory movement upload failed", error)
+        await confirmInventoryUpload(database, operation.id, data, result)
+        continue
+      }
+
+      if (!["ADD", "MOVE", "REMOVE"].includes(operationType)) throw new Error("Missing inventory movement details")
       if (
         operationType === "ADD" &&
         (wineProducer !== null || wineCuvee !== null)
@@ -205,7 +252,7 @@ export class PowerSyncConnector implements PowerSyncBackendConnector {
         )
 
         const selection = optionalString(data, "wine_selection")
-        const { error } = await supabase.rpc(
+        const { data: result, error } = await supabase.rpc(
           selection === null ? "apply_add_inventory_operation" : "apply_contextual_inventory_add",
           {
             ...(selection === null ? {} : { p_selection: JSON.parse(selection) }),
@@ -242,10 +289,11 @@ export class PowerSyncConnector implements PowerSyncBackendConnector {
           throw uploadError("Inventory ADD upload failed", error)
         }
 
+        await confirmInventoryUpload(database, operation.id, data, result)
         continue
       }
 
-      const { error } = await supabase.rpc(
+      const { data: result, error } = await supabase.rpc(
         "apply_inventory_operation",
         {
           p_operation_id: operation.id,
@@ -273,6 +321,7 @@ export class PowerSyncConnector implements PowerSyncBackendConnector {
       if (error) {
         throw uploadError("Inventory operation upload failed", error)
       }
+      await confirmInventoryUpload(database, operation.id, data, result)
     }
 
     await transaction.complete()

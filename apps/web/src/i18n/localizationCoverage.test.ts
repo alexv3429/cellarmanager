@@ -140,6 +140,7 @@ describe("French interface coverage", () => {
       ["frenchText.ts", "frenchText"],
       ["frenchTextExtended.ts", "frenchTextExtended"],
       ["frenchTextRuntime.ts", "frenchTextRuntime"],
+      ["frenchMovements.ts", "frenchMovements"],
     ]) {
       const source = fs.readFileSync(path.join(i18nRoot, filename), "utf8")
       for (const [key, translation] of propertiesForVariable(source, variableName)) {
@@ -153,13 +154,13 @@ describe("French interface coverage", () => {
     const english = propertiesForVariable(messagesSource, "englishMessages")
     const french = propertiesForVariable(messagesSource, "frenchMessages")
     const sourceText = new Map<string, string>()
-    for (const filename of ["frenchText.ts", "frenchTextExtended.ts", "frenchTextRuntime.ts"]) {
+    for (const filename of ["frenchText.ts", "frenchTextExtended.ts", "frenchTextRuntime.ts", "frenchMovements.ts"]) {
       const source = fs.readFileSync(path.join(i18nRoot, filename), "utf8")
       const variableName = filename === "frenchText.ts"
         ? "frenchText"
         : filename === "frenchTextExtended.ts"
           ? "frenchTextExtended"
-          : "frenchTextRuntime"
+          : filename === "frenchMovements.ts" ? "frenchMovements" : "frenchTextRuntime"
       for (const [key, value] of propertiesForVariable(source, variableName)) {
         sourceText.set(key, value)
       }

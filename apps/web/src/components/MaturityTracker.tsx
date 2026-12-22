@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react"
 import { formatWineVolume } from "../data/wineCatalog"
 import type { MaturityOverviewItem } from "../data/wineMaturity"
-import type { ProjectedHolding } from "../data/inventoryProjection"
+import { stockBreakdown } from "./StockBreakdown"
+import { ownedQuantity, type ProjectedHolding } from "../data/inventoryProjection"
 import { formatLocalizedNumber } from "../i18n/formatting"
 import { useLanguage } from "../i18n/useLanguage"
 import { CellarPicker } from "./CellarPicker"
@@ -39,7 +40,7 @@ export function MaturityTracker({ householdId, userId, canManageInventory, isOnl
 }) {
   const { t, language } = useLanguage()
   const { cellarIds } = useDinner()
-  const { holdings, wines: catalog, locationsById, isLoading, error: stockError } = useCellarStock(householdId, canManageInventory)
+  const { holdings, wines: catalog, locationsById, allLocationsById, isLoading, error: stockError } = useCellarStock(householdId, canManageInventory)
   const { maturityByWineId, loading, error, refresh } =
     useMaturityOverview(householdId, isOnline, userId, { wines: catalog, holdings, isLoading })
   const [selected, setSelected] = useState<Group | "all">("all")
@@ -48,19 +49,21 @@ export function MaturityTracker({ householdId, userId, canManageInventory, isOnl
     const byId = new Map<string, TrackedWine>()
     const counts = new Map<Group | "all", number>()
     for (const holding of holdings) {
-      const location = locationsById.get(holding.location_id)
+      const location = (allLocationsById ?? locationsById).get(holding.location_id)
       if (!location || holding.household_id !== householdId || location.household_id !== householdId ||
-        holding.quantity <= 0 || (cellarIds.length && !cellarIds.includes(location.cellar_id))) continue
+        ownedQuantity(holding) <= 0 || (cellarIds.length && !cellarIds.includes(location.cellar_id))) continue
 
       const maturity = maturityByWineId.get(holding.wine_id)
       const group = !maturity ? "pending" : maturity.state === "priority" ? "assess-now" : maturity.state ?? "unknown"
       const entry: TrackedWine = byId.get(holding.wine_id) ?? {
         wine: holding, quantity: 0, positions: [], maturity, group,
       }
-      entry.quantity += holding.quantity
-      entry.positions.push(`${location.cellar_name} · ${location.code} × ${holding.quantity}`)
-      counts.set(group, (counts.get(group) ?? 0) + holding.quantity)
-      counts.set("all", (counts.get("all") ?? 0) + holding.quantity)
+      const quantity = ownedQuantity(holding)
+      entry.quantity += quantity
+      entry.positions.push([`${location.cellar_name} · ${location.code} × ${quantity}`,
+        stockBreakdown(holding, language, t)].filter(Boolean).join(" · "))
+      counts.set(group, (counts.get(group) ?? 0) + quantity)
+      counts.set("all", (counts.get("all") ?? 0) + quantity)
       byId.set(holding.wine_id, entry)
     }
     const wines = [...byId.values()].sort((a, b) =>
@@ -70,7 +73,7 @@ export function MaturityTracker({ householdId, userId, canManageInventory, isOnl
       a.wine.cuvee.localeCompare(b.wine.cuvee, language) ||
       a.wine.wine_id.localeCompare(b.wine.wine_id))
     return { wines, counts }
-  }, [holdings, locationsById, householdId, cellarIds, maturityByWineId, language])
+  }, [holdings, locationsById, allLocationsById, householdId, cellarIds, maturityByWineId, language, t])
   // A selected group can disappear after opening the last bottle.
   const active = counts.has(selected) ? selected : "all"
   const visible = active === "all" ? wines : wines.filter((entry) => entry.group === active)

@@ -1,4 +1,3 @@
-import { useQuery } from "@powersync/react"
 import { useMemo, useState } from "react"
 
 import {
@@ -6,108 +5,13 @@ import {
   createCsvExportRecords,
   getCsvExportFilename,
   getPortableExportFilename,
-  type CsvExportHolding,
-  type CsvExportLocation,
-  type CsvExportWine,
 } from "../data/csvExport"
-import {
-  projectHoldings,
-  type AuthoritativeHolding,
-  type InventoryOperation,
-} from "../data/inventoryProjection"
+import { ownedQuantity } from "../data/inventoryProjection"
+import { useCellarStock } from "./useCellarStock"
 import { getHouseholdMaturityOverview } from "../data/wineMaturity"
 import { Notice } from "./Notice"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedNumber } from "../i18n/formatting"
-
-const EXPORT_WINES_QUERY = `
-  select
-    id,
-    household_id,
-    producer,
-    cuvee,
-    vintage,
-    color,
-    appellation,
-    area,
-    country,
-    classification,
-    vineyard,
-    grape_composition,
-    sweetness_category,
-    alcohol_percent,
-    certifications,
-    format_ml,
-    wine_reference_id,
-    wine_reference_type
-  from wines
-  where household_id = ?
-    and merged_into_wine_id is null
-  order by producer, cuvee, vintage, color, format_ml, id
-`
-
-const EXPORT_HOLDINGS_QUERY = `
-  select
-    h.id,
-    h.household_id,
-    h.wine_id,
-    h.location_id,
-    w.producer,
-    w.cuvee,
-    w.vintage,
-    w.color,
-    w.appellation,
-    w.area,
-    w.format_ml,
-    l.code as location_code,
-    h.quantity,
-    h.revision
-  from holdings h
-  join wines w on w.id = h.wine_id
-  join locations l on l.id = h.location_id
-  where h.household_id = ?
-    and w.merged_into_wine_id is null
-  order by w.producer, w.cuvee, w.vintage, l.code
-`
-
-const EXPORT_LOCATIONS_QUERY = `
-  select
-    l.id,
-    l.household_id,
-    l.code,
-    c.name as cellar_name
-  from locations l
-  join cellars c on c.id = l.cellar_id
-  where l.household_id = ?
-  order by c.name, coalesce(l.display_order, 2147483647), l.code
-`
-
-const EXPORT_PENDING_OPERATIONS_QUERY = `
-  select
-    id,
-    household_id,
-    operation_type,
-    wine_id,
-    wine_producer,
-    wine_cuvee,
-    wine_vintage,
-    wine_color,
-    wine_appellation,
-    wine_area,
-    wine_format_ml,
-    source_location_id,
-    destination_location_id,
-    quantity,
-    status
-  from inventory_operations
-  where household_id = ?
-    and status = 'PENDING'
-    and operation_type in ('ADD', 'MOVE', 'REMOVE')
-`
-
-interface ExportLocationRow extends CsvExportLocation {
-  household_id: string
-}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -140,71 +44,24 @@ export function CsvExportPanel({
   isOnline: boolean
 }) {
   const { language, t } = useLanguage()
-  const {
-    data: wines,
-    error: winesError,
-    isLoading: winesLoading,
-  } = useQuery<CsvExportWine>(
-    EXPORT_WINES_QUERY,
-    [householdId],
-  )
-  const {
-    data: holdings,
-    error: holdingsError,
-    isLoading: holdingsLoading,
-  } = useQuery<AuthoritativeHolding>(
-    EXPORT_HOLDINGS_QUERY,
-    [householdId],
-  )
-  const {
-    data: locations,
-    error: locationsError,
-    isLoading: locationsLoading,
-  } = useQuery<ExportLocationRow>(
-    EXPORT_LOCATIONS_QUERY,
-    [householdId],
-  )
-  const {
-    data: pendingOperations,
-    error: pendingOperationsError,
-    isLoading: pendingOperationsLoading,
-  } = useQuery<InventoryOperation>(
-    EXPORT_PENDING_OPERATIONS_QUERY,
-    [householdId],
-  )
-
+  const { holdings, allLocations, catalog, pendingOperations, isLoading, error: queryError } =
+    useCellarStock(householdId, true)
   const [includeZeroStockWines, setIncludeZeroStockWines] =
     useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [exportMessage, setExportMessage] = useState<string | null>(null)
   const [isExportingXlsx, setIsExportingXlsx] = useState(false)
 
-  const projectedHoldings = useMemo(
-    () =>
-      projectHoldings({
-        holdings,
-        locations,
-        operations: pendingOperations,
-        wines,
-      }),
-    [holdings, locations, pendingOperations, wines],
-  )
-
   const records = useMemo(
-    () =>
-      createCsvExportRecords(
-        wines,
-        projectedHoldings as CsvExportHolding[],
-        locations,
-        includeZeroStockWines,
-      ),
-    [
+    () => createCsvExportRecords(
+      catalog,
+      holdings.map((row) => ({ ...row, quantity: ownedQuantity(row) })),
+      allLocations,
       includeZeroStockWines,
-      locations,
-      projectedHoldings,
-      wines,
-    ],
+    ),
+    [allLocations, catalog, holdings, includeZeroStockWines],
   )
+  const hasAway = holdings.some((row) => row.away_quantity || row.transit_quantity)
 
   const bottleCount = records.reduce(
     (total, record) => total + record.quantity,
@@ -216,17 +73,6 @@ export function CsvExportPanel({
   const wineCount = new Set(
     records.map((record) => record.wine.id),
   ).size
-  const queryError =
-    winesError ??
-    holdingsError ??
-    locationsError ??
-    pendingOperationsError
-  const isLoading =
-    winesLoading ||
-    holdingsLoading ||
-    locationsLoading ||
-    pendingOperationsLoading
-
   function exportCsv() {
     setExportError(null)
     setExportMessage(null)
@@ -317,6 +163,10 @@ export function CsvExportPanel({
           <dd>{isLoading ? "…" : formatLocalizedNumber(pendingOperations.length, language)}</dd>
         </div>
       </dl>
+
+      {hasAway && <p className="csv-export-panel__note">
+        {t("Exports count all owned bottles. Bottles taken out or in transit stay under their original location.")}
+      </p>}
 
       <div className="csv-export-panel__controls">
         <label>

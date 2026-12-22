@@ -9352,3 +9352,13 @@
   display: block;
   width: 100%;
 }
+
+.movement-audit dd {
+  margin-inline-start: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.movement-audit dt {
+  color: inherit;
+  font-weight: 600;
+}

@@ -13,7 +13,7 @@ export function livePairings(
 ) {
   const available = new Map<string, Map<string, ProjectedHolding>>()
   for (const holding of stock) {
-    if (holding.quantity < 1) continue
+    if (holding.quantity < 1 || holding.recheck_required) continue
     const positions = available.get(holding.wine_id) ?? new Map<string, ProjectedHolding>()
     positions.set(holding.location_id, holding)
     available.set(holding.wine_id, positions)

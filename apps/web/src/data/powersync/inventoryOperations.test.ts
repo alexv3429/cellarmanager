@@ -1,10 +1,10 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { readStockCheck, stockCheckQuery, stockCheckArgs } from "./bottleMovements"
 import { AppSchema } from "./AppSchema"
 import {
   createInventoryOperationQueue,
-  openingStockQuery,
   queueAdd,
   queueMove,
   queueRemove,
@@ -197,8 +197,8 @@ describe("opening a bottle against the synchronized SQLite stock", () => {
   let beforeWrite: string | undefined
 
   function stock(location: string) {
-    const { wineId, householdId, userId, deviceId } = commonInput
-    return db.prepare(openingStockQuery).get(wineId, location, householdId, userId, userId, deviceId)
+    const row = db.prepare(stockCheckQuery).get(...stockCheckArgs({ ...commonInput, sourceLocationId: location }))
+    return row && readStockCheck(row as unknown as Parameters<typeof readStockCheck>[0]).opening
   }
 
   function removals() {

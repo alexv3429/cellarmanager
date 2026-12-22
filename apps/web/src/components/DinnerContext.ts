@@ -12,6 +12,7 @@ export interface Opening {
   formatMl: number | null
   place: string
   status: "PENDING" | "ACCEPTED" | "REJECTED" | "STOPPED"
+  quantity?: number
   otherRemoval?: number
   hidden?: boolean
 }

@@ -28,6 +28,19 @@ function operation(
 }
 
 describe("accepted inventory history", () => {
+  it("retains the original and recognizes only completed reversals in this household", () => {
+    const drink = operation({ operation_type: "REMOVE", remove_reason: "DRANK" })
+    const undo = operation({ id: "correction", operation_type: "UNDO", movement: '{"undo_of":"operation-1","delta":2}' })
+    for (const other of [operation({ ...undo, household_id: "different" }),
+      operation({ ...undo, status: "REJECTED" }), operation({ ...undo, status: "PENDING" }),
+      operation({ ...undo, received_at_server: null })]) {
+      expect(acceptedInventoryHistoryEvents([drink, other], "household-a").filter(isConfirmedConsumption)).toHaveLength(1)
+    }
+    const events = acceptedInventoryHistoryEvents([undo, drink], "household-a")
+    expect(events.map(event => event.event_type)).toEqual(["UNDO", "REMOVE"])
+    expect(events.filter(isConfirmedConsumption)).toHaveLength(0)
+  })
+
   it("preserves accepted provenance and both offline action and server receipt times", () => {
     const events = acceptedInventoryHistoryEvents([operation()], "household-a")
 

@@ -1,8 +1,13 @@
+import { compensatedOperationIds } from "./inventoryHistory"
+import { parseMovement, type InventoryOperation, type Movement as MovementOptions } from "./inventoryProjection"
+
 export type InsightsPeriod = "30d" | "12m"
 
 export interface InsightsOperationRow {
   household_id: string
-  operation_type: "ADD" | "MOVE" | "REMOVE"
+  id?: string
+  operation_type: InventoryOperation["operation_type"]
+  movement?: string | MovementOptions | null
   quantity: number
   remove_reason: string | null
   status: string
@@ -52,6 +57,8 @@ export interface InventoryInsights {
   added: number
   removed: number
   consumed: number
+  adjustments: number
+  compensations: number
   net: number
   buckets: InsightsBucket[]
   stockHistoryAvailable: boolean
@@ -61,6 +68,8 @@ export interface InventoryInsights {
 
 interface Movement {
   at: number
+  adjustment: number
+  compensation: number
   added: number
   removed: number
   consumed: number
@@ -138,9 +147,15 @@ export function buildInventoryInsights(
   const movements: Movement[] = []
   let completeModernHistory = true
 
+  const undone = compensatedOperationIds(operations, householdId)
   for (const row of operations) {
     if (row.household_id !== householdId || row.status !== "ACCEPTED") continue
-    if (row.operation_type === "MOVE") continue
+    if (!["ADD", "REMOVE", "COUNT", "UNDO"].includes(row.operation_type)) continue
+    const delta = parseMovement(row.movement)?.delta
+    if ((row.operation_type === "COUNT" || row.operation_type === "UNDO") && !Number.isSafeInteger(delta)) {
+      completeModernHistory = false
+      continue
+    }
     const at = validDate(row.created_at_client)
     if (!row.received_at_server || at === null || at > nowTime || !validQuantity(row.quantity)) {
       completeModernHistory = false
@@ -148,9 +163,11 @@ export function buildInventoryInsights(
     }
     movements.push({
       at,
+      adjustment: row.operation_type === "COUNT" ? delta ?? 0 : 0,
+      compensation: row.operation_type === "UNDO" ? delta ?? 0 : 0,
       added: row.operation_type === "ADD" ? row.quantity : 0,
       removed: row.operation_type === "REMOVE" ? row.quantity : 0,
-      consumed: row.operation_type === "REMOVE" && row.remove_reason === "DRANK" ? row.quantity : 0,
+      consumed: row.operation_type === "REMOVE" && row.remove_reason === "DRANK" && !(row.id && undone.has(row.id)) ? row.quantity : 0,
       color: row.color ?? null,
       area: row.area ?? null,
     })
@@ -176,7 +193,7 @@ export function buildInventoryInsights(
       continue
     }
     movements.push({
-      at, added: 0, removed: row.quantity,
+      at, adjustment: 0, compensation: 0, added: 0, removed: row.quantity,
       consumed: row.remove_reason === "DRANK" ? row.quantity : 0,
       color: row.color ?? null, area: row.area ?? null,
     })
@@ -192,6 +209,8 @@ export function buildInventoryInsights(
   }
   let added = 0
   let removed = 0
+  let adjustments = 0
+  let compensations = 0
   let consumed = 0
   for (const movement of movements) {
     if (movement.at < startsAt || movement.at >= endsAt) continue
@@ -202,6 +221,8 @@ export function buildInventoryInsights(
     bucket.consumed += movement.consumed
     added += movement.added
     removed += movement.removed
+    adjustments += movement.adjustment
+    compensations += movement.compensation
     consumed += movement.consumed
     if (movement.added > 0) {
       addBreakdown(colorBreakdown, movement.color, "added", movement.added)
@@ -213,6 +234,8 @@ export function buildInventoryInsights(
     }
   }
 
+  // Keep the original exit and its later compensation in their own periods.
+  const balance = (sum: number, x: Movement) => sum + x.added - x.removed + x.adjustment + x.compensation
   const stockHistoryAvailable =
     Number.isSafeInteger(currentStock) &&
     currentStock >= 0 &&
@@ -224,7 +247,7 @@ export function buildInventoryInsights(
     completeModernHistory &&
     completeLegacyHistory &&
     movements.every((movement) => movement.at > openingAt) &&
-    openingStock + movements.reduce((sum, movement) => sum + movement.added - movement.removed, 0) === currentStock
+    openingStock + movements.reduce(balance, 0) === currentStock
 
   if (stockHistoryAvailable) {
     for (const bucket of buckets) {
@@ -232,13 +255,14 @@ export function buildInventoryInsights(
       if (end > openingAt) {
         bucket.closingStock = openingStock + movements
           .filter((movement) => movement.at < end)
-          .reduce((sum, movement) => sum + movement.added - movement.removed, 0)
+          .reduce(balance, 0)
       }
     }
   }
 
   return {
-    currentStock, added, removed, consumed, net: added - removed, buckets, stockHistoryAvailable,
+    currentStock, added, removed, consumed, adjustments, compensations,
+    net: added - removed + adjustments + compensations, buckets, stockHistoryAvailable,
     byColor: sortedBreakdown(colorBreakdown), byRegion: sortedBreakdown(regionBreakdown),
   }
 }

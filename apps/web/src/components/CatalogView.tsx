@@ -1,3 +1,4 @@
+import { ownedQuantity, physicalQuantity } from "../data/inventoryProjection"
 import { useQuery } from "@powersync/react"
 import {
   useEffect,
@@ -78,6 +79,7 @@ interface CatalogWineRow {
 
 interface CatalogWine extends CatalogWineRow {
   quantity: number
+  available: number
   position_count: number
   facts: WineFacts
 }
@@ -288,17 +290,18 @@ export function CatalogView({
 
   const catalogWines = useMemo<CatalogWine[]>(() => {
     if (error || isLoading) return []
-    const balances = new Map<string, { quantity: number; position_count: number }>()
+    const balances = new Map<string, { quantity: number; available: number; position_count: number }>()
     for (const row of stock.holdings) {
-      if (row.household_id !== householdId || row.quantity <= 0) continue
-      const balance = balances.get(row.wine_id) ?? { quantity: 0, position_count: 0 }
-      balance.quantity += row.quantity
-      balance.position_count += 1
+      if (row.household_id !== householdId || ownedQuantity(row) <= 0) continue
+      const balance = balances.get(row.wine_id) ?? { quantity: 0, position_count: 0, available: 0 }
+      balance.quantity += ownedQuantity(row)
+      balance.available += row.quantity
+      if (physicalQuantity(row) > 0) balance.position_count += 1
       balances.set(row.wine_id, balance)
     }
     return wines.filter((wine) => wine.household_id === householdId).map((wine) => ({
       ...wine,
-      ...(balances.get(wine.id) ?? { quantity: 0, position_count: 0 }),
+      ...(balances.get(wine.id) ?? { quantity: 0, position_count: 0, available: 0 }),
       facts: parseWineFacts(wine),
     }))
   }, [wines, stock.holdings, householdId, error, isLoading])
@@ -1430,7 +1433,9 @@ export function CatalogView({
                   )}
                 </td>
 
-                <td data-label={t("Current bottles")}>{formatLocalizedNumber(wine.quantity, language)}</td>
+                <td data-label={t("Current bottles")}>{formatLocalizedNumber(wine.quantity, language)}
+                  {wine.quantity !== wine.available && <small className="stock-breakdown">{t("Available · {count}", { count: formatLocalizedNumber(wine.available, language) })}</small>}
+                </td>
 
                 <td data-label={t("Actions")}>
                   {isEditing ? (

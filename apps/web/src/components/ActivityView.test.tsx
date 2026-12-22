@@ -13,6 +13,8 @@ vi.mock("@powersync/react", () => ({ useQuery: (sql: string) => ({
   error: null,
   isLoading: false,
 }) }))
+vi.mock("./MovementSheet", () => ({ UndoMovement: ({ operationId }: { operationId: string }) =>
+  <button data-operation={operationId}>Undo</button> }))
 vi.mock("./InventoryQueueReview", () => ({ InventoryQueueReview: () => <section>Own browser queue</section> }))
 vi.mock("./StatisticsView", () => ({ StatisticsView: () => <section>Household statistics</section> }))
 const onOpenWine = vi.fn()
@@ -59,6 +61,20 @@ async function click(text: string) {
   expect(button).toBeDefined(); await act(async () => button.click())
 }
 describe("rejected-operation UX", () => {
+  it("keeps pending and recorded reversals distinct and offers undo only once", async () => {
+    const count: InventoryActivityRow = { ...row, status: "ACCEPTED", operation_type: "COUNT",
+      source_location_id: "rack", remove_reason: null, error_code: null, error_message: null,
+      movement: '{"expected":2,"observed":0,"delta":-2,"reason":"unknown"}' }
+    query.rows = [count, { ...count, id: "queued", pending_reversal: "request" },
+      { ...count, id: "corrected", reversed_by: "receipt" }]
+    await act(async () => root.render(<ActivityView householdId="home" userId="self"
+      canManageInventory deviceId="device" isOnline onOpenWine={onOpenWine} />))
+    expect(container.textContent).toContain("Unknown cause")
+    expect(container.textContent).toContain("Reversal pending")
+    expect(container.textContent).toContain("Reversal recorded")
+    expect(container.querySelectorAll("[data-operation]")).toHaveLength(1)
+  })
+
   it("keeps statistics alongside movements and synchronization", async () => {
     await render()
     expect(container.textContent).not.toContain("Household statistics")

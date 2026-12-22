@@ -19,6 +19,30 @@ const operation: InsightsOperationRow = {
 }
 
 describe("inventory statistics", () => {
+  it("balances signed counts and compensation without inflating purchases or drinking", () => {
+    const rows = [
+      { ...operation, id: "exit", operation_type: "REMOVE", quantity: 1, remove_reason: "DRANK" },
+      { ...operation, operation_type: "HOLD" },
+      { ...operation, operation_type: "DEPART" },
+      { ...operation, operation_type: "ARRIVE" },
+      { ...operation, operation_type: "COUNT", quantity: 2, movement: '{"delta":-2}' },
+      { ...operation, operation_type: "COUNT", quantity: 1, movement: '{"delta":1}' },
+      { ...operation, operation_type: "UNDO", quantity: 1, movement: '{"delta":1,"undo_of":"exit"}',
+        created_at_client: "2026-10-01T10:00:00Z", received_at_server: "2026-10-01T10:02:00Z" },
+    ]
+    const result = buildInventoryInsights(rows, [opening], "home", 9, "12m", now)
+    expect(result).toMatchObject({ consumed: 0, added: 0, removed: 1, adjustments: -1,
+      compensations: 1, net: -1, stockHistoryAvailable: true })
+    expect(result.buckets.at(-2)?.closingStock).toBe(8)
+    expect(result.buckets.at(-1)?.closingStock).toBe(9)
+  })
+
+  it("withholds the stock curve when a signed count is missing", () => {
+    const result = buildInventoryInsights([{ ...operation, operation_type: "COUNT" }], [opening], "home", 10, "12m", now)
+    expect(result.stockHistoryAvailable).toBe(false)
+    expect(result.consumed).toBe(0)
+  })
+
   it("counts accepted additions and removals, but not moves, pending requests or opening stock", () => {
     const result = buildInventoryInsights([
       operation,

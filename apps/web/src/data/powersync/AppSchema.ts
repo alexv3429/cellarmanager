@@ -69,6 +69,8 @@ const locations = new Table(
     is_active: column.integer,
     display_order: column.integer,
     capacity: column.integer,
+    hard_capacity: column.integer,
+    allowed_formats_ml: column.text,
     storage_purpose: column.text,
     created_at: column.text
   },
@@ -82,11 +84,32 @@ const holdings = new Table(
     wine_id: column.text,
     location_id: column.text,
     quantity: column.integer,
+    held_quantity: column.integer,
+    stock_change: column.text,
     revision: column.integer,
     updated_at: column.text
   },
-  { indexes: {} }
+  { indexes: { by_position: ['household_id', 'wine_id', 'location_id'] } }
 );
+
+const bottle_allocations = new Table({
+  household_id: column.text,
+  wine_id: column.text,
+  source_location_id: column.text,
+  destination_location_id: column.text,
+  quantity: column.integer,
+  revision: column.integer,
+  kind: column.text,
+  stock_change: column.text,
+  updated_at: column.text,
+}, { indexes: { by_wine: ['household_id', 'wine_id'] } });
+
+const rack_count_drafts = new Table({
+  household_id: column.text,
+  user_id: column.text,
+  membership_id: column.text,
+  content: column.text,
+}, { localOnly: true });
 
 const inventory_operations = new Table(
   {
@@ -106,6 +129,10 @@ const inventory_operations = new Table(
     // Outbound context only. The server stores private intent separately;
     // a synchronized stock receipt has no raw library selection.
     wine_selection: column.text,
+    movement: column.text,
+    stock_change: column.text,
+    // Outbound only. Local per-leg fences, never a server authorization.
+    projection: column.text,
     source_location_id: column.text,
     destination_location_id: column.text,
     quantity: column.integer,
@@ -116,7 +143,7 @@ const inventory_operations = new Table(
     created_at_client: column.text,
     received_at_server: column.text
   },
-  { indexes: {} }
+  { indexes: { by_status: ['household_id', 'status', 'wine_id'] } }
 );
 
 // Historical v0.1 evidence is synchronized separately from modern stock
@@ -156,7 +183,7 @@ const devices = new Table(
   { indexes: {} }
 );
 
-// Confirmed server receipts for explicitly reviewed uploads. Local-only: writing
+// Confirmed server receipts for refused or reviewed uploads. Local-only: writing
 // one must not enqueue another upload or alter the authoritative stock journal.
 const inventory_upload_receipts = new Table({
   household_id: column.text,
@@ -164,6 +191,7 @@ const inventory_upload_receipts = new Table({
   device_id: column.text,
   status: column.text,
   request: column.text,
+  error_code: column.text,
   recorded_at: column.text,
 }, { localOnly: true });
 
@@ -174,6 +202,8 @@ export const AppSchema = new Schema({
   cellars,
   locations,
   holdings,
+  bottle_allocations,
+  rack_count_drafts,
   inventory_operations,
   legacy_inventory_events,
   inventory_upload_receipts,

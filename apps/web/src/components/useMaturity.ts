@@ -3,7 +3,7 @@ import {
   type Dispatch, type SetStateAction,
 } from "react"
 import type { WineCatalogEntry } from "../data/wineCatalog"
-import type { ProjectedHolding } from "../data/inventoryProjection"
+import { ownedQuantity, type ProjectedHolding } from "../data/inventoryProjection"
 import { useLibrary } from "./useLibrary"
 
 import {
@@ -72,7 +72,7 @@ export function useMaturityWines(
     // PowerSync may publish the two queries in either order. Do not attach
     // advice to a mixed version of a bottle while they are converging.
     for (const row of holdings ?? []) {
-      if (row.authoritative_quantity <= 0) continue
+      if (row.authoritative_quantity <= 0 && ownedQuantity(row) <= 0) continue
       const catalog = bottles.get(row.wine_id)
       if (!catalog) keys.set(row.wine_id, JSON.stringify([...bottleInputs(row), evidence[row.wine_id]?.version]))
       else {
