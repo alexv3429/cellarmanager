@@ -388,6 +388,12 @@ export function PairingView({
       wine.maturity?.wineIdentity, wine.maturity?.wineEditToken, library.identity_tokens?.[wine.wineId])),
     stock.holdings, stock.locationsById, cellarIds) : [],
     [unscored, result, stock.holdings, stock.locationsById, stock.catalog, cellarIds, date, library.identity_tokens])
+  // Ranked and documentary cards share one visible budget. The two kinds
+  // remain separately labelled; editorial warnings are never truncated.
+  const visibleMatches = matches.slice(0, limit)
+  const visibleUnscored = unscoredMatches.slice(0, Math.max(0, limit - visibleMatches.length))
+  const hasMoreCards = Boolean((result && result.totalCount > limit) || (unscored && unscored.totalCount > limit) ||
+    matches.length + unscoredMatches.length > limit)
   const visibleWarnings = unscored?.warnings.filter((warning) => !scoredWineIds.has(warning.wineId) &&
     warning.maturity?.wineId === warning.wineId && warning.maturity.asOfDate === date && stock.catalog && matchesDisplayedWine(
       stock.catalog.find((row) => row.id === warning.wineId) as WineCatalogEntry | undefined,
@@ -566,6 +572,7 @@ export function PairingView({
     } else {
       const profile = reference.profile && visibleDishes.find((dish) => dish.key === reference.profile?.key)
       setSelectedReferenceId(reference.id)
+      setDishQuery("")
       setSelectedDishKey(profile?.key ?? "")
       setOriginWineId(pairingRequest.wineId)
       setExpanded(null)
@@ -934,7 +941,7 @@ export function PairingView({
         {t("Unable to load documented pairings. Please try again.")}
         <button type="button" onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</button>
       </Notice>}
-      {unscored && (selectedUnscored || unscoredMatches.length > 0 || visibleWarnings.length > 0 || unscored.totalCount > limit) && <section className="pairing-results" aria-label={t("Documented pairings")}>
+      {unscored && (selectedUnscored || visibleUnscored.length > 0 || visibleWarnings.length > 0) && <section className="pairing-results" aria-label={t("Documented pairings")}>
         <h2>{selectedOption?.name}</h2>
         <p>{t("Documented suggestion · no score")}</p>
         {selectedUnscored && unscored.originReason && originWineId && !originChanging && stock.catalog && matchesDisplayedWine(
@@ -945,7 +952,7 @@ export function PairingView({
         {selectedUnscored && unscoredMatches.length === 0 && <Notice tone="warning">{t(unscored.suggestions.length > 0
           ? "These bottles are no longer available here. Check stock before comparing again."
           : "No positive documented suggestion in the selected cellars.")}</Notice>}
-        <ol className="dinner-matches">{unscoredMatches.map(({ suggestion, positions, elsewhere }) =>
+        <ol className="dinner-matches">{visibleUnscored.map(({ suggestion, positions, elsewhere }) =>
           <li className="dinner-match" key={suggestion.wineId}>
             <MaturityBadge item={suggestion.maturity} dinner isOnline={isOnline} />
             <button className="dinner-title" id={"documented-wine-" + suggestion.wineId} type="button"
@@ -964,8 +971,6 @@ export function PairingView({
             <summary>{warning.producer} · {warning.cuvee} — {t(warning.pairing.polarity === "avoid" ? "Pairing discouraged" : "Conflicting pairing evidence")}</summary>
             <DocumentedPairingReasons pairing={warning.pairing} />
           </details>)}
-        {unscored.totalCount > limit && <button className="dinner-more" type="button"
-          onClick={() => setExpanded({ scope: cellarIds, limit: limit + 3 })}>{t("Show more")}</button>}
       </section>}
 
       {isSearching && <Notice role="status">{t("Comparing bottles…")}</Notice>}
@@ -1030,7 +1035,7 @@ export function PairingView({
 
           {matches.length > 0 ? (
             <ol className="dinner-matches">
-              {matches.map(({ suggestion, positions, elsewhere }) => {
+              {visibleMatches.map(({ suggestion, positions, elsewhere }) => {
                 const stored = shared ? cached.get(suggestion.wineId) : suggestion.maturity
                 const decision = evidenceAvailable || stored?.offlineAllowed === true ? stored : undefined
                 const prior = suggestion.maturity
@@ -1140,10 +1145,10 @@ export function PairingView({
               })}
             </ol>
           ) : null}
-          {isOnline && result.totalCount > limit && <button className="dinner-more" type="button"
-            onClick={() => setExpanded({ scope: cellarIds, limit: limit + 3 })}>{t("Show more wines")}</button>}
         </section>
       ) : null}
+      {isOnline && hasMoreCards && <button className="dinner-more" type="button"
+        onClick={() => setExpanded({ scope: cellarIds, limit: limit + 3 })}>{t("Show more wines")}</button>}
     </main>
   )
 }

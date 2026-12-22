@@ -3119,3 +3119,8 @@ late directory responses, conflicting generations, duplicate cards, offline
 behavior and unconfirmed stock. The bilingual end-to-end acceptance matrix,
 additional transitions and the verified-mapping workflow remain incomplete;
 this draft is not yet a merge recommendation.
+
+A follow-up corrects the retained search filter when a different documented
+dish is opened and shares the initial three-card limit across scored and
+unscored suggestions. Warnings remain visible outside that card budget. Both
+regressions were reproduced with synthetic component fixtures before the fix.

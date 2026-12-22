@@ -40,7 +40,7 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
   const normalizeDish = (value: string) => value.replace(/œ/gi, "oe").replace(/[-_]+/g, " ")
   const options = groups.flatMap(({ dishes }) => dishes).filter((dish) =>
     matchesSearch([t(dish.name), dish.key, aliases[dish.key], ...dish.searchTerms].filter((value): value is string => Boolean(value)).map(normalizeDish),
-      normalizeDish(query)))
+      normalizeDish(selected ? t(selected.name) : query)))
   const close = () => { setExpanded(false); setIndex(-1) }
   const choose = (dish: DishSearchOption) => {
     close()
