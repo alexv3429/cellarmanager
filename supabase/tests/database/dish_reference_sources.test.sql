@@ -254,19 +254,22 @@ update public.enrichment_source_policies set status='reviewed',effective_to=curr
  normalized_storage_right='prohibited',raw_payload_storage_right='prohibited',offline_sync_right='allowed',retention_right='allowed',cross_household_reuse_right='allowed'
 where id in (select e.source_policy_id from public.enrichment_profile_evidence l join public.enrichment_evidence e on e.id=l.evidence_id
  where l.profile_id=(select profile_id from chosen_profile) and l.evidence_role='supports');
-insert into private.dish_reference_identities(id,names,profile_key)
- select 'bbd30000-0000-4000-8000-000000000031','{"en":"Synthetic verified reference"}',dish_key from chosen_profile;
+-- The reviewed scoring profile is automatically bootstrapped using the same
+-- stable identity that discovery returned before a reference import.
+select set_config('test.profile_dish_id',(select i.id::text from private.dish_reference_identities i
+ join chosen_profile p on p.dish_key=i.profile_key where i.status='active'),true);
+update private.dish_reference_identities set names='{"en":"Synthetic verified reference"}' where id=current_setting('test.profile_dish_id')::uuid;
 insert into private.dish_reference_mappings(source_kind,source_ref,profile_index,item_index,dish_id)
- values('document',private.library_document_hash(pg_temp.dish_doc()),0,0,'bbd30000-0000-4000-8000-000000000031');
+ values('document',private.library_document_hash(pg_temp.dish_doc()),0,0,current_setting('test.profile_dish_id')::uuid);
 
 insert into private.dish_reference_aliases(dish_id,language,alias,verified,display_allowed,cross_household_reuse_allowed,reviewed_by,review_basis,rights_basis)
- values('bbd30000-0000-4000-8000-000000000031','en','restricted synthetic alias',true,false,true,
+ values(current_setting('test.profile_dish_id')::uuid,'en','restricted synthetic alias',true,false,true,
  'bbd30000-0000-4000-8000-000000000001','Synthetic independently reviewed alias','Synthetic controlled rights record');
 select isnt(private.dish_identity_for_item('document','synthetic',0,0,'restricted synthetic alias','en'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,'A match-only alias cannot be used without display rights');
+ current_setting('test.profile_dish_id')::uuid,'A match-only alias cannot be used without display rights');
 set local request.jwt.claim.sub='bbd30000-0000-4000-8000-000000000002'; set local role authenticated;
 select ok(exists(select 1 from jsonb_array_elements(public.get_pairing_dish_references('bbd30000-0000-4000-8000-000000000011')) x
- where x->>'id'='bbd30000-0000-4000-8000-000000000031'), 'An unrelated household retains the independently authorized dish profile');
+ where x->>'id'=current_setting('test.profile_dish_id')), 'An unrelated household retains the independently authorized dish profile');
 select ok(not exists(select 1 from jsonb_array_elements(public.get_pairing_dish_references('bbd30000-0000-4000-8000-000000000011')) x
  where x->'aliases' @> '[{"language":"en","text":"restricted synthetic alias"}]'::jsonb),
  'A match-only alias is not exposed to another household');
@@ -274,7 +277,7 @@ reset role;
 update private.dish_reference_aliases set display_allowed=true,cross_household_reuse_allowed=false
  where alias='restricted synthetic alias';
 select isnt(private.dish_identity_for_item('document','synthetic',0,0,'restricted synthetic alias','en'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,'A display-only alias cannot become a global matching rule');
+ current_setting('test.profile_dish_id')::uuid,'A display-only alias cannot become a global matching rule');
 set local role authenticated;
 select ok(not exists(select 1 from jsonb_array_elements(public.get_pairing_dish_references('bbd30000-0000-4000-8000-000000000011')) x
  where x->'aliases' @> '[{"language":"en","text":"restricted synthetic alias"}]'::jsonb),
@@ -283,7 +286,7 @@ reset role;
 update private.dish_reference_aliases set cross_household_reuse_allowed=true,valid_until=clock_timestamp()+interval '3 seconds'
  where alias='restricted synthetic alias';
 select is(private.dish_identity_for_item('document','synthetic',0,0,'restricted synthetic alias','en'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,'An independently reviewed reusable alias applies before expiry');
+ current_setting('test.profile_dish_id')::uuid,'An independently reviewed reusable alias applies before expiry');
 select set_config('test.alias_before_expiry',private.library_generation('bbd30000-0000-4000-8000-000000000010'),true);
 set local role authenticated;
 select set_config('test.alias_session_before',public.library_session('bbd30000-0000-4000-8000-000000000011')::text,true);
@@ -297,7 +300,7 @@ select pg_sleep(3.2);
 select isnt(private.library_generation('bbd30000-0000-4000-8000-000000000010'),current_setting('test.alias_before_expiry'),
  'Natural alias expiry changes the mounted session and saved recommendation generation without a write');
 select isnt(private.dish_identity_for_item('document','synthetic',0,0,'restricted synthetic alias','en'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,'An expired alias is not used for matching');
+ current_setting('test.profile_dish_id')::uuid,'An expired alias is not used for matching');
 set local role authenticated;
 select isnt(public.library_session('bbd30000-0000-4000-8000-000000000011',
  current_setting('test.alias_session_before')::jsonb->>'version')->>'version',current_setting('test.alias_session_before')::jsonb->>'version',
@@ -308,32 +311,32 @@ select ok(not exists(select 1 from jsonb_array_elements(public.get_pairing_dish_
 reset role;
 select is((select dish_id from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000010')
  where source_ref=private.library_document_hash(pg_temp.dish_doc()) and raw_key='roasted_celeriac'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,'Alias expiry preserves an independent explicit item mapping');
+ current_setting('test.profile_dish_id')::uuid,'Alias expiry preserves an independent explicit item mapping');
 delete from private.dish_reference_aliases where alias='restricted synthetic alias';
 set local request.jwt.claim.sub='bbd30000-0000-4000-8000-000000000001';
 
 
 insert into private.dish_reference_aliases(dish_id,language,alias,verified,display_allowed,cross_household_reuse_allowed,reviewed_by,review_basis,rights_basis)
- values('bbd30000-0000-4000-8000-000000000031','en','roasted celeriac',true,true,true,
+ values(current_setting('test.profile_dish_id')::uuid,'en','roasted celeriac',true,true,true,
  'bbd30000-0000-4000-8000-000000000001','Synthetic independently reviewed alias','Synthetic global display and reuse rights');
 do $$begin perform private.allow_library_document(pg_temp.twinned_grant_doc(),'bbd30000-0000-4000-8000-000000000010',array['identity','fact'],
  '{"root":"https://example.invalid/synthetic-dish/root","one":"https://example.invalid/synthetic-dish/one"}'::jsonb,'Synthetic parallel permission'); end$$;
 select is((select dish_id from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000010')
  where source_ref=private.library_document_hash(pg_temp.twinned_grant_doc()) and raw_key='roasted_celeriac'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,
+ current_setting('test.profile_dish_id')::uuid,
  'A previously verified contextual alias resolves a new authorized document without per-document intervention');
 
 select isnt(private.dish_identity_for_item('document','synthetic',0,0,'roasted/celeriac','en'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,
+ current_setting('test.profile_dish_id')::uuid,
  'A slash is not inferred to mean the same thing as spacing or hyphenation');
 select isnt(private.dish_identity_for_item('document','synthetic',0,0,'roasted celeriac','enigma'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,
+ current_setting('test.profile_dish_id')::uuid,
  'An unrecognized language tag cannot authorize an alias');
 insert into private.dish_reference_aliases(dish_id,language,alias,verified,display_allowed,cross_household_reuse_allowed,reviewed_by,review_basis,rights_basis)
- values('bbd30000-0000-4000-8000-000000000031','en','roots + leaves',true,true,true,
+ values(current_setting('test.profile_dish_id')::uuid,'en','roots + leaves',true,true,true,
  'bbd30000-0000-4000-8000-000000000001','Synthetic independently reviewed punctuation','Synthetic global display and reuse rights');
 select isnt(private.dish_identity_for_item('document','synthetic',0,0,'roots / leaves','en'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,
+ current_setting('test.profile_dish_id')::uuid,
  'Different meaningful punctuation cannot borrow a verified preparation');
 
 insert into private.dish_reference_aliases(dish_id,language,alias,verified,display_allowed,cross_household_reuse_allowed,reviewed_by,review_basis,rights_basis)
@@ -344,7 +347,7 @@ select is((select dish_id from private.current_document_dish_items('bbd30000-000
  'Competing verified identities leave the new source as unresolved context');
 select is((select dish_id from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000010')
  where source_ref=private.library_document_hash(pg_temp.dish_doc()) and raw_key='roasted_celeriac'),
- 'bbd30000-0000-4000-8000-000000000031'::uuid,
+ current_setting('test.profile_dish_id')::uuid,
  'An explicit item mapping survives an unrelated alias ambiguity');
 delete from private.dish_reference_aliases where dish_id='bbd30000-0000-4000-8000-000000000030';
 select private.revoke_library_authorization(id,'End synthetic parallel alias control') from private.library_document_grants
@@ -352,16 +355,16 @@ select private.revoke_library_authorization(id,'End synthetic parallel alias con
 
 set local request.jwt.claim.sub='bbd30000-0000-4000-8000-000000000001'; set local role authenticated;
 select is(public.get_dish_editorial_suggestions('bbd30000-0000-4000-8000-000000000010',
- 'bbd30000-0000-4000-8000-000000000031',array['bbd30000-0000-4000-8000-000000000040'::uuid],null,
+ current_setting('test.profile_dish_id')::uuid,array['bbd30000-0000-4000-8000-000000000040'::uuid],null,
  'bbd30000-0000-4000-8000-000000000020',3)->>'status','scored',
  'A documented preparation with an active scoring profile is identified without manufacturing a score');
 select is(jsonb_array_length(public.get_dish_editorial_suggestions('bbd30000-0000-4000-8000-000000000010',
- 'bbd30000-0000-4000-8000-000000000031',array['bbd30000-0000-4000-8000-000000000040'::uuid],null,
+ current_setting('test.profile_dish_id')::uuid,array['bbd30000-0000-4000-8000-000000000040'::uuid],null,
  'bbd30000-0000-4000-8000-000000000020',3)->'suggestions'),1,
  'A linked wine with incomplete attributes remains a separate unscored association even when the dish has a scoring profile');
 
 select is(public.get_dish_editorial_suggestions('bbd30000-0000-4000-8000-000000000010',
- 'bbd30000-0000-4000-8000-000000000031',array['bbd30000-0000-4000-8000-000000000040'::uuid],null,
+ current_setting('test.profile_dish_id')::uuid,array['bbd30000-0000-4000-8000-000000000040'::uuid],null,
  'bbd30000-0000-4000-8000-000000000020',3)->>'origin_reason','profile-incomplete',
  'A free linked wine with incomplete structure gets an explicit unassessed reason');
 reset role;
@@ -406,7 +409,7 @@ set local request.jwt.claim.sub='bbd30000-0000-4000-8000-000000000001'; set loca
 select is(public.get_dinner_pairing_with_origin('bbd30000-0000-4000-8000-000000000010',current_setting('test.profile_key'),null,null,null,
  array['bbd30000-0000-4000-8000-000000000040'::uuid],3,null)->>'advice_generation',
  current_setting('test.shared_response_generation'),'A fresh search obtains the same generation without inventing an origin');
-select is(public.get_dish_editorial_suggestions('bbd30000-0000-4000-8000-000000000010','bbd30000-0000-4000-8000-000000000031',
+select is(public.get_dish_editorial_suggestions('bbd30000-0000-4000-8000-000000000010',current_setting('test.profile_dish_id')::uuid,
  array['bbd30000-0000-4000-8000-000000000040'::uuid],null,null,3)->>'advice_generation',
  current_setting('test.shared_response_generation'),'The editorial and scored routes expose the same live input generation');
 select set_config('test.dinner_positive',public.get_dinner_pairing_suggestions('bbd30000-0000-4000-8000-000000000010',current_setting('test.profile_key'),null,null,null,
@@ -446,9 +449,9 @@ rollback to savepoint changed_during_comparison;
 -- warning; the quantitative model inputs and stock do not change.
 delete from private.dish_reference_mappings where source_kind='document' and source_ref=private.library_document_hash(pg_temp.dish_doc())
  and profile_index=0 and item_index=0;
-delete from private.dish_reference_aliases where dish_id='bbd30000-0000-4000-8000-000000000031';
+delete from private.dish_reference_aliases where dish_id=current_setting('test.profile_dish_id')::uuid;
 insert into private.dish_reference_mappings(source_kind,source_ref,profile_index,item_index,dish_id)
- values('document',private.library_document_hash(pg_temp.dish_doc()),0,1,'bbd30000-0000-4000-8000-000000000031');
+ values('document',private.library_document_hash(pg_temp.dish_doc()),0,1,current_setting('test.profile_dish_id')::uuid);
 set local role authenticated;
 select set_config('test.dinner_warning',public.get_dinner_pairing_suggestions('bbd30000-0000-4000-8000-000000000010',current_setting('test.profile_key'),null,null,null,
  array['bbd30000-0000-4000-8000-000000000040'::uuid],3)::text,true);
@@ -462,13 +465,13 @@ select is((select recommendation->>'score' from public.wine_enrichment_projectio
 reset role;
 -- Restore the independent positive item to form an explicit conflict.
 insert into private.dish_reference_mappings(source_kind,source_ref,profile_index,item_index,dish_id)
- values('document',private.library_document_hash(pg_temp.dish_doc()),0,0,'bbd30000-0000-4000-8000-000000000031');
+ values('document',private.library_document_hash(pg_temp.dish_doc()),0,0,current_setting('test.profile_dish_id')::uuid);
 insert into private.dish_reference_aliases(dish_id,language,alias,verified,display_allowed,cross_household_reuse_allowed,reviewed_by,review_basis,rights_basis)
- values('bbd30000-0000-4000-8000-000000000031','en','roasted celeriac',true,true,true,
+ values(current_setting('test.profile_dish_id')::uuid,'en','roasted celeriac',true,true,true,
  'bbd30000-0000-4000-8000-000000000001','Synthetic independently reviewed alias','Synthetic global display and reuse rights');
 set local role authenticated;
 select ok(exists(select 1 from jsonb_array_elements(public.get_wine_dish_references('bbd30000-0000-4000-8000-000000000020')) x
- where x->>'id'='bbd30000-0000-4000-8000-000000000031' and x->>'profile_key' is not null),
+ where x->>'id'=current_setting('test.profile_dish_id') and x->>'profile_key' is not null),
  'An explicitly verified mapping can expose a currently authorized scoring profile');
 select ok((public.get_dinner_pairing_suggestions('bbd30000-0000-4000-8000-000000000010',current_setting('test.profile_key'),null,null,null,
  array['bbd30000-0000-4000-8000-000000000040'::uuid],3)#>>'{suggestions,0,score_label}')='Conflicting pairing evidence',
@@ -509,7 +512,7 @@ update public.enrichment_source_policies set status='retired' where id in (
  where l.profile_id=(select profile_id from chosen_profile) and l.evidence_role='supports');
 set local role authenticated;
 select ok(exists(select 1 from jsonb_array_elements(public.get_wine_dish_references('bbd30000-0000-4000-8000-000000000020')) x
- where x->>'id'='bbd30000-0000-4000-8000-000000000031' and x->>'profile_key' is null),
+ where x->>'id'=current_setting('test.profile_dish_id') and x->>'profile_key' is null),
  'Withdrawing scoring support retains the authorized editorial link without an unavailable scoring key');
 reset role;
 select * from finish();

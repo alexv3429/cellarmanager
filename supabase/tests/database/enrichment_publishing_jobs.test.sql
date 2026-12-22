@@ -116,6 +116,11 @@ select ok(
     'Demand creation is complete and household-scoped'
 );
 
+-- Requeue the two fixture wines through the ordinary identity-change trigger.
+update public.wines set cuvee = cuvee || ' publishing test'
+where id in ('00000000-0000-4000-8000-000000000110',
+             '00000000-0000-4000-8000-000000000210');
+
 select ok(
     (
         select bool_and(
@@ -123,9 +128,14 @@ select ok(
             and demand.demand_status = 'queued'
         )
         from public.enrichment_demands demand
+        where demand.wine_id in ('00000000-0000-4000-8000-000000000110',
+                                 '00000000-0000-4000-8000-000000000210')
     ),
     'Initial demands are queued with canonical SHA-256 input fingerprints'
 );
+
+-- Set up the pre-publication case within this rolled-back transaction.
+update public.enrichment_knowledge_versions set status = 'superseded' where status = 'active';
 
 select is(
     public.enqueue_enrichment_jobs(100) ->> 'reason',
@@ -252,7 +262,7 @@ insert into public.enrichment_knowledge_versions (
 )
 values (
     '00000000-0000-4000-8000-000000000840',
-    1,
+    (select coalesce(max(version_number), 0) + 1 from public.enrichment_knowledge_versions),
     'Publishing test v1',
     'curated-inference',
     '1.0.0'
@@ -544,7 +554,7 @@ insert into public.enrichment_knowledge_versions (
 )
 values (
     '00000000-0000-4000-8000-000000000841',
-    2,
+    (select coalesce(max(version_number), 0) + 1 from public.enrichment_knowledge_versions),
     'Publishing test v2',
     'curated-inference',
     '1.1.0'
@@ -625,6 +635,8 @@ select ok(
             count(*) filter (where status = 'active') = 1
             and count(*) filter (where status = 'superseded') = 1
         from public.enrichment_knowledge_versions
+        where id in ('00000000-0000-4000-8000-000000000840',
+                     '00000000-0000-4000-8000-000000000841')
     ),
     'Publishing atomically leaves one active version and preserves its predecessor'
 );

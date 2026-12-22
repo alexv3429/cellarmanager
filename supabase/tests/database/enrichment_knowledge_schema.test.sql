@@ -145,13 +145,17 @@ select is(
 );
 
 select is(
-    (
+    case when exists (select 1 from public.enrichment_knowledge_versions) then
+        (select count(*) from public.enrichment_knowledge_versions where id = '00000000-0000-4000-8000-000000000730')
+        + (select count(*) from public.household_wine_observations where id = '00000000-0000-4000-8000-000000000770')
+        + (select count(*) from public.wine_enrichment_projections where id = '00000000-0000-4000-8000-000000000780')
+    else
         (select count(*) from public.enrichment_knowledge_versions)
         + (select count(*) from public.household_wine_observations)
         + (select count(*) from public.wine_enrichment_projections)
-    ),
+    end,
     0::bigint,
-    'The schema migration does not invent knowledge, observations, or projections'
+    'An empty schema invents no records; populated fixture identities remain unused'
 );
 
 select results_eq(
@@ -347,7 +351,7 @@ insert into public.enrichment_knowledge_versions (
 )
 values (
     '00000000-0000-4000-8000-000000000730',
-    1,
+    (select coalesce(max(version_number), 0) + 1 from public.enrichment_knowledge_versions),
     'Acceptance knowledge',
     'curated-inference',
     '1.0.0'
@@ -462,7 +466,7 @@ set constraints wine_reference_entities_shape immediate;
 set constraints enrichment_profiles_shape immediate;
 
 select is(
-    (select count(*) from public.enrichment_profiles),
+    (select count(*) from public.enrichment_profiles where knowledge_version_id = '00000000-0000-4000-8000-000000000730'),
     4::bigint,
     'Place, vintage, producer-era, and cuvee layers coexist in one version'
 );
@@ -623,10 +627,13 @@ values (
 );
 
 select is(
-    (select count(*) from public.enrichment_profile_evidence),
+    (select count(*) from public.enrichment_profile_evidence where profile_id = '00000000-0000-4000-8000-000000000750'),
     1::bigint,
     'Profile rationale points to its reviewed evidence instead of copying provenance into JSON'
 );
+
+-- Exercise publication in this rolled-back transaction without assuming an empty library.
+update public.enrichment_knowledge_versions set status = 'superseded' where status = 'active';
 
 update public.enrichment_knowledge_versions
 set
@@ -710,7 +717,7 @@ insert into public.enrichment_knowledge_versions (
 )
 values (
     '00000000-0000-4000-8000-000000000731',
-    2,
+    (select coalesce(max(version_number), 0) + 1 from public.enrichment_knowledge_versions),
     'Draft knowledge',
     'curated-inference',
     '1.1.0'
@@ -807,9 +814,9 @@ values (
 
 select is(
     (
-        (select count(*) from public.wine_enrichment_projection_profiles)
-        + (select count(*) from public.wine_enrichment_projection_evidence)
-        + (select count(*) from public.wine_enrichment_projection_observations)
+        (select count(*) from public.wine_enrichment_projection_profiles where projection_id = '00000000-0000-4000-8000-000000000780')
+        + (select count(*) from public.wine_enrichment_projection_evidence where projection_id = '00000000-0000-4000-8000-000000000780')
+        + (select count(*) from public.wine_enrichment_projection_observations where projection_id = '00000000-0000-4000-8000-000000000780')
     ),
     3::bigint,
     'A projection explains its knowledge, evidence, and private observation inputs'
