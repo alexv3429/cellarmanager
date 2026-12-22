@@ -14,6 +14,7 @@ const phase3 = databaseRequirements([...files.slice(0, 249),
   "20261222110000_bottle_availability.sql",
   "20261222120000_bottle_checkpoints.sql",
 ])
+const advice = databaseRequirements(files)
 
 test("Supabase shell and agent responses require exactly one catalog row", () => {
   const row = syntheticDatabase(phase2)
@@ -31,11 +32,12 @@ test("a single metadata query reads no application rows or application RPCs", ()
 })
 
 test("compatible cuts pass, both historical mismatches fail", () => {
-  for (const cut of [phase0, phase1, phase2, phase3]) {
+  for (const cut of [phase0, phase1, phase2, phase3, advice]) {
     assert.deepEqual(databaseIssues(syntheticDatabase(cut), cut), [])
   }
   assert.match(databaseIssues(syntheticDatabase(phase0), phase2).join(" "), /library_session/)
   assert.match(databaseIssues(syntheticDatabase(phase2), phase3).join(" "), /apply_bottle_movement/)
+  assert.match(databaseIssues(syntheticDatabase(phase3), advice).join(" "), /get_wine_override_recovery/)
   assert.ok(databaseIssues(null, phase2).length)
 })
 
@@ -43,7 +45,7 @@ test("matching ledger length cannot conceal a missing ID, replaced RPC or stale 
   const actual = syntheticDatabase(phase2)
   actual.migrations[55] = actual.migrations[54]
   assert.match(databaseIssues(actual, phase2).join(" "), /position 56/)
-  for (const phase of [phase2, phase3]) {
+  for (const phase of [phase2, phase3, advice]) {
     // Includes both legacy ADD overloads, stopped uploads and contextual ADD.
     const expected = syntheticDatabase(phase)
     for (const [index, signature] of expected.routines.entries()) {

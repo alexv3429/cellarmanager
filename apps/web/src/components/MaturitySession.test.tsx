@@ -7,6 +7,7 @@ import {
 } from "../data/wineMaturity"
 import { getDinnerPairings, getPairingDishProfiles } from "../data/winePairing"
 import { LibraryProvider } from "./LibraryProvider"
+import { LibraryContext, emptyLibrary } from "./useLibrary"
 import { MaturityBadge, MaturityScope, WineMaturitySummary } from "./MaturityBadge"
 import { PairingView } from "./PairingView"
 import { WineMaturityPanel } from "./WineMaturityPanel"
@@ -36,14 +37,14 @@ const year = Number(date.slice(0, 4))
 const identity = { householdId: "lagoon", userId: "iris" }
 const wineId = "pebble"
 const ready = {
-  wineId, state: "ready", asOfDate: date, asOfYear: year, effectiveSource: "model_estimate",
+  offlineAllowed: true, wineId, state: "ready", asOfDate: date, asOfYear: year, effectiveSource: "model_estimate",
   firstTrialYear: year - 2, bestStartYear: year - 1, bestEndYear: year + 3,
 } as MaturityOverviewItem
 const young: MaturityOverviewItem = {
   ...ready, state: "hold", firstTrialYear: year + 1, bestStartYear: year + 2,
 }
 const dish = {
-  key: "salmon-lemon", name: "Salmon with lemon", description: "Grilled", confidence: 0.9, preference: null,
+  offlineAllowed: true, key: "salmon-lemon", name: "Salmon with lemon", description: "Grilled", confidence: 0.9, preference: null,
   attributes: { fat: 2, fish: 4, acidity: 4, intensity: 3, salt: 3, protein: 1, sweetness: 0, spice: 0, umami: 2 },
 }
 const place = { id: "n2", cellar_name: "North", cellar_id: "north", code: "N2", household_id: identity.householdId }
@@ -52,12 +53,13 @@ type Result = Awaited<ReturnType<typeof getDinnerPairings>>
 const pairing = {
   dish, status: "suggestions", totalCount: 1, unavailableProfiles: 0,
   suggestions: [{
-    ...wine, wineId, maturity: ready, maturityState: ready.state, projectionId: "pairing",
+    ...wine, offlineAllowed: true, wineId, maturity: ready, maturityState: ready.state, projectionId: "pairing",
     formatMl: 750, quantity: 1, reasons: ["The bottle is inside its likely drinking period.", "Freshness"], cautions: [], scoreLabel: "Strong match",
     locations: [{ cellarId: place.cellar_id, locationId: place.id, quantity: 1, revision: 1 }],
   }],
 } as Result
 const detail = (row: MaturityOverviewItem): WineMaturity => ({
+  wineIdentityToken: "override", wineEditToken: "session", wineIdentity: [wine.producer, wine.cuvee, wine.vintage, 750, wine.color, null, null, null, null, null, null, null, null, null, null, null],
   wineId: row.wineId, effectiveMaturity: row, effectiveSource: row.effectiveSource,
   assessmentReason: null, calibration: null, demandStatus: null, feedback: null, override: null, projection: null,
 })
@@ -112,12 +114,13 @@ async function choose() {
 }
 
 describe("one session decision across dinner, detail and inventory", () => {
-  it("refreshes both live views after an external library change, withdrawal and slow reconnect", async () => {
+  it.each(["link", "advice"])("refreshes both live views after a %s change, withdrawal and slow reconnect", async (source) => {
     let active = ready
     rpc.mockImplementation(async (name: string) => ({
       data: name === "library_session" ? {
         version: active.state,
-        wines: { [wineId]: { version: active.state, product_id: "foam", traits: { color: wine.color } } },
+        wines: { [wineId]: { version: source === "link" ? active.state : "unchanged", product_id: "foam", traits: { color: wine.color } } },
+        maturity_versions: { [wineId]: source === "advice" ? active.state : "unchanged" },
       } : [],
       error: null,
     }))
@@ -235,10 +238,12 @@ describe("one session decision across dinner, detail and inventory", () => {
   it("shares the replacement decision after an owner edit with no second detail read", async () => {
     const next = { ...ready, effectiveSource: "manual" as const }
     vi.mocked(setWineMaturityOverride).mockResolvedValueOnce(detail(next))
-    const show = (online: boolean) => act(async () => root.render(<MaturityScope>
+    const shownWine = { ...wine, id: wineId, household_id: identity.householdId, format_ml: 750, appellation: null, area: null }
+    const testLibrary = { ...emptyLibrary, identity_tokens: { [wineId]: "session" }, receipts: [], pending: 0, limited: false, retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+    const show = (online: boolean) => act(async () => root.render(<LibraryContext.Provider value={testLibrary}><MaturityScope>
       <WineMaturitySummary {...identity} wineId={wineId} isOnline={online} />
-      <WineMaturityPanel {...identity} wineId={wineId} isOnline={online} canManageCellar />
-    </MaturityScope>))
+      <WineMaturityPanel {...identity} displayedWine={shownWine} wineId={wineId} isOnline={online} canManageCellar />
+    </MaturityScope></LibraryContext.Provider>))
     await show(true)
     const input = target.querySelector<HTMLInputElement>('input[name="firstTrialYear"]')!
     input.value = String(ready.firstTrialYear)
@@ -289,8 +294,10 @@ describe("maturity session boundaries", () => {
     return <aside>{[wineId, other.id].map((id) =>
       <div key={id} data-wine={id}><MaturityBadge item={maturityByWineId.get(id)} isOnline={online} /></div>)}</aside>
   }
+  const tokens = { ...emptyLibrary, identity_tokens: { [wineId]: "session", [other.id]: "session" }, receipts: [], pending: 0, limited: false, retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+  const withIdentity = (row: MaturityOverviewItem, w: typeof bottle) => ({ ...row, wineIdentity: [w.producer, w.cuvee, w.vintage, w.format_ml, w.color, null, w.appellation, w.area, null, null, null, null, null, null, null, null], wineEditToken: "session" })
   const list = (entry: typeof bottle, online: boolean, balance?: typeof bottle) => act(async () =>
-    root.render(<MaturityScope><List entry={entry} online={online} balance={balance} /><Probe /></MaturityScope>))
+    root.render(<LibraryContext.Provider value={tokens}><MaturityScope><List entry={entry} online={online} balance={balance} /><Probe /></MaturityScope></LibraryContext.Provider>))
 
   it.each([
     { producer: "Harbour North" }, { cuvee: "Pebbles" }, { color: "red" }, { vintage: null },
@@ -313,7 +320,7 @@ describe("maturity session boundaries", () => {
     const changed = { ...bottle, format_ml: 1500 }
     const delayed = Promise.withResolvers<MaturityOverviewItem[]>()
     const load = vi.mocked(getHouseholdMaturityOverview)
-    load.mockResolvedValueOnce([ready, { ...ready, wineId: other.id }]).mockReturnValueOnce(delayed.promise)
+    load.mockResolvedValueOnce([withIdentity(ready, bottle), withIdentity({ ...ready, wineId: other.id }, other)]).mockReturnValueOnce(delayed.promise)
     await list(bottle, true, bottle)
     await list(catalogFirst ? changed : bottle, true, catalogFirst ? bottle : changed)
     expect(load).toHaveBeenCalledOnce()
@@ -321,10 +328,23 @@ describe("maturity session boundaries", () => {
     await list(changed, true, changed)
     expect(target.querySelector('[data-wine="sand"] .maturity-dot--ready')).toBeTruthy()
     expect(target.querySelector(".wine-maturity-summary .maturity-dot--pending")).toBeTruthy()
-    await act(async () => delayed.resolve([young]))
+    await act(async () => delayed.resolve([withIdentity(young, changed)]))
     expect(load).toHaveBeenCalledTimes(2)
     expect(target.querySelector('[data-wine="pebble"] .maturity-dot--hold')).toBeTruthy()
     expect(target.querySelector(".wine-maturity-summary .maturity-dot--hold")).toBeTruthy()
+  })
+
+  it("withholds a server edition that arrives before the synchronized local label", async () => {
+    await list(bottle, false)
+    await act(async () => session.remember([ready, { ...ready, wineId: other.id }], session.beginRead()))
+    const newer = { ...bottle, vintage: bottle.vintage + 1 }
+    vi.mocked(getHouseholdMaturityOverview).mockResolvedValueOnce([
+      withIdentity(young, newer), withIdentity({ ...ready, wineId: other.id }, other),
+    ])
+    await list(bottle, true)
+    expect(target.querySelector('[data-wine="pebble"] .maturity-dot--pending')).toBeTruthy()
+    expect(target.querySelector('[data-wine="sand"] .maturity-dot--ready')).toBeTruthy()
+    expect(target.querySelector('.wine-maturity-summary time')).toBeNull()
   })
 
   it("rejects older days, undated values and in-flight reads after a timing change or role switch", async () => {

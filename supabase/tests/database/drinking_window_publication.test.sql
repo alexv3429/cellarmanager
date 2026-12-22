@@ -173,6 +173,7 @@ values ('00000000-0000-4000-8000-000000000100',
     '00000000-0000-4000-8000-000000000110',
     2025, 2027, 2033, 2036,
     '00000000-0000-4000-8000-000000000001');
+select private.bind_wine_override(w,'maturity') from public.wines w where w.id='00000000-0000-4000-8000-000000000110';
 select is(public.get_wine_maturity('00000000-0000-4000-8000-000000000110')
     ->> 'effective_source', 'manual',
     'Owner window takes precedence over the published reference');

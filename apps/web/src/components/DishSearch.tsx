@@ -18,7 +18,9 @@ const aliases: Record<string, string> = {
   "white-fish-butter": "poisson blanc beurre",
 }
 
-export function DishSearch({ groups, selected, onSelect, disabled }: {
+export function DishSearch({ groups, selected, onSelect, disabled, query, onQueryChange }: {
+  query: string
+  onQueryChange: (value: string) => void
   groups: { label: string; dishes: PairingDishProfile[] }[]
   selected: PairingDishProfile | null
   onSelect: (dish: PairingDishProfile | null) => void
@@ -26,7 +28,6 @@ export function DishSearch({ groups, selected, onSelect, disabled }: {
 }) {
   const { t } = useLanguage()
   const id = useId()
-  const [query, setQuery] = useState("")
   const [expanded, setExpanded] = useState(false)
   const [index, setIndex] = useState(-1)
   const options = groups.flatMap(({ dishes }) => dishes).filter((dish) =>
@@ -34,7 +35,7 @@ export function DishSearch({ groups, selected, onSelect, disabled }: {
   const close = () => { setExpanded(false); setIndex(-1) }
   const choose = (dish: PairingDishProfile) => {
     close()
-    setQuery("")
+    onQueryChange("")
     onSelect(dish)
   }
 
@@ -51,7 +52,7 @@ export function DishSearch({ groups, selected, onSelect, disabled }: {
       }}
       onClick={() => setExpanded(true)}
       onChange={(event) => {
-        setQuery(event.target.value)
+        onQueryChange(event.target.value)
         if (selected) onSelect(null)
         setIndex(-1)
         setExpanded(true)
@@ -87,6 +88,6 @@ export function DishSearch({ groups, selected, onSelect, disabled }: {
           document.getElementById(id)?.blur()
         }}>{t(dish.name)}</button>)}
     </div>
-    {expanded && !options.length && <small role="status">{t("No known dish. Try another ingredient.")}</small>}
+    {query.trim() && !options.length && <small role="status">{t("No known dish. Try another ingredient.")}</small>}
   </div>
 }

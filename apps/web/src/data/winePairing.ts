@@ -52,6 +52,7 @@ export interface PairingPreference {
 }
 
 export interface PairingDishProfile {
+  offlineAllowed?: boolean
   attributes: PairingAttributes
   confidence: number
   description: string
@@ -70,6 +71,7 @@ export interface PairingLocation {
 }
 
 export interface PairingSuggestion {
+  offlineAllowed?: boolean
   appellation: string | null
   area: string | null
   cautions: string[]
@@ -94,6 +96,7 @@ export interface PairingSuggestion {
 }
 
 export interface PairingRejectedCandidate {
+  maturity?: MaturityOverviewItem
   cautions: string[]
   color: string
   cuvee: string
@@ -306,6 +309,7 @@ export function parsePairingDishProfiles(
 
     return {
       attributes: attributes(dish.attributes),
+      offlineAllowed: dish.offline_allowed === true,
       confidence: number(dish.confidence, "dish confidence"),
       description: text(dish.description, "dish description"),
       key: text(dish.key, "dish key"),
@@ -342,6 +346,7 @@ function parseSuggestion(value: unknown): PairingSuggestion {
   }
 
   return {
+    offlineAllowed: item.offline_allowed === true,
     appellation: optionalText(item.appellation, "appellation"),
     area: optionalText(item.area, "area"),
     cautions: stringArray(item.cautions, "cautions"),
@@ -389,6 +394,7 @@ function parseRejected(
 
   const item = record(value, "best rejected")
   return {
+    maturity: item.maturity == null ? undefined : parseMaturityOverview([item.maturity])[0],
     cautions: stringArray(item.cautions, "rejected cautions"),
     color: text(item.color, "rejected color"),
     cuvee: text(item.cuvee, "rejected cuvee"),

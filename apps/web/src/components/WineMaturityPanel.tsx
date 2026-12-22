@@ -1,3 +1,6 @@
+import type { WineCatalogEntry } from "../data/wineCatalog"
+import { matchesDisplayedWine } from "../data/wineIdentityGuard"
+import { useLibrary } from "./useLibrary"
 import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import {
@@ -40,6 +43,7 @@ import { mayContainWorkflowStatus, resolveEditorialText } from "../data/drinking
 import { formatLocalizedDate } from "../i18n/formatting"
 
 interface WineMaturityPanelProps {
+  displayedWine?: WineCatalogEntry
   userId?: string
   canManageCellar?: boolean
   bottleCount?: number
@@ -194,6 +198,7 @@ export function WineMaturityPanel(props: WineMaturityPanelProps) {
 }
 
 function MaturityDetails({
+  displayedWine,
   userId,
   date,
   bottleCount,
@@ -206,7 +211,9 @@ function MaturityDetails({
   wineId,
 }: WineMaturityPanelProps & { date: string }) {
   const { language, t } = useLanguage()
-  const { cached, shared, beginRead, rememberWine, rejectRead, invalidate } = useMaturitySnapshot(householdId, userId)
+  const library = useLibrary()
+  const sessionIdentityToken = library.identity_tokens?.[wineId]
+  const { cached, shared, beginRead, rememberWine, forget, rejectRead, invalidate } = useMaturitySnapshot(householdId, userId)
   // An edit can finish after this panel has been replaced. Its response must
   // not obtain a new read ticket for a different version of the same wine.
   const activePanel = useRef(true)
@@ -215,7 +222,8 @@ function MaturityDetails({
     return () => { activePanel.current = false }
   }, [])
   const [details, setDetails] = useState<WineMaturity | null>(null)
-  const latest = cached.get(wineId)
+  const stored = cached.get(wineId)
+  const latest = isOnline || stored?.offlineAllowed === true ? stored : undefined
   const row = details?.effectiveMaturity
   // Details include source explanations and placement. Do not mix those
   // with a different decision from a newer pairing or overview.
@@ -239,10 +247,13 @@ function MaturityDetails({
   const [reviewTarget, setReviewTarget] = useState<IssueReviewTarget | null>(null)
 
   const accept = useCallback((next: WineMaturity, ticket: number) => {
-    if (next.wineId !== wineId) throw new Error("Invalid maturity response: mismatched wine")
+    if (next.wineId !== wineId || (displayedWine && !matchesDisplayedWine(displayedWine, next.wineIdentity, next.wineEditToken, sessionIdentityToken))) {
+      forget([wineId], ticket)
+      throw new Error("Invalid maturity response: mismatched wine")
+    }
     if (next.effectiveMaturity) rememberWine(next.effectiveMaturity, ticket)
     setDetails(next)
-  }, [rememberWine, wineId])
+  }, [rememberWine, forget, wineId, displayedWine, sessionIdentityToken])
 
   async function reloadAfterChange() {
     if (!activePanel.current) return
@@ -365,6 +376,7 @@ function MaturityDetails({
     setMessage(null)
 
     try {
+      if (!result?.wineIdentityToken || !matchesDisplayedWine(displayedWine, result.wineIdentity, result.wineEditToken, library.identity_tokens?.[wineId])) throw new Error("Current wine identity is unavailable. Refresh before saving.")
       const next = await setWineMaturityOverride(
         wineId,
         {
@@ -377,6 +389,8 @@ function MaturityDetails({
         },
         purpose,
         String(data.get("note") ?? ""),
+        undefined,
+        result.wineIdentityToken,
       )
       if (!activePanel.current) return
       invalidate()
@@ -404,7 +418,8 @@ function MaturityDetails({
     setMessage(null)
 
     try {
-      const next = await clearWineMaturityOverride(wineId)
+      if (!result?.wineIdentityToken || !matchesDisplayedWine(displayedWine, result.wineIdentity, result.wineEditToken, library.identity_tokens?.[wineId])) throw new Error("Current wine identity is unavailable. Refresh before saving.")
+      const next = await clearWineMaturityOverride(wineId, undefined, result.wineIdentityToken)
       if (!activePanel.current) return
       invalidate()
       accept(next, beginRead())

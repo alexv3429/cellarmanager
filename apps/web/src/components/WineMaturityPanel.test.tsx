@@ -8,6 +8,11 @@ import { getProfileReviewInbox, getWineProfileReviewTargets } from "../data/prof
 import { LanguageContext } from "../i18n/LanguageContext"
 import { translate } from "../i18n/messages"
 import { WineMaturityPanel } from "./WineMaturityPanel"
+import { LibraryContext, emptyLibrary } from "./useLibrary"
+
+const shownWine = { id: "wine-1", household_id: "household-1", producer: "Synthetic", cuvee: "Cliff", vintage: 2020, color: "white", format_ml: 750, appellation: null, area: null }
+const shownIdentity = ["Synthetic", "Cliff", 2020, 750, "white", null, null, null, null, null, null, null, null, null, null, null]
+const testLibrary = { ...emptyLibrary, identity_tokens: { "wine-1": "session" }, receipts: [], pending: 0, limited: false, retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
 
 vi.mock("../data/wineMaturity", async (importOriginal) => ({
   ...await importOriginal<typeof import("../data/wineMaturity")>(),
@@ -24,6 +29,7 @@ vi.mock("../data/profileReviews", async (importOriginal) => ({
 
 function maturity(drinkByYear: number | null, hasOverride: boolean): WineMaturity {
   return {
+    wineIdentityToken: "override", wineEditToken: "session", wineIdentity: shownIdentity,
     assessmentReason: null,
     calibration: null,
     demandStatus: null,
@@ -149,7 +155,7 @@ describe("wine maturity manual window", () => {
 
   it("shows three required milestones without inventing a fourth date", async () => {
     vi.mocked(getWineMaturity).mockResolvedValue(maturity(null, false))
-    await act(async () => root.render(<WineMaturityPanel canManageCellar householdId="household-1" isOnline wineId="wine-1" />))
+    await act(async () => root.render(<LibraryContext.Provider value={testLibrary}><WineMaturityPanel displayedWine={shownWine} canManageCellar householdId="household-1" isOnline wineId="wine-1" /></LibraryContext.Provider>))
 
     const window = container.querySelector(".wine-maturity__window")
     expect(window?.querySelectorAll("dd")).toHaveLength(3)
@@ -232,7 +238,7 @@ describe("wine maturity manual window", () => {
 
   it("keeps a legacy personal fourth year visible and explicitly clearable", async () => {
     vi.mocked(getWineMaturity).mockResolvedValue(maturity(2040, true))
-    await act(async () => root.render(<WineMaturityPanel canManageCellar householdId="household-1" isOnline wineId="wine-1" />))
+    await act(async () => root.render(<LibraryContext.Provider value={testLibrary}><WineMaturityPanel displayedWine={shownWine} canManageCellar householdId="household-1" isOnline wineId="wine-1" /></LibraryContext.Provider>))
 
     expect(container.textContent).toContain("Previously recorded personal drink-by year: 2040")
     const legacyInput = container.querySelector('input[name="drinkByYear"]') as HTMLInputElement
@@ -247,13 +253,15 @@ describe("wine maturity manual window", () => {
       { firstTrialYear: 2025, bestStartYear: 2028, bestEndYear: 2035, drinkByYear: null },
       null,
       "",
+      undefined,
+      "override",
     )
   })
 
   it("keeps the required fourth field on a database that has not migrated", async () => {
     vi.mocked(supportsThreeMilestoneManualOverrides).mockResolvedValue(false)
     vi.mocked(getWineMaturity).mockResolvedValue(maturity(2040, true))
-    await act(async () => root.render(<WineMaturityPanel canManageCellar householdId="household-1" isOnline wineId="wine-1" />))
+    await act(async () => root.render(<LibraryContext.Provider value={testLibrary}><WineMaturityPanel displayedWine={shownWine} canManageCellar householdId="household-1" isOnline wineId="wine-1" /></LibraryContext.Provider>))
 
     const legacyInput = container.querySelector('input[name="drinkByYear"]') as HTMLInputElement
     expect(legacyInput.required).toBe(true)
@@ -267,6 +275,8 @@ describe("wine maturity manual window", () => {
       { firstTrialYear: 2025, bestStartYear: 2028, bestEndYear: 2035, drinkByYear: 2040 },
       null,
       "",
+      undefined,
+      "override",
     )
   })
 
@@ -283,7 +293,7 @@ describe("wine maturity manual window", () => {
       applicable: [], selected: null,
     }
     vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
-    await act(async () => root.render(<WineMaturityPanel canManageCellar householdId="household-1" isOnline wineId="wine-1" />))
+    await act(async () => root.render(<LibraryContext.Provider value={testLibrary}><WineMaturityPanel displayedWine={shownWine} canManageCellar householdId="household-1" isOnline wineId="wine-1" /></LibraryContext.Provider>))
 
     expect([...container.querySelectorAll(".wine-maturity__window dd")].map((item) => item.textContent))
       .toEqual(["2027", "2030", "2037"])
@@ -309,7 +319,7 @@ describe("wine maturity manual window", () => {
       applicable: [], selected: null,
     }
     vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
-    await act(async () => root.render(<WineMaturityPanel canManageCellar householdId="household-1" isOnline wineId="wine-1" />))
+    await act(async () => root.render(<LibraryContext.Provider value={testLibrary}><WineMaturityPanel displayedWine={shownWine} canManageCellar householdId="household-1" isOnline wineId="wine-1" /></LibraryContext.Provider>))
     const select = container.querySelector('.wine-maturity__producer-rule select[name="scope"]') as HTMLSelectElement
     expect(select.value).toBe("producer_appellation")
     expect(select.querySelector('option[value="product"]')).toBeNull()

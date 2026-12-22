@@ -2,6 +2,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path=public,extensions,pg_catalog;
 select no_plan();
+\ir ../fixtures/synthetic_model_support.inc
 create function pg_temp.b(i int) returns uuid language sql immutable as $$
   select ('ec630000-019b-4300-8989-'||lpad(i::text,12,'0'))::uuid
 $$;
@@ -33,13 +34,19 @@ insert into public.wine_enrichment_projections(
   household_id,wine_id,knowledge_version_id,projection_type,context_key,
   method,specificity,confidence,input_fingerprint,recommendation)
 select household_id,id,private.enrichment_seed_uuid('knowledge:pairing-v6'),
-  'pairing','wine-profile','curated-inference','region',0.8,repeat('b',64),
+  'pairing','wine-profile','curated-inference','region',0.8,private.wine_enrichment_input_fingerprint(w),
   jsonb_build_object('wine_color',color,'traits',jsonb_build_object(
     'body',2,'acidity',4,'tannin',2,'sweetness',0,'alcohol',3,'freshness',4,'savory',4,'concentration',2))
-from public.wines where household_id=pg_temp.b(10);
+from public.wines w where household_id=pg_temp.b(10);
+-- Synthetic profile has independent reviewed place provenance.
+insert into private.pairing_profile_sources(projection_id,source_kind,source_signature)
+ select p.id,'place',private.pairing_place_signature((select w from public.wines w where w.id=p.wine_id)) from public.wine_enrichment_projections p where p.household_id=pg_temp.b(10) and p.projection_type='pairing' and p.context_key='wine-profile'
+ on conflict(projection_id) do nothing;
 insert into public.wine_maturity_overrides(
   household_id,wine_id,first_trial_year,best_start_year,best_end_year,drink_by_year,created_by)
-select household_id,id,2023,2024,2045,2050,pg_temp.b(1) from public.wines where household_id=pg_temp.b(10);
+select household_id,id,2023,2024,2045,2050,pg_temp.b(1) from public.wines w where household_id=pg_temp.b(10);
+do $$begin perform pg_temp.authorize_synthetic_model_support(pg_temp.b(10)); end$$;
+select private.bind_wine_override(w,'maturity') from public.wines w where household_id=pg_temp.b(10);
 
 create function pg_temp.menu(c int default 20,n int default 1) returns jsonb language sql as $$
   select public.get_dinner_pairing_suggestions(pg_temp.b(10),'mushroom-risotto',null,null,null,

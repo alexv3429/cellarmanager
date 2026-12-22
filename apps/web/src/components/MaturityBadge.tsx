@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { formatLocalizedDate } from "../i18n/formatting"
 import { useLanguage } from "../i18n/useLanguage"
 import {
-  SnapshotContext, emptySnapshot, maturityLabel, maturitySourceLabel, useMaturitySnapshot,
+  SnapshotContext, emptySnapshot, maturityLabel, maturitySourceLabel, useMaturityDate, useMaturitySnapshot,
   type Decision, type Snapshot,
 } from "./useMaturity"
 import "./MaturityBadge.css"
@@ -15,13 +15,14 @@ export function MaturityScope({ children }: { children: ReactNode }) {
   const sequence = useRef(0)
   const beginRead = useCallback(() => ++sequence.current, [])
   const inputs = useRef(new Map<string, string | null>())
-  const forgetWines = useCallback((identity: string, ids: string[]) => {
-    const ticket = beginRead()
+  const forgetWines = useCallback((identity: string, ids: string[], readTicket?: number) => {
+    const ticket = readTicket ?? beginRead()
     save((previous) => {
       const current = previous?.identity === identity ? previous : emptySnapshot(identity, previous?.barrier ?? 0)
       const rows = new Map(current.rows)
       const reads = new Map(current.reads)
       for (const id of ids) {
+        if ((reads.get(id) ?? 0) > ticket) continue
         rows.delete(id)
         // Keep a fence even if this wine's first response is still in flight.
         reads.set(id, ticket)
@@ -42,6 +43,14 @@ export function MaturityScope({ children }: { children: ReactNode }) {
     save((previous) => emptySnapshot(previous?.identity ?? "", barrier))
     setRevision((value) => value + 1)
   }, [beginRead])
+  const date = useMaturityDate()
+  const previousDate = useRef(date)
+  useLayoutEffect(() => {
+    if (previousDate.current !== date) {
+      previousDate.current = date
+      invalidate()
+    }
+  }, [date, invalidate])
   const value = useMemo(() => ({ snapshot, save, revision, beginRead, invalidate, observe, forgetWines }),
     [snapshot, revision, beginRead, invalidate, observe, forgetWines])
   return <SnapshotContext.Provider value={value}>{children}</SnapshotContext.Provider>
@@ -53,7 +62,8 @@ export function WineMaturitySummary({ householdId, userId, wineId, isOnline }: {
   householdId: string; userId: string; wineId: string; isOnline: boolean
 }) {
   const { t } = useLanguage()
-  const item = useMaturitySnapshot(householdId, userId).cached.get(wineId)
+  const cached = useMaturitySnapshot(householdId, userId).cached.get(wineId)
+  const item = isOnline || cached?.offlineAllowed === true ? cached : undefined
   const start = item?.bestStartYear
   const end = item?.bestEndYear
   return <div className="wine-maturity-summary">
@@ -73,7 +83,7 @@ export function MaturityBadge({ item, isOnline = true, loading, error, dinner }:
   dinner?: boolean
 }) {
   const { language, t } = useLanguage()
-  const row = loading || error || (!isOnline && !item?.asOfDate) ? undefined : item
+  const row = loading || error || (!isOnline && (!item?.asOfDate || item.offlineAllowed !== true)) ? undefined : item
   const state = row?.state ?? (row ? "unknown" : "pending")
   const label = t(maturityLabel(row, dinner))
   const source = maturitySourceLabel(row?.effectiveSource)

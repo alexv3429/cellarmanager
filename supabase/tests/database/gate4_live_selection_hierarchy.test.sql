@@ -146,7 +146,7 @@ select is(public.get_wine_maturity('fd200000-0000-4000-8000-000000000011')
  #>> '{reference,effective_best_end_year}','2037','The same offset shifts the appellation window');
 select is(public.get_wine_maturity('fd200000-0000-4000-8000-000000000012')
  #>> '{reference,effective_best_start_year}','2028','The same offset shifts the regional window');
-select is(public.set_wine_maturity_override('fd200000-0000-4000-8000-000000000011',
+select is(public.set_wine_maturity_override_checked('fd200000-0000-4000-8000-000000000011', public.get_wine_maturity('fd200000-0000-4000-8000-000000000011')->>'wine_identity_token',
  2029,2031,2039,null,null,'Synthetic manual dates')->>'effective_source',
  'manual','A local wine override wins over the shared appellation');
 select is(public.get_wine_maturity('fd200000-0000-4000-8000-000000000011')

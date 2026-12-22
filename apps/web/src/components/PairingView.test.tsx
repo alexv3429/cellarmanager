@@ -6,6 +6,7 @@ import { PairingView } from "./PairingView"
 import { DinnerProvider } from "./DinnerProvider"
 import { MaturityScope, WineMaturitySummary } from "./MaturityBadge"
 import { useCellarStock } from "./useCellarStock"
+import { LibraryContext, emptyLibrary } from "./useLibrary"
 import { getDinnerPairings, getPairingDishProfiles, setPairingPreference } from "../data/winePairing"
 
 vi.mock("./useCellarStock", () => ({ useCellarStock: vi.fn() }))
@@ -16,7 +17,7 @@ vi.mock("../data/winePairing", async (importOriginal) => ({
 }))
 
 const dish = {
-  key: "tomato-pasta", name: "Tomato pasta", confidence: 0.8, description: "Test", preference: null,
+  offlineAllowed: true, key: "tomato-pasta", name: "Tomato pasta", confidence: 0.8, description: "Test", preference: null,
   attributes: { fat: 1, fish: 0, acidity: 3, intensity: 3, salt: 3, protein: 1, sweetness: 0, spice: 0, umami: 2 },
 }
 const locations = ["Patio", "Terrace"].map((id) => ({ id, cellar_name: id, cellar_id: id, code: id, household_id: "h" }))
@@ -29,10 +30,10 @@ function ranked(place: string, limit: number) {
   return {
     dish, totalCount: 5, status: "suggestions", unavailableProfiles: 0,
     suggestions: holdings.filter((row) => row.location_id === place).slice(0, limit).map((row) => ({
-      wineId: row.wine_id, cuvee: row.cuvee, vintage: row.vintage, producer: row.producer, formatMl: row.format_ml,
+      offlineAllowed: true, wineId: row.wine_id, cuvee: row.cuvee, vintage: row.vintage, producer: row.producer, formatMl: row.format_ml,
       projectionId: row.wine_id, color: row.color, reasons: ["Reason"], cautions: [], scoreLabel: "Strong match",
       locations: [{ cellarId: place, locationId: place, quantity: 1, revision: 3 }],
-      maturity: { wineId: row.wine_id, state: "ready", asOfDate: new Date().toISOString().slice(0, 10),
+      maturity: { offlineAllowed: true, wineId: row.wine_id, state: "ready", asOfDate: new Date().toISOString().slice(0, 10),
         bestStartYear: 2020, bestEndYear: 2042 },
     })),
   } as Result
@@ -74,7 +75,7 @@ it("drops a changed wine's pairing and shared timing offline without losing the 
     expect(target.querySelector("aside")?.textContent).toContain("2020–2042")
     await render(holdings, false)
     await render(holdings, true)
-    expect(target.querySelector("#meal-wine-Patio0")?.textContent).toContain("2011")
+    expect(target.querySelector("#meal-wine-Patio0")).toBeNull()
     const updated = holdings.map((row) => row.wine_id === changed.wineId ? { ...row, vintage: changed.vintage! } : row)
     await render(updated, false)
     expect(target.querySelector(".dinner-match")).toBeNull()
@@ -227,6 +228,80 @@ it("keeps preparation, style and colours consistent during a delayed save and re
   } finally {
     await act(async () => root.unmount())
     target.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+
+it("withholds a server-ahead pairing until the actual local catalog catches up", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  const local = { id: "one", household_id: "h", producer: "Synthetic Estate", cuvee: "Cliff", vintage: 2020,
+    format_ml: 750, color: "white", appellation: null, area: null }
+  const newer = { ...local, vintage: 2024 }
+  const loc = { id: "rack", cellar_id: "home", cellar_name: "Home", code: "C2", household_id: "h" }
+  const proof = [newer.producer, newer.cuvee, newer.vintage, newer.format_ml, newer.color, null, null, null,
+    null, null, null, null, null, null, null, null]
+  const response = { dish, totalCount: 1, status: "suggestions", unavailableProfiles: 0,
+    suggestions: [{ wineId: "one", producer: newer.producer, cuvee: newer.cuvee, vintage: newer.vintage,
+      color: newer.color, formatMl: newer.format_ml, projectionId: "result", reasons: [], cautions: [], scoreLabel: "Strong match",
+      locations: [{ cellarId: "home", locationId: "rack", quantity: 1, revision: 1 }],
+      maturity: { wineId: "one", state: "ready", asOfDate: new Date().toISOString().slice(0, 10),
+        wineIdentity: proof, wineEditToken: "v2" } }] } as unknown as Result
+  const lib = { ...emptyLibrary, identity_tokens: { one: "v2" }, receipts: [], pending: 0, limited: false,
+    retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(getDinnerPairings).mockResolvedValue(response)
+  const show = (wine: typeof local) => {
+    const holding = { ...wine, wine_id: wine.id, id: "holding", location_id: "rack", revision: 1,
+      quantity: 1, authoritative_quantity: 1 }
+    vi.mocked(useCellarStock).mockReturnValue({ catalog: [wine], wines: [wine], holdings: [holding],
+      locations: [loc], locationsById: new Map([[loc.id, loc]]) } as never)
+    return act(async () => root.render(<LibraryContext.Provider value={lib}><MaturityScope>
+      <DinnerProvider householdId="h" userId="u"><PairingView householdId="h" userId="u" active isOnline
+        canManageInventory={false} onOpenWine={vi.fn()} /></DinnerProvider>
+    </MaturityScope></LibraryContext.Provider>))
+  }
+  try {
+    await show(local)
+    await act(async () => target.querySelector<HTMLInputElement>('[role="combobox"]')!.focus())
+    await act(async () => target.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    expect(target.querySelector(".dinner-match")).toBeNull()
+    await show(newer)
+    expect(target.querySelector(".dinner-match")?.textContent).toContain("2024")
+  } finally {
+    await act(async () => root.unmount())
+    vi.resetAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+it("preserves typed dish words while the connection changes", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(useCellarStock).mockReturnValue({ holdings: [], locations: [], locationsById: new Map() } as never)
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  const show = (online: boolean) => act(async () => root.render(<DinnerProvider householdId="h" userId="u">
+    <PairingView householdId="h" userId="u" active isOnline={online} canManageInventory={false} onOpenWine={vi.fn()} />
+  </DinnerProvider>))
+  try {
+    await show(true)
+    const input = target.querySelector<HTMLInputElement>('[role="combobox"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "unusual preparation")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+      input.blur()
+    })
+    await show(false)
+    expect(target.querySelector<HTMLInputElement>('[role="combobox"]')?.value).toBe("unusual preparation")
+    expect(getDinnerPairings).not.toHaveBeenCalled()
+  } finally {
+    await act(async () => root.unmount())
+    vi.resetAllMocks()
     vi.unstubAllGlobals()
   }
 })

@@ -331,23 +331,15 @@ select is(
 );
 
 select ok(
-    exists (
-        select 1
-        from public.wine_serving_overrides
-        where household_id = '00000000-0000-4000-8000-000000000100'
-          and wine_id = '00000000-0000-4000-8000-000000000181'
-    ),
-    'A non-conflicting serving override follows the active wine'
+    public.get_wine_override_recovery('00000000-0000-4000-8000-000000000181')->'serving' is not null
+      and public.get_wine_override_recovery('00000000-0000-4000-8000-000000000181')->'serving' <> 'null'::jsonb,
+    'A non-conflicting serving override follows the active wine and remains available for review'
 );
 
 select ok(
-    exists (
-        select 1
-        from public.wine_maturity_overrides
-        where household_id = '00000000-0000-4000-8000-000000000100'
-          and wine_id = '00000000-0000-4000-8000-000000000181'
-    ),
-    'A non-conflicting maturity override follows the active wine'
+    public.get_wine_override_recovery('00000000-0000-4000-8000-000000000181')->'maturity' is not null
+      and public.get_wine_override_recovery('00000000-0000-4000-8000-000000000181')->'maturity' <> 'null'::jsonb,
+    'A non-conflicting maturity override follows the active wine and remains available for review'
 );
 
 select is(

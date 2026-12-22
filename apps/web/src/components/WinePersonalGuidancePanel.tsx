@@ -1,3 +1,6 @@
+import type { WineCatalogEntry } from "../data/wineCatalog"
+import { matchesDisplayedWine } from "../data/wineIdentityGuard"
+import { accessDenied, useMaturitySnapshot } from "./useMaturity"
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import {
@@ -20,12 +23,17 @@ import { formatLegacyGuidanceNote } from "../i18n/legacyGuidanceNote"
 import { formatLocalizedDate } from "../i18n/formatting"
 import type { WineKnowledgeItem } from "../data/wineLibraryKnowledge"
 import { useLibrary } from "./useLibrary"
+import { useMaturityRevision } from "./useMaturity"
 
 interface WinePersonalGuidancePanelProps {
+  householdId?: string
+  userId?: string
+  displayedWine?: WineCatalogEntry
   canManageCellar?: boolean
   referenceKnowledge?: WineKnowledgeItem[]
   isOnline: boolean
   wineId: string
+  identityKey?: string | null
 }
 
 const OBSERVATION_TYPES: Array<{
@@ -129,25 +137,44 @@ function ratingSummary(observation: WineObservation): string[] {
 }
 
 export function WinePersonalGuidancePanel(props: WinePersonalGuidancePanelProps) {
-  return <PersonalGuidance key={JSON.stringify([props.wineId, props.isOnline])} {...props} />
+  return <PersonalGuidance key={props.wineId} {...props} />
 }
 
 function PersonalGuidance({
+  householdId = "",
+  userId,
+  displayedWine,
   canManageCellar = false,
   referenceKnowledge = [],
   isOnline,
   wineId,
+  identityKey = "",
 }: WinePersonalGuidancePanelProps) {
   const { language, t } = useLanguage()
-  const version = useLibrary().wines[wineId]?.version
-  const [loaded, setLoaded] = useState<{ data: WinePersonalGuidance; version?: string } | null>(null)
+  const library = useLibrary()
+  const { invalidate } = useMaturitySnapshot(householdId, userId)
+  const version = JSON.stringify([library.wines[wineId]?.version, library.maturity_versions?.[wineId], library.identity_tokens?.[wineId]])
+  const revision = useMaturityRevision()
+  const identity = identityKey === null ? null : JSON.stringify([identityKey, version, revision])
+  const [loaded, setLoaded] = useState<{ data: WinePersonalGuidance; identity: string | null; identityKey: string | null } | null>(null)
   const [refresh, reload] = useState(0)
-  const result = isOnline && loaded?.data.wineId === wineId ? loaded.data : null
-  const current = loaded?.version === version
-  const activeVersion = useRef(version)
-  useLayoutEffect(() => { activeVersion.current = version }, [version])
-  const [finished, setFinished] = useState<{ version?: string; refresh: number; failure?: string }>()
-  const isLoading = isOnline && (finished?.refresh !== refresh || finished.version !== version)
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  const [draftIdentity, setDraftIdentity] = useState<string | null>(null)
+  const wineIdentity = displayedWine ? JSON.stringify([displayedWine.id, displayedWine.producer, displayedWine.cuvee,
+    displayedWine.vintage, displayedWine.format_ml, displayedWine.color, displayedWine.sweetness_category,
+    displayedWine.appellation, displayedWine.area, displayedWine.classification, displayedWine.wine_reference_type,
+    displayedWine.wine_reference_id, displayedWine.country, displayedWine.vineyard, displayedWine.grape_composition,
+    displayedWine.alcohol_percent, displayedWine.merged_into_wine_id]) : wineId
+  const permissionEpoch = useRef(0)
+  const deniedSession = useRef(false)
+  const currentVersion = identity !== null && loaded?.identity === identity
+  const result = isOnline && identityKey !== null && loaded?.identityKey === identityKey && loaded.data.wineId === wineId &&
+    (!displayedWine || matchesDisplayedWine(displayedWine, loaded.data.wineIdentity, loaded.data.wineEditToken, library.identity_tokens?.[wineId])) ? loaded.data : null
+  const current = currentVersion && result !== null
+  const activeVersion = useRef(identity)
+  useLayoutEffect(() => { activeVersion.current = identity }, [identity])
+  const [finished, setFinished] = useState<{ identity: string | null; refresh: number; failure?: string }>()
+  const isLoading = isOnline && (finished?.refresh !== refresh || finished.identity !== identity)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -158,18 +185,21 @@ function PersonalGuidance({
     useState<WineObservationType>("tasting")
 
   useEffect(() => {
-    if (!isOnline) return
+    if (!isOnline || identity === null) return
     let cancelled = false
+    const epoch = permissionEpoch.current
     void getWinePersonalGuidance(wineId)
       .then((nextResult) => {
-        if (!cancelled) {
-          setLoaded({ data: nextResult, version })
-          setFinished({ version, refresh })
+        if (!cancelled && epoch === permissionEpoch.current) {
+          deniedSession.current = false
+          setLoaded({ data: nextResult, identity, identityKey })
+          setFinished({ identity, refresh })
         }
       })
       .catch((caughtError: unknown) => {
-        if (!cancelled) {
-          setFinished({ version, refresh, failure: caughtError instanceof Error
+        if (!cancelled && epoch === permissionEpoch.current) {
+          deny(caughtError)
+          setFinished({ identity, refresh, failure: caughtError instanceof Error
             ? caughtError.message : "Unable to load notes and serving guidance" })
         }
       })
@@ -177,18 +207,37 @@ function PersonalGuidance({
     return () => {
       cancelled = true
     }
-  }, [isOnline, wineId, version, refresh])
+  }, [isOnline, wineId, identity, identityKey, refresh])
 
-  function setResult(data: WinePersonalGuidance) {
+  function deny(error: unknown) {
+    if (!accessDenied(error)) return
+    permissionEpoch.current += 1
+    if (!deniedSession.current) {
+      deniedSession.current = true
+      invalidate()
+      library.refresh()
+    }
+    setLoaded(null)
+    setDraft({})
+    setDraftIdentity(null)
+    setEditingObservation(null)
+    setIsAddingObservation(false)
+  }
+
+  function setResult(data: WinePersonalGuidance, epoch: number) {
+    if (epoch !== permissionEpoch.current) return false
     // A personal note can finish while shared evidence is withdrawn. Refetch
     // it without reviving the serving advice from the earlier version.
-    if (activeVersion.current !== version) reload((value) => value + 1)
-    else setLoaded({ data, version })
+    if (activeVersion.current !== identity) reload((value) => value + 1)
+    else setLoaded({ data, identity, identityKey })
+    return true
   }
 
   function beginObservation(observation: WineObservation | null) {
     setError(null)
     setMessage(null)
+    setDraft({})
+    setDraftIdentity(wineIdentity)
     setEditingObservation(observation)
     setObservationType(observation?.type ?? "tasting")
     setIsAddingObservation(observation === null)
@@ -197,6 +246,8 @@ function PersonalGuidance({
   function closeObservationForm() {
     setEditingObservation(null)
     setIsAddingObservation(false)
+    setDraft({})
+    setDraftIdentity(null)
   }
 
   async function submitObservation(event: FormEvent<HTMLFormElement>) {
@@ -205,6 +256,11 @@ function PersonalGuidance({
       return
     }
 
+    if (!current || draftIdentity !== wineIdentity) {
+      setError(t("The wine identity changed. Review the bottle before recording this note."))
+      return
+    }
+    const epoch = permissionEpoch.current
     const form = new FormData(event.currentTarget)
     const isPairing = observationType === "pairing"
     const maturityValue = String(form.get("maturityAssessment") ?? "")
@@ -213,7 +269,7 @@ function PersonalGuidance({
     setMessage(null)
 
     try {
-      setResult(
+      if (!setResult(
         await saveWineObservation({
           maturityAssessment: maturityValue
             ? (maturityValue as WineObservationMaturity)
@@ -240,8 +296,8 @@ function PersonalGuidance({
             form.get("visibility") ?? "household",
           ) as WineObservationVisibility,
           wineId,
-        }),
-      )
+        }), epoch,
+      )) return
       closeObservationForm()
       setMessage(
         editingObservation
@@ -249,6 +305,7 @@ function PersonalGuidance({
           : "Observation added to this wine.",
       )
     } catch (caughtError: unknown) {
+      deny(caughtError)
       setError(
         caughtError instanceof Error
           ? caughtError.message
@@ -270,11 +327,13 @@ function PersonalGuidance({
     setBusyAction(`delete:${observation.id}`)
     setError(null)
     setMessage(null)
+    const epoch = permissionEpoch.current
     try {
-      setResult(await deleteWineObservation(observation.id))
+      if (!setResult(await deleteWineObservation(observation.id), epoch)) return
       closeObservationForm()
       setMessage(t("Observation deleted."))
     } catch (caughtError: unknown) {
+      deny(caughtError)
       setError(
         caughtError instanceof Error
           ? caughtError.message
@@ -292,13 +351,16 @@ function PersonalGuidance({
       return
     }
 
+    const epoch = permissionEpoch.current
     const form = new FormData(event.currentTarget)
     setBusyAction("serving")
     setError(null)
     setMessage(null)
     try {
-      setResult(
+      if (!current || !result?.wineIdentityToken || !matchesDisplayedWine(displayedWine, result.wineIdentity, result.wineEditToken, library.identity_tokens?.[wineId])) throw new Error("Current wine identity is unavailable. Refresh before saving.")
+      if (!setResult(
         await saveWineServingOverride({
+          identityToken: result.wineIdentityToken,
           aerationMaxMinutes: requiredNumber(form, "aerationMaxMinutes"),
           aerationMinMinutes: requiredNumber(form, "aerationMinMinutes"),
           method: String(form.get("method")) as WineServingMethod,
@@ -306,10 +368,11 @@ function PersonalGuidance({
           temperatureMaxC: requiredNumber(form, "temperatureMaxC"),
           temperatureMinC: requiredNumber(form, "temperatureMinC"),
           wineId,
-        }),
-      )
+        }), epoch,
+      )) return
       setMessage(t("Your serving guidance now takes priority over the estimate."))
     } catch (caughtError: unknown) {
+      deny(caughtError)
       setError(
         caughtError instanceof Error
           ? caughtError.message
@@ -325,13 +388,16 @@ function PersonalGuidance({
     if (!isOnline) {
       return
     }
+    const epoch = permissionEpoch.current
     setBusyAction("clear-serving")
     setError(null)
     setMessage(null)
     try {
-      setResult(await clearWineServingOverride(wineId))
+      if (!current || !result?.wineIdentityToken || !matchesDisplayedWine(displayedWine, result.wineIdentity, result.wineEditToken, library.identity_tokens?.[wineId])) throw new Error("Current wine identity is unavailable. Refresh before saving.")
+      if (!setResult(await clearWineServingOverride(wineId, undefined, result.wineIdentityToken), epoch)) return
       setMessage(t("The reviewed serving estimate is active again."))
     } catch (caughtError: unknown) {
+      deny(caughtError)
       setError(
         caughtError instanceof Error
           ? caughtError.message
@@ -343,21 +409,21 @@ function PersonalGuidance({
   }
 
   const model = current ? result?.serving.model ?? null : null
-  const override = result?.serving.override ?? null
+  const override = current ? result?.serving.override ?? null : null
   const serving = override ?? model
   const serviceCandidates = referenceKnowledge.filter((item) => item.service && !item.provisionalIdentity)
   const uniqueServices = new Map(serviceCandidates.map((item) => [JSON.stringify(item.service), item]))
   const editorialService = current && !override && uniqueServices.size === 1 ? [...uniqueServices.values()][0] : null
-  const editorialPairings = referenceKnowledge.filter((item) => item.dishKey && !item.provisionalIdentity)
+  const editorialPairings = current ? referenceKnowledge.filter((item) => item.dishKey && !item.provisionalIdentity) : []
   const sharedService = current && !override ? result?.editorialGuidance?.service ?? [] : []
   const sharedPairing = current ? result?.editorialGuidance?.pairing ?? [] : []
   const dishLabels: Record<string, string> = { aperitif: "Aperitif", beef_roast: "Roast beef", beef_stew: "Beef stew",
     charcuterie: "Charcuterie", duck_breast: "Duck breast", game_roast: "Roast game", grilled_vegetables: "Grilled vegetables",
     hard_cheese: "Hard cheese", lamb_herbs: "Lamb with herbs", mushroom_dish: "Mushrooms", pork_roast: "Roast pork",
     poultry_roast: "Roast poultry", veal_roast: "Roast veal", white_fish_butter: "White fish with butter" }
-  const documentaryAdvice = referenceKnowledge.filter((item) =>
+  const documentaryAdvice = current ? referenceKnowledge.filter((item) =>
     ["service", "serving", "pairing", "pairing advice"].includes(item.category.toLowerCase()) &&
-    ![...sharedService, ...sharedPairing].some((advice) => advice.text === item.text))
+    ![...sharedService, ...sharedPairing].some((advice) => advice.text === item.text)) : []
   const observationFormOpen = isAddingObservation || editingObservation !== null
 
   return (
@@ -609,6 +675,13 @@ function PersonalGuidance({
               <form
                 className="wine-observation-form"
                 key={editingObservation?.id ?? "new-observation"}
+                onChange={(event) => {
+                  const field = event.target
+                  if ((field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement) && field.name) {
+                    const { name, value } = field
+                    setDraft((old) => ({ ...old, [name]: value }))
+                  }
+                }}
                 onSubmit={(event) => void submitObservation(event)}
               >
                 <div className="wine-observation-form__heading">
@@ -632,14 +705,14 @@ function PersonalGuidance({
                   </select>
                 </label>
                 <label>{t("Date")}<input
-                    defaultValue={editingObservation?.observedOn ?? localToday()}
+                    defaultValue={draft.observedOn ?? editingObservation?.observedOn ?? localToday()}
                     name="observedOn"
                     required
                     type="date"
                   />
                 </label>
                 <label>{t("Visibility")}<select
-                    defaultValue={editingObservation?.visibility ?? "household"}
+                    defaultValue={draft.visibility ?? editingObservation?.visibility ?? "household"}
                     name="visibility"
                   >
                     <option value="household">{t("Shared with household")}</option>
@@ -651,7 +724,7 @@ function PersonalGuidance({
                 observationType === "maturity" ||
                 observationType === "producer-guidance" ? (
                   <label>{t("Maturity impression (optional)")}<select
-                      defaultValue={editingObservation?.maturityAssessment ?? ""}
+                      defaultValue={draft.maturityAssessment ?? editingObservation?.maturityAssessment ?? ""}
                       name="maturityAssessment"
                     >
                       <option value="">{t("Not assessed")}</option>
@@ -667,14 +740,14 @@ function PersonalGuidance({
                 {observationType === "pairing" ? (
                   <>
                     <label>{t("Dish")}<input
-                        defaultValue={editingObservation?.pairingDish ?? ""}
+                        defaultValue={draft.pairingDish ?? editingObservation?.pairingDish ?? ""}
                         maxLength={200}
                         name="pairingDish"
                         required
                       />
                     </label>
                     <label>{t("Result")}<select
-                        defaultValue={editingObservation?.pairingVerdict ?? "good"}
+                        defaultValue={draft.pairingVerdict ?? editingObservation?.pairingVerdict ?? "good"}
                         name="pairingVerdict"
                       >
                         {PAIRING_OPTIONS.map((option) => (
@@ -712,7 +785,7 @@ function PersonalGuidance({
                     ).map(([label, name, value]) => (
                       <label key={name}>
                         {label}
-                        <select defaultValue={value ?? ""} name={name}>
+                        <select defaultValue={draft[name] ?? value ?? ""} name={name}>
                           <option value="">{t("Not rated")}</option>
                           {[1, 2, 3, 4, 5].map((rating) => (
                             <option key={rating} value={rating}>
@@ -726,7 +799,7 @@ function PersonalGuidance({
                 ) : null}
 
                 <label className="wine-observation-form__note">{t("Note")}<textarea
-                    defaultValue={editingObservation?.note ?? ""}
+                    defaultValue={draft.note ?? editingObservation?.note ?? ""}
                     maxLength={5000}
                     name="note"
                     placeholder={

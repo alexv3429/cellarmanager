@@ -136,7 +136,7 @@ select
     'curated-inference',
     'regional-style',
     0.78,
-    repeat(projection.fingerprint_character, 64),
+    (select private.maturity_enrichment_input_fingerprint(w) from public.wines w where w.id=projection.wine_id),
     jsonb_build_object(
         'state', 'ready',
         'contributions', jsonb_build_array(jsonb_build_object(

@@ -21,6 +21,7 @@ const contracts = {
   "20261220190100": { phase: 1, count: 244, definitionHash: "e3fb85b6c86e6c91f2ef3ec416b5d828eac7a7b4739c05f514edd78e20150006" },
   "20261221150000": { phase: 2, count: 249, definitionHash: "00d45590040bbd3015b457da674107e9dc1e5af57b231b6df7282aa44965efda" },
   "20261222120000": { phase: 3, count: 252, definitionHash: "874f8078dcb83d2f3ad6015895f0cb3cdc19efc71523f326f699f53c4c636cfe" },
+  "20261223131000": { phase: 3, count: 263, advice: true, definitionHash: "c9c4efa26f08c6ab9fab6f9d44b1e6df85a70c684ac57e6c7f580c72c204c0c4" },
 }
 
 // These Worker calls run under service_role in every reviewed release.
@@ -75,6 +76,18 @@ const routinesByPhase = [
   ["apply_bottle_movement(jsonb)", "set_bottle_limits(uuid, integer, integer[])"],
 ]
 
+const currentAdviceRoutines = [
+  "clear_wine_maturity_override_checked(uuid, text)",
+  "clear_wine_serving_override_checked(uuid, text)",
+  "get_wine_override_recovery(uuid)",
+  "get_wine_personal_guidance(uuid)",
+  "is_current_model_projection(uuid)",
+  "reconfirm_wine_override(uuid, text, text)",
+  "set_wine_maturity_override_checked(uuid, text, integer, integer, integer, integer, text, text)",
+  "set_wine_serving_override_checked(uuid, text, numeric, numeric, integer, integer, text, text)",
+  "wine_override_applicable(uuid, text)",
+]
+
 export function databaseRequirements(migrationFilenames) {
   const migrations = migrationFilenames.map(file => {
     const match = /^(\d{14})_[\w-]+\.sql$/.exec(basename(file))
@@ -89,7 +102,7 @@ export function databaseRequirements(migrationFilenames) {
     migrations,
     phase: cut.phase,
     definitionHash: cut.definitionHash,
-    routines: routinesByPhase.slice(0, cut.phase + 1).flat(),
+    routines: [...routinesByPhase.slice(0, cut.phase + 1).flat(), ...(cut.advice ? currentAdviceRoutines : [])],
     workerRoutines: [...workerRoutines],
     extensions: {
       pgcrypto: "extensions/1.3",

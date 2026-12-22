@@ -1,10 +1,13 @@
 import { WineIdentity } from "./WineIdentity"
+import { WineOverrideRecovery } from "./WineOverrideRecovery"
 import { LibraryWineLink } from "./LibrarySearch"
 import { WineMaturitySummary } from "./MaturityBadge"
 import { useMaturityWines } from "./useMaturity"
+import { useLibrary } from "./useLibrary"
 import { useQuery } from "@powersync/react"
 import {
   type FormEvent,
+  useCallback,
   useEffect,
   useState,
 } from "react"
@@ -120,7 +123,8 @@ export function WineDetailView({
   userId,
   wineId,
 }: WineDetailViewProps) {
-  const [knowledgeItems, setKnowledgeItems] = useState<WineKnowledgeItem[]>([])
+  const [knowledgeSnapshot, setKnowledgeSnapshot] = useState<{ key: string; items: WineKnowledgeItem[] } | null>(null)
+  const libraryVersion = useLibrary().version
   const { language, t } = useLanguage()
   const {
     data: wines,
@@ -163,6 +167,9 @@ export function WineDetailView({
 
   const [isEditing, setIsEditing] = useState(false)
   const [identityRevision, setIdentityRevision] = useState(0)
+  const knowledgeKey = JSON.stringify([userId, householdId, wineId, maturityKey, identityRevision, isOnline, canCurateSharedReference, libraryVersion])
+  const knowledgeItems = isOnline && maturityKey != null && knowledgeSnapshot?.key === knowledgeKey ? knowledgeSnapshot.items : []
+  const acceptKnowledge = useCallback((items: WineKnowledgeItem[]) => setKnowledgeSnapshot({ key: knowledgeKey, items }), [knowledgeKey])
   function identityChanged() {
     forgetWine(wineId)
     setIdentityRevision((current) => current + 1)
@@ -459,6 +466,7 @@ export function WineDetailView({
       <details className="window-details">
         <summary>{t("Understand these dates")}</summary>
         {maturityKey != null && <WineMaturityPanel
+          displayedWine={wine}
           stockVersion={JSON.stringify(holdings.map((row) => [row.location_id, row.quantity, row.revision, row.pending_delta]))}
           stockPending={pendingOperations.length > 0 || holdings.some(row => row.recheck_required)}
           userId={userId}
@@ -588,10 +596,11 @@ export function WineDetailView({
       <details className="wine-detail-facts">
         <summary>{t("Wine facts")}</summary>
         <WineFactsPanel canManageCellar={canManageCellar} isOnline={isOnline} wine={wine} referenceKnowledge={knowledgeItems}
-          knowledge={<WineLibraryKnowledge key={`${wine.id}:${identityRevision}:${canCurateSharedReference}`} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={setKnowledgeItems} />} />
+          knowledge={<WineLibraryKnowledge key={knowledgeKey} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={acceptKnowledge} />} />
       </details>
 
-      <WinePersonalGuidancePanel canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} referenceKnowledge={knowledgeItems} />
+      <WineOverrideRecovery displayedWine={wine} wineId={wine.id} householdId={householdId} userId={userId} identityKey={maturityKey ?? null} isOnline={isOnline} canManageCellar={canManageCellar} />
+      <WinePersonalGuidancePanel householdId={householdId} userId={userId} displayedWine={wine} canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} identityKey={maturityKey ?? null} referenceKnowledge={knowledgeItems} />
 
       <details className="wine-detail-advanced">
         <summary>{t("Detailed information and changes")}</summary>

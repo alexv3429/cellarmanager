@@ -767,7 +767,7 @@ values (
     'curated-inference',
     'comparable-profile',
     0.74,
-    repeat('b', 64),
+    (select private.maturity_enrichment_input_fingerprint(w) from public.wines w where w.id='00000000-0000-4000-8000-000000000110'),
     '{"state":"hold","firstTrial":{"from":2028,"to":2030}}'::jsonb
 );
 

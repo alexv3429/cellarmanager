@@ -459,8 +459,8 @@ select is(
 );
 
 select is(
-    public.set_wine_maturity_override(
-        '00000000-0000-4000-8000-000000000110',
+    public.set_wine_maturity_override_checked(
+        '00000000-0000-4000-8000-000000000110', public.get_wine_maturity('00000000-0000-4000-8000-000000000110')->>'wine_identity_token',
         2028,
         2030,
         2034,
@@ -488,8 +488,8 @@ select ok(
 );
 
 select is(
-    public.set_wine_maturity_override(
-        '00000000-0000-4000-8000-000000000110',
+    public.set_wine_maturity_override_checked(
+        '00000000-0000-4000-8000-000000000110', public.get_wine_maturity('00000000-0000-4000-8000-000000000110')->>'wine_identity_token',
         2028,
         2030,
         2034,
@@ -531,9 +531,9 @@ select is(
 );
 
 select is(
-    public.clear_wine_maturity_override(
+    public.clear_wine_maturity_override_checked(
         '00000000-0000-4000-8000-000000000110'
-    ) ->> 'override',
+    , public.get_wine_maturity('00000000-0000-4000-8000-000000000110')->>'wine_identity_token') ->> 'override',
     null::text,
     'A member can return to the model result'
 );
