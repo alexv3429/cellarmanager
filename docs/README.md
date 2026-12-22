@@ -7,6 +7,8 @@ retains only the evidence needed to understand its released migration history.
 
 - [`../README.md`](../README.md) - application, development, validation, and deployment overview
 - [`release-safety.md`](release-safety.md) - release authorization, compatibility checks, promotion and recovery
+- [`phase-3-stabilization.md`](phase-3-stabilization.md) - populated-upgrade tests, post-merge preflight and scheduled Worker observations
+- [`phase-3-client-transition.md`](phase-3-client-transition.md) - installed-client compatibility and release boundary
 - [`product-roadmap.md`](product-roadmap.md) - canonical milestone sequence through v1.0
 - [`household-permissions.md`](household-permissions.md) - final owner/member capability and enforcement contract for v0.5
 - [`household-switching.md`](household-switching.md) - multi-household selection, isolation, and 0.5.5 acceptance checklist

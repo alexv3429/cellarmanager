@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(39);
+select plan(40);
 
 select has_table('public', 'enrichment_demands', 'Synchronized wines have durable enrichment demands');
 select has_table('public', 'enrichment_jobs', 'Enrichment work has leaseable jobs');
@@ -96,7 +96,8 @@ select is(
 );
 
 select is(
-    (select count(*) from public.enrichment_demands),
+    (select count(*) from public.enrichment_demands where wine_id in
+        ('00000000-0000-4000-8000-000000000110', '00000000-0000-4000-8000-000000000210')),
     4::bigint,
     'The two seeded wines each receive maturity and pairing-profile demands'
 );
@@ -385,10 +386,32 @@ select ok(
     'Publishing requeues all household demands against the new version'
 );
 
+create temporary table expected_enqueue on commit drop as
+select least(count(*), 100)::integer as amount
+from public.enrichment_demands demand
+where (demand.demand_status = 'queued'
+   or (demand.demand_status = 'retrying' and demand.next_attempt_at <= now()))
+  and not exists (
+    select 1 from public.enrichment_jobs job
+    join public.enrichment_knowledge_versions version on version.id = job.knowledge_version_id
+    where version.status = 'active' and job.demand_id = demand.id
+      and job.input_fingerprint = demand.input_fingerprint
+  );
+
 select is(
     (public.enqueue_enrichment_jobs(100) ->> 'enqueued')::integer,
-    4,
+    (select amount from expected_enqueue),
     'One idempotent job is created for every current demand'
+);
+
+select is(
+    (select count(*) from public.enrichment_jobs job
+     join public.enrichment_demands demand on demand.id = job.demand_id
+     join public.enrichment_knowledge_versions version on version.id = job.knowledge_version_id
+     where demand.wine_id in ('00000000-0000-4000-8000-000000000110', '00000000-0000-4000-8000-000000000210')
+       and job.input_fingerprint = demand.input_fingerprint and version.status = 'active'),
+    4::bigint,
+    'Both seeded wines have exactly one current job for each of their two capabilities'
 );
 
 select is(

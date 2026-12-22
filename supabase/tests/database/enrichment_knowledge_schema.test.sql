@@ -154,10 +154,12 @@ select is(
     'The schema migration does not invent knowledge, observations, or projections'
 );
 
-select is(
-    (select sum(quantity) from public.holdings),
-    7::bigint,
-    'The additive migration preserves every existing bottle'
+select results_eq(
+    $$select id, quantity from public.holdings where id in
+        ('00000000-0000-4000-8000-000000000130', '00000000-0000-4000-8000-000000000230') order by id$$,
+    $$values ('00000000-0000-4000-8000-000000000130'::uuid, 5::integer),
+             ('00000000-0000-4000-8000-000000000230'::uuid, 2::integer)$$,
+    'The additive migration preserves the quantities at both seeded positions'
 );
 
 insert into public.enrichment_sources (

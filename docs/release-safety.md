@@ -1,5 +1,9 @@
 # Production releases
 
+The Phase 3 [installed-client transition](phase-3-client-transition.md) has
+an unresolved mixed-version display boundary. A compatible database and
+stream alone do not establish that every installed client is safe to use.
+
 The owner alone merges pull requests. A merge creates a candidate. Only a
 separate, explicit owner instruction authorizes a production release. The
 operator then completes the authorized work autonomously, stopping on an

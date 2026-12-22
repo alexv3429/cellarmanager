@@ -72,18 +72,18 @@ select is(
         from public.wines
         where wine_reference_id is null
           and wine_reference_type is null
+          and id in ('00000000-0000-4000-8000-000000000110', '00000000-0000-4000-8000-000000000210')
     ),
     2::bigint,
-    'The migration does not guess links for existing household wines'
+    'The migration does not guess links for either seeded household wine'
 );
 
-select is(
-    (
-        select sum(quantity)
-        from public.holdings
-    ),
-    7::bigint,
-    'The migration preserves every existing bottle'
+select results_eq(
+    $$select id, quantity from public.holdings where id in
+        ('00000000-0000-4000-8000-000000000130', '00000000-0000-4000-8000-000000000230') order by id$$,
+    $$values ('00000000-0000-4000-8000-000000000130'::uuid, 5::integer),
+             ('00000000-0000-4000-8000-000000000230'::uuid, 2::integer)$$,
+    'The migration preserves the quantities at both seeded positions'
 );
 
 select ok(
