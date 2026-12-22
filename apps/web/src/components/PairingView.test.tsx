@@ -8,6 +8,8 @@ import { useDinner } from "./DinnerContext"
 import { MaturityScope, WineMaturitySummary } from "./MaturityBadge"
 import { useCellarStock } from "./useCellarStock"
 import { LibraryContext, emptyLibrary } from "./useLibrary"
+import { LanguageContext } from "../i18n/LanguageContext"
+import { translate } from "../i18n/messages"
 import { getDinnerPairings, getDishReferences, getDishOriginExplanation, getUnscoredDishSuggestions, getPairingDishProfiles, setPairingPreference } from "../data/winePairing"
 
 vi.mock("./useCellarStock", () => ({ useCellarStock: vi.fn() }))
@@ -801,7 +803,10 @@ it.each([
   } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
 })
 
-it("allows an imported preparation without evidence or a scoring profile to be discovered", async () => {
+it.each([
+  ["en", "No documented wine pairing is available for this preparation yet."],
+  ["fr", "Aucun accord documenté n’est encore disponible pour cette préparation."],
+] as const)("allows an imported preparation without evidence or a scoring profile to be discovered in %s", async (language, expected) => {
   vi.clearAllMocks()
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   vi.mocked(useCellarStock).mockReturnValue({ catalog: [], wines: [], holdings: [], locations: [], locationsById: new Map() } as never)
@@ -811,13 +816,14 @@ it("allows an imported preparation without evidence or a scoring profile to be d
   const target = document.createElement("div")
   const root = createRoot(target)
   try {
-    await act(async () => root.render(<MaturityScope><DinnerProvider householdId="h" userId="u">
+    await act(async () => root.render(<LanguageContext.Provider value={{ language, preference: language, setSavedPreference: vi.fn(),
+      t: (key, values) => translate(language, key, values) }}><MaturityScope><DinnerProvider householdId="h" userId="u">
       <PairingView householdId="h" userId="u" active isOnline canManageInventory={false} onOpenWine={vi.fn()} />
-    </DinnerProvider></MaturityScope>))
+    </DinnerProvider></MaturityScope></LanguageContext.Provider>))
     await act(async () => target.querySelector<HTMLInputElement>('[role="combobox"]')!.focus())
     const option = [...target.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(item => item.textContent === "Synthetic preparation")!
     await act(async () => option.click())
-    expect(target.textContent).toContain("No documented wine pairing is available for this preparation yet.")
+    expect(target.textContent).toContain(expected)
     expect(target.textContent).not.toContain("Documented suggestion · no score")
     expect(getDinnerPairings).not.toHaveBeenCalled()
     expect(getUnscoredDishSuggestions).not.toHaveBeenCalled()
