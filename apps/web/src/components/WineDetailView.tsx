@@ -1,4 +1,7 @@
+import { matchesDisplayedWine } from "../data/wineIdentityGuard"
+import { getWineDishReferences, type WineDishReference } from "../data/winePairing"
 import { WineIdentity } from "./WineIdentity"
+import { DocumentedPairingReasons } from "./DocumentedPairingReasons"
 import { WineOverrideRecovery } from "./WineOverrideRecovery"
 import { LibraryWineLink } from "./LibrarySearch"
 import { WineMaturitySummary } from "./MaturityBadge"
@@ -55,6 +58,7 @@ interface WineDetailViewProps {
   isOnline: boolean
   onBack: () => void
   onOpenMergedWine: (wineId: string) => void
+  onOpenPairing?: () => void
   returnView: AppView
   userId: string
   wineId: string
@@ -119,6 +123,7 @@ export function WineDetailView({
   isOnline,
   onBack,
   onOpenMergedWine,
+  onOpenPairing,
   returnView,
   userId,
   wineId,
@@ -126,11 +131,6 @@ export function WineDetailView({
   const [knowledgeSnapshot, setKnowledgeSnapshot] = useState<{ key: string; items: WineKnowledgeItem[] } | null>(null)
   const library = useLibrary()
   const libraryVersion = library.version
-  const evidenceAvailable = isOnline && library.authorizationCurrent !== false && !library.limited
-  const [evidenceSession, setEvidenceSession] = useState({ available: evidenceAvailable, epoch: 0 })
-  if (evidenceSession.available !== evidenceAvailable) {
-    setEvidenceSession({ available: evidenceAvailable, epoch: evidenceSession.epoch + (evidenceAvailable ? 1 : 0) })
-  }
   const { language, t } = useLanguage()
   const {
     data: wines,
@@ -143,7 +143,7 @@ export function WineDetailView({
 
   const { holdings, locations, locationsById, allLocationsById, allocations, isLoading: stockLoading, error: stockError, pendingOperations } =
     useCellarStock(householdId, canManageCellar, wineId)
-  const { cellarIds } = useDinner()
+  const { cellarIds, setPairingRequest } = useDinner()
   const inScope = (row: ProjectedHolding) => !cellarIds.length || cellarIds.includes(allLocationsById.get(row.location_id)?.cellar_id ?? "")
   const [movement, launch] = useState<MovementIntent>()
   const positions = holdings.filter((row) => ownedQuantity(row) > 0)
@@ -174,8 +174,29 @@ export function WineDetailView({
   const [isEditing, setIsEditing] = useState(false)
   const [identityRevision, setIdentityRevision] = useState(0)
 
+  const [dishSnapshot, setDishSnapshot] = useState<{ key: string; items: WineDishReference[] } | null>(null)
+  const [dishConnection, setDishConnection] = useState({ online: isOnline, epoch: 0 })
+  if (dishConnection.online !== isOnline) {
+    setDishConnection({ online: isOnline, epoch: dishConnection.epoch + (isOnline ? 1 : 0) })
+  }
+  const evidenceAvailable = isOnline && library.authorizationCurrent !== false && !library.limited
+  const [evidenceSession, setEvidenceSession] = useState({ available: evidenceAvailable, epoch: 0 })
+  if (evidenceSession.available !== evidenceAvailable) {
+    setEvidenceSession({ available: evidenceAvailable, epoch: evidenceSession.epoch + (evidenceAvailable ? 1 : 0) })
+  }
   const knowledgeKey = JSON.stringify([userId, householdId, wineId, maturityKey, identityRevision, isOnline,
     canCurateSharedReference, libraryVersion, evidenceSession.epoch])
+  const dishKey = JSON.stringify([knowledgeKey, library.pairing_version, library.identity_tokens?.[wineId], dishConnection.epoch, evidenceAvailable, evidenceSession.epoch])
+  useEffect(() => {
+    if (!evidenceAvailable || maturityKey == null || !onOpenPairing) return
+    let cancelled = false
+    void getWineDishReferences(wineId).then((items) => {
+      if (!cancelled) setDishSnapshot({ key: dishKey, items })
+    }).catch(() => { if (!cancelled) setDishSnapshot(null) })
+    return () => { cancelled = true }
+  }, [wineId, evidenceAvailable, maturityKey, dishKey, onOpenPairing])
+  const wineDishes = evidenceAvailable && maturityKey != null && dishSnapshot?.key === dishKey
+    ? dishSnapshot.items.filter((item) => matchesDisplayedWine(wine, item.wineIdentity, item.wineEditToken, library.identity_tokens?.[wineId])) : []
   const knowledgeItems = evidenceAvailable && maturityKey != null && knowledgeSnapshot?.key === knowledgeKey ? knowledgeSnapshot.items : []
   const acceptKnowledge = useCallback((items: WineKnowledgeItem[]) => setKnowledgeSnapshot({ key: knowledgeKey, items }), [knowledgeKey])
   function identityChanged() {
@@ -607,11 +628,29 @@ export function WineDetailView({
           knowledge={evidenceAvailable ? <WineLibraryKnowledge key={knowledgeKey} wine={wine} isOnline={isOnline} canCurate={canCurateSharedReference} canManageCellar={canManageCellar} onItems={acceptKnowledge} /> : undefined} />
       </details>
 
+      <WineOverrideRecovery displayedWine={wine} wineId={wine.id} householdId={householdId} userId={userId} identityKey={maturityKey ?? null} isOnline={isOnline} canManageCellar={canManageCellar} />
       {isOnline && !evidenceAvailable && <Notice role="status" tone="warning">
         {t("Documentary authorization needs to be refreshed.")}
         <button type="button" onClick={library.refresh}>{t("Retry")}</button>
       </Notice>}
-      <WineOverrideRecovery displayedWine={wine} wineId={wine.id} householdId={householdId} userId={userId} identityKey={maturityKey ?? null} isOnline={isOnline} canManageCellar={canManageCellar} />
+      {wineDishes.length > 0 && <section className="wine-detail-facts" aria-label={t("Documented pairings")}>
+        <h2>{t("Documented pairings")}</h2>
+        <ul>{wineDishes.map((item, index) => {
+          const name = item.names[language] ?? item.sourceNames.find((label) => label.language === language)?.text ??
+            Object.values(item.names)[0] ?? item.sourceNames[0]?.text
+          if (!name) return null
+          return <li key={item.id ?? index}>
+            {item.id && onOpenPairing ? <button type="button" onClick={() => {
+              setPairingRequest({ dishId: item.id!, wineId })
+              onOpenPairing()
+            }}>{name}</button> : <span>{name}</span>}
+            {item.pairing.polarity === "avoid" || item.pairing.polarity === "conflict" ?
+              <small> · {t(item.pairing.polarity === "avoid" ? "Pairing discouraged" : "Conflicting pairing evidence")}</small> : null}
+            {item.pairing.polarity === "unresolved" && <small> · {t("Preparation not identified")}</small>}
+            <details><summary>{t("Why this pairing?")}</summary><DocumentedPairingReasons pairing={item.pairing} /></details>
+          </li>
+        })}</ul>
+      </section>}
       <WinePersonalGuidancePanel householdId={householdId} userId={userId} displayedWine={wine} canManageCellar={canManageCellar} isOnline={isOnline} wineId={wine.id} identityKey={maturityKey ?? null} referenceKnowledge={knowledgeItems} />
 
       <details className="wine-detail-advanced">

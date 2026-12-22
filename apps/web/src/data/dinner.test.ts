@@ -74,11 +74,20 @@ describe("dinner", () => {
     expect(all.rpc).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ p_cellar_ids: null }))
   })
 
+  it("requests an origin-free generation when comparing a documented scored dish", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { ...data, origin_decision: null, advice_generation: "synthetic-generation" }, error: null })
+    const result = await getDinnerPairings("h", data.dish.key, attributes, [], null, ["east"], 3, { rpc }, null)
+    expect(rpc).toHaveBeenCalledWith("get_dinner_pairing_with_origin", expect.objectContaining({ p_origin_wine: null }))
+    expect(result.originGeneration).toBe("synthetic-generation")
+    expect(result.originDecision).toBeUndefined()
+  })
+
   it("hides stale positions without substitution and counts only local projected stock elsewhere", async () => {
     const { suggestions } = await request().result
     const live = (row: typeof position) => livePairings(suggestions, [row, elsewhere], locations, ["east"])
     expect(live(position)).toMatchObject([{ elsewhere: 2, positions: [{ place: "East / D8" }] }])
     expect(live({ ...position, quantity: 0, pending_delta: -1 })).toEqual([])
+    expect(live({ ...position, authoritative_quantity: 0, pending_operation_count: 1, pending_delta: 1 })).toEqual([])
     expect(live({ ...position, revision: 9 })).toEqual([])
     expect(live({ ...position, format_ml: 1500 })).toEqual([])
     expect(live({ ...position, color: "red" })).toEqual([])
@@ -98,4 +107,22 @@ describe("dinner", () => {
   ])("rejects incomplete or inconsistent recommendation %#", async (value) => {
     await expect(request(value).result).rejects.toThrow("Incomplete pairing results")
   })
+})
+
+it("uses the same ranked candidates to explain a fourth or unsuitable origin", async () => {
+  const suggestions = Array.from({ length: 3 }, (_, i) => ({
+    ...wine, wine_id: String(i), maturity: { ...wine.maturity, wine_id: String(i) },
+  }))
+  const origin = { wine_id: "origin", suitable: true, rank: 4, maturity: { ...wine.maturity, wine_id: "origin" } }
+  const rpc = vi.fn().mockResolvedValue({ data: { ...data, total_count: 4, suggestions, origin_decision: origin, advice_generation: "g1" }, error: null })
+  const result = await getDinnerPairings("h", data.dish.key, attributes, [], null, ["east"], 3, { rpc }, "origin")
+  expect(result.originDecision).toMatchObject({ wineId: "origin", suitable: true, rank: 4 })
+  expect(rpc).toHaveBeenCalledWith("get_dinner_pairing_with_origin", expect.objectContaining({ p_origin_wine: "origin", p_cellar_ids: ["east"] }))
+  rpc.mockResolvedValue({ data: { ...data, total_count: 4, suggestions,
+    origin_decision: { ...origin, suitable: false, rank: null }, advice_generation: "g1" }, error: null })
+  expect((await getDinnerPairings("h", data.dish.key, attributes, [], null, ["east"], 3, { rpc }, "origin")).originDecision)
+    .toMatchObject({ suitable: false, rank: null })
+  rpc.mockResolvedValue({ data: { ...data, total_count: 4, suggestions, origin_decision: { ...origin, wine_id: "other" }, advice_generation: "g1" }, error: null })
+  await expect(getDinnerPairings("h", data.dish.key, attributes, [], null, ["east"], 3, { rpc }, "origin"))
+    .rejects.toThrow("Incomplete pairing results")
 })

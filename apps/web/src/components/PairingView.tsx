@@ -13,9 +13,14 @@ import {
   PAIRING_ATTRIBUTE_KEYS,
   getPairingDishProfiles,
   getDinnerPairings,
+  getDishReferences,
+  getDishOriginExplanation,
+  getUnscoredDishSuggestions,
   reviewPairingSuggestion,
   setPairingPreference,
   type PairingAttributes,
+  type DishReference,
+  type UnscoredDishResult,
   type PairingAttributeKey,
   type PairingDishProfile,
   type PairingResult,
@@ -26,7 +31,7 @@ import { MaturityBadge } from "./MaturityBadge"
 import { useMaturityDate, useMaturityRevision, useMaturitySnapshot, useMaturityWines } from "./useMaturity"
 import { useLibrary } from "./useLibrary"
 import { useDinner } from "./DinnerContext"
-import { DishSearch } from "./DishSearch"
+import { DishSearch, type DishSearchOption } from "./DishSearch"
 import { DocumentedPairingReasons } from "./DocumentedPairingReasons"
 import { CellarPicker } from "./CellarPicker"
 import { MovementLinks, MovementSheet, PositionActions, type MovementIntent } from "./MovementSheet"
@@ -44,6 +49,14 @@ interface PairingViewProps {
   deviceId?: string
   isOnline: boolean
   onOpenWine: (wineId: string) => void
+}
+
+const originMessages: Record<string, string> = {
+  available: "Available in the selected cellars", held: "The last bottle is reserved here",
+  out: "The bottle is out of the rack", "in-transit": "The bottle is in transit",
+  "outside-selection": "Available in another cellar", "color-filter": "Excluded by the color filter",
+  discouraged: "Pairing discouraged", "conflicting-evidence": "Conflicting pairing evidence",
+  unavailable: "No free bottle is available", "profile-incomplete": "Wine profile needs more information",
 }
 
 const COLOR_OPTIONS = [
@@ -226,6 +239,7 @@ function feedbackLabel(verdict: PairingVerdict): string {
   }
 }
 
+
 function initialDishState(dish: PairingDishProfile): {
   attributes: PairingAttributes
   colors: string[]
@@ -247,6 +261,16 @@ export function PairingView({
   const { language, t } = useLanguage()
   const [dishes, setDishes] = useState<PairingDishProfile[]>([])
   const [selectedDishKey, setSelectedDishKey] = useState("")
+  const [references, setReferences] = useState<DishReference[]>([])
+  const [referencesLoaded, setReferencesLoaded] = useState<string | null>(null)
+  const [referencesFailed, setReferencesFailed] = useState<string | null>(null)
+  const [filtersTouched, setFiltersTouched] = useState(false)
+  const [attributesTouched, setAttributesTouched] = useState(false)
+  const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null)
+  const [unscoredResponse, setUnscoredResponse] = useState<{ key: string; value: UnscoredDishResult } | null>(null)
+  const [unscoredFailed, setUnscoredFailed] = useState<string | null>(null)
+  const [originResponse, setOriginResponse] = useState<{ key: string; value: Awaited<ReturnType<typeof getDishOriginExplanation>> } | null>(null)
+  const [originFailed, setOriginFailed] = useState<string | null>(null)
   const [dishQuery, setDishQuery] = useState("")
   const [dishAttributes, setDishAttributes] =
     useState<PairingAttributes | null>(null)
@@ -256,7 +280,8 @@ export function PairingView({
     useState<PairingStyle | null>(null)
   const [rememberPreference, setRememberPreference] =
     useState(false)
-  const { cellarIds } = useDinner()
+  const { cellarIds, pairingRequest, setPairingRequest } = useDinner()
+  const [originWineId, setOriginWineId] = useState<string | null>(null)
   const stock = useCellarStock(householdId, canManageInventory)
   const [movement, launch] = useState<MovementIntent>()
   const { inputs } = useMaturityWines(householdId, userId, active ? { ...stock, wines: stock.catalog } : {}, isOnline)
@@ -278,6 +303,7 @@ export function PairingView({
   const [response, setResponse] = useState<{
     key: string
     value: PairingResult & { totalCount: number }
+    ticket: number
   } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [connection, setConnection] = useState({ online: isOnline, epoch: 0 })
@@ -289,6 +315,16 @@ export function PairingView({
   const [failedLoad, setFailedLoad] = useState<string | null>(null)
   const isLoading = isOnline && loaded !== profileRequest && failedLoad !== profileRequest
   const visibleDishes = loaded === profileRequest ? (evidenceAvailable ? dishes : dishes.filter(dish => dish.offlineAllowed === true)) : []
+  const referenceRequest = JSON.stringify([profileRequest, evidenceAvailable, evidenceSession.epoch])
+  const visibleReferences = evidenceAvailable && referencesLoaded === referenceRequest ? references : []
+  const selectedUnscored = !selectedDishKey ? visibleReferences.find((item) => item.id === selectedReferenceId && item.hasEditorial && !item.profile) ?? null : null
+  const currentReference = selectedReferenceId ? visibleReferences.find((item) => item.id === selectedReferenceId) :
+    visibleReferences.find((item) => item.profile?.key === selectedDishKey)
+  const editorialReference = selectedUnscored ?? (submitted && currentReference?.profile && currentReference.hasEditorial ? currentReference : null)
+  const currentProfile = visibleDishes.find((dish) => dish.key === selectedDishKey)
+  const referenceMatchesSubmitted = (!selectedReferenceId || (!evidenceAvailable && currentProfile?.offlineAllowed === true) ||
+    Boolean(currentReference?.profile && currentReference.profile.key === submitted?.dish)) &&
+    (!submitted || attributesTouched || JSON.stringify(submitted.attributes) === JSON.stringify(currentProfile?.attributes))
   const [failedSearch, setFailedSearch] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [busyFeedback, setBusyFeedback] = useState<string | null>(null)
@@ -306,10 +342,24 @@ export function PairingView({
   }, [stock.holdings, stock.locationsById, cellarIds, inputs])
   const scopeAvailable = loaded === profileRequest && stockVersion !== null && !stock.isLoading && !stock.error && cellarIds.every((id) =>
     stock.locations.some((location) => location.cellar_id === id))
-  const key = JSON.stringify([userId, householdId, cellarIds, submitted, date, revision, stockVersion, limit, attempt, connection.epoch, pairingVersion, evidenceSession.epoch])
-  const result = active && scopeAvailable && response?.key === key && (evidenceAvailable ||
+  const referencesReady = !evidenceAvailable || referencesLoaded === referenceRequest
+  const keyReference = currentReference ?? (!evidenceAvailable ? references.find((item) =>
+    !item.hasEditorial && (selectedReferenceId ? item.id === selectedReferenceId : item.profile?.key === selectedDishKey)) : undefined)
+  const key = JSON.stringify([userId, householdId, cellarIds, submitted, date, revision, stockVersion, limit, attempt, connection.epoch, pairingVersion, evidenceSession.epoch, originWineId, referencesReady, keyReference?.id, keyReference?.hasEditorial])
+  const rankedResponse = active && !pairingRequest && referencesReady && scopeAvailable && referenceMatchesSubmitted && response?.key === key && (evidenceAvailable ||
     (response.value.suggestions.length > 0 && response.value.suggestions.every(suggestion => suggestion.offlineAllowed === true)))
     ? response.value : null
+  const failed = failedSearch === key
+  const unscoredKey = JSON.stringify([userId, householdId, editorialReference?.id, cellarIds, preferredColors,
+    date, revision, stockVersion, limit, attempt, connection.epoch, pairingVersion, evidenceSession.epoch, originWineId])
+  const editorialResponse = active && !pairingRequest && evidenceAvailable && editorialReference && scopeAvailable && unscoredResponse?.key === unscoredKey
+    ? unscoredResponse.value : null
+  const paired = Boolean(editorialReference?.profile)
+  const generationMismatch = Boolean(paired && rankedResponse && editorialResponse &&
+    rankedResponse.originGeneration !== editorialResponse.generation)
+  const pairReady = !paired || Boolean(rankedResponse && editorialResponse && !generationMismatch)
+  const result = pairReady ? rankedResponse : null
+  const unscored = pairReady ? editorialResponse : null
   const candidate = result?.bestRejected
   const rejected = evidenceAvailable && candidate && candidate.maturity?.wineId === candidate.wineId && candidate.maturity.asOfDate === date && stock.catalog && matchesDisplayedWine(
     stock.catalog.find(row => row.id === candidate.wineId) as WineCatalogEntry | undefined,
@@ -317,11 +367,53 @@ export function PairingView({
   ) && stock.holdings.some(row => row.wine_id === candidate.wineId && row.authoritative_quantity > 0 && row.quantity > 0 &&
     !row.recheck_required && stock.locationsById.has(row.location_id) && (!cellarIds.length || cellarIds.includes(stock.locationsById.get(row.location_id)?.cellar_id ?? "")))
     ? candidate : null
-  const failed = failedSearch === key
-  const isSearching = saving || Boolean(active && evidenceAvailable && submitted && scopeAvailable && !result && !failed)
-  const matches = useMemo(() => result ? livePairings(result.suggestions.filter(suggestion => evidenceAvailable || suggestion.offlineAllowed === true),
+  const scoredWineIds = new Set([...(result?.suggestions.map((wine) => wine.wineId) ?? []), ...(candidate ? [candidate.wineId] : [])])
+  const originKey = JSON.stringify([userId, householdId, selectedReferenceId, originWineId, cellarIds, preferredColors,
+    date, revision, stockVersion, attempt, connection.epoch, pairingVersion, evidenceSession.epoch])
+  const scoredOrigin = active && !pairingRequest && evidenceAvailable && submitted && referenceMatchesSubmitted && originResponse?.key === originKey
+    ? originResponse.value : null
+  const originPositions = originWineId ? stock.holdings.filter((row) => row.wine_id === originWineId) : []
+  const originChanging = originPositions.some((row) => row.pending_operation_count > 0 || row.recheck_required) ||
+    ((unscored?.originReason ?? scoredOrigin?.reason) === "available" && !originPositions.some((row) => row.quantity > 0 && !row.recheck_required &&
+      stock.locationsById.has(row.location_id) && (!cellarIds.length || cellarIds.includes(stock.locationsById.get(row.location_id)?.cellar_id ?? ""))))
+  const isSearching = saving || Boolean(active && !pairingRequest && evidenceAvailable && scopeAvailable && (
+    !generationMismatch && ((submitted && referenceMatchesSubmitted && !rankedResponse && !failed) ||
+      (editorialReference && !editorialResponse && unscoredFailed !== unscoredKey))))
+  const matches = useMemo(() => result ? livePairings(result.suggestions.filter(suggestion => isOnline || suggestion.offlineAllowed === true),
     stock.holdings, stock.locationsById, cellarIds) : [],
-    [result, stock.holdings, stock.locationsById, cellarIds, evidenceAvailable])
+    [result, stock.holdings, stock.locationsById, cellarIds, isOnline])
+  const unscoredMatches = useMemo(() => unscored ? livePairings(unscored.suggestions.filter((wine) =>
+    !scoredWineIds.has(wine.wineId) && wine.maturity?.wineId === wine.wineId && wine.maturity.asOfDate === date && !!stock.catalog && matchesDisplayedWine(
+      stock.catalog.find((row) => row.id === wine.wineId) as WineCatalogEntry | undefined,
+      wine.maturity?.wineIdentity, wine.maturity?.wineEditToken, library.identity_tokens?.[wine.wineId])),
+    stock.holdings, stock.locationsById, cellarIds) : [],
+    [unscored, result, stock.holdings, stock.locationsById, stock.catalog, cellarIds, date, library.identity_tokens])
+  const visibleWarnings = unscored?.warnings.filter((warning) => !scoredWineIds.has(warning.wineId) &&
+    warning.maturity?.wineId === warning.wineId && warning.maturity.asOfDate === date && stock.catalog && matchesDisplayedWine(
+      stock.catalog.find((row) => row.id === warning.wineId) as WineCatalogEntry | undefined,
+      warning.maturity?.wineIdentity, warning.maturity?.wineEditToken, library.identity_tokens?.[warning.wineId]) &&
+    stock.holdings.some((row) => row.wine_id === warning.wineId && row.authoritative_quantity >= row.quantity && row.quantity > 0 && !row.recheck_required &&
+      stock.locationsById.has(row.location_id) && (!cellarIds.length || cellarIds.includes(stock.locationsById.get(row.location_id)?.cellar_id ?? "")))) ?? []
+  useEffect(() => {
+    if (!active || pairingRequest || !evidenceAvailable || !editorialReference || !scopeAvailable) return
+    let cancelled = false
+    void getUnscoredDishSuggestions(householdId, editorialReference.id, cellarIds, preferredColors, originWineId, limit).then((value) => {
+      if (!cancelled) { setUnscoredResponse({ key: unscoredKey, value }); setUnscoredFailed(null) }
+    }).catch(() => {
+      if (!cancelled) { setUnscoredResponse(null); setUnscoredFailed(unscoredKey) }
+    })
+    return () => { cancelled = true }
+  }, [active, pairingRequest, evidenceAvailable, editorialReference, scopeAvailable, householdId, cellarIds, preferredColors, originWineId, limit, unscoredKey])
+  useEffect(() => {
+    if (!active || pairingRequest || !evidenceAvailable || !selectedReferenceId || !currentReference?.hasEditorial || !originWineId || !submitted ||
+      !referenceMatchesSubmitted || !scopeAvailable) return
+    let cancelled = false
+    void getDishOriginExplanation(householdId, selectedReferenceId, cellarIds, preferredColors, originWineId).then((value) => {
+      if (!cancelled) { setOriginResponse({ key: originKey, value }); setOriginFailed(null) }
+    }).catch(() => { if (!cancelled) { setOriginResponse(null); setOriginFailed(originKey) } })
+    return () => { cancelled = true }
+  }, [active, pairingRequest, evidenceAvailable, selectedReferenceId, originWineId, submitted, referenceMatchesSubmitted,
+    scopeAvailable, householdId, cellarIds, preferredColors, originKey, currentReference?.hasEditorial])
   const rememberMatches = useEffectEvent((value: PairingResult, ticket: number) => {
     // Apply the same identity checks before publishing to the shared cache
     // as when rendering a suggestion. The server and local stock can differ.
@@ -331,11 +423,15 @@ export function PairingView({
   // A changed scope starts a new server ranking. Late responses may never
   // restore an older selection, even if they arrive after a second search.
   useEffect(() => {
-    if (!active || !evidenceAvailable || !submitted || !scopeAvailable) return
+    if (!active || pairingRequest || !evidenceAvailable || !referencesReady || !submitted || !scopeAvailable || !referenceMatchesSubmitted) return
     let cancelled = false
     const ticket = beginRead()
-    void getDinnerPairings(householdId, submitted.dish, submitted.attributes, submitted.colors,
-      submitted.style, cellarIds, limit).then((value) => {
+    const request = (originWineId || editorialReference?.profile)
+      ? getDinnerPairings(householdId, submitted.dish, submitted.attributes, submitted.colors,
+        submitted.style, cellarIds, limit, undefined, originWineId ?? null)
+      : getDinnerPairings(householdId, submitted.dish, submitted.attributes, submitted.colors,
+        submitted.style, cellarIds, limit)
+    void request.then((value) => {
         if (cancelled) return
         const mismatched = value.suggestions.filter((wine) => wine.maturity?.asOfDate !== date || (stock.catalog && !matchesDisplayedWine(
           stock.catalog.find(row => row.id === wine.wineId) as WineCatalogEntry | undefined,
@@ -345,8 +441,7 @@ export function PairingView({
           forget(mismatched.map(wine => wine.wineId), ticket)
           throw new Error("Incomplete or mismatched pairing results")
         }
-        rememberMatches(value, ticket)
-        setResponse({ key, value })
+        setResponse({ key, value, ticket })
         setFailedSearch(null)
       }).catch((failure) => {
         if (cancelled) return
@@ -355,41 +450,47 @@ export function PairingView({
         setFailedSearch(key)
       })
     return () => { cancelled = true }
-  }, [active, evidenceAvailable, submitted, householdId, cellarIds, key, date, scopeAvailable, limit, beginRead, rejectRead, forget])
+  }, [active, pairingRequest, evidenceAvailable, submitted, householdId, cellarIds, key, date, scopeAvailable, referenceMatchesSubmitted, referencesReady, editorialReference?.profile, limit, beginRead, rejectRead, forget, originWineId])
+
+  useEffect(() => {
+    if (result && response?.key === key) rememberMatches(result, response.ticket)
+  }, [result, response, key])
 
   const selectedDish = useMemo(
     () => visibleDishes.find((dish) => dish.key === selectedDishKey) ?? null,
     [visibleDishes, selectedDishKey],
   )
   const groupedDishes = useMemo(() => {
-    const byKey = new Map(visibleDishes.map((dish) => [dish.key, dish]))
-    const groupedKeys = new Set<string>(
-      DISH_GROUPS.flatMap((group) => group.keys),
-    )
+    const referenceByProfile = new Map(visibleReferences.flatMap((reference) => reference.profile ? [[reference.profile.key, reference] as const] : []))
+    const toOption = (dish: PairingDishProfile): DishSearchOption => {
+      const reference = referenceByProfile.get(dish.key)
+      return { id: reference?.id ?? dish.key, key: dish.key, name: reference?.names[language] ?? dish.name,
+        searchTerms: reference ? [...Object.values(reference.names), ...reference.aliases.map((item) => item.text),
+          ...reference.sourceNames.map((item) => item.text)] : [] }
+    }
+    const byKey = new Map(visibleDishes.map((dish) => [dish.key, toOption(dish)]))
+    const groupedKeys = new Set<string>(DISH_GROUPS.flatMap((group) => group.keys))
     const groups = DISH_GROUPS.map((group) => ({
-      dishes: group.keys
-        .map((key) => byKey.get(key))
-        .filter((dish): dish is PairingDishProfile => Boolean(dish)),
+      dishes: group.keys.map((key) => byKey.get(key)).filter((dish): dish is DishSearchOption => Boolean(dish)),
       label: group.label,
     })).filter((group) => group.dishes.length > 0)
-    const otherDishes = visibleDishes.filter(
-      (dish) => !groupedKeys.has(dish.key),
-    )
-    const advancedGroup = groups.find(
-      (group) => group.label === "Advanced",
-    )
-    const standardGroups = groups.filter(
-      (group) => group.label !== "Advanced",
-    )
+    const otherDishes = visibleDishes.filter((dish) => !groupedKeys.has(dish.key)).map(toOption)
+    const editorial = visibleReferences.filter((reference) => !reference.profile).flatMap((reference) => {
+      const names = Object.values(reference.names)
+      const sourceNames = reference.sourceNames.map((item) => item.text)
+      const name = reference.names[language] ?? reference.sourceNames.find((item) => item.language === language)?.text ?? names[0] ?? sourceNames[0]
+      return name ? [{ id: reference.id, key: reference.id, name,
+        searchTerms: [...names, ...sourceNames, ...reference.aliases.map((item) => item.text)] }] : []
+    })
+    const advancedGroup = groups.find((group) => group.label === "Advanced")
+    return [...groups.filter((group) => group.label !== "Advanced"),
+      ...(otherDishes.length ? [{ dishes: otherDishes, label: "Other" }] : []),
+      ...(editorial.length ? [{ dishes: editorial, label: "Documented dishes" }] : []),
+      ...(advancedGroup ? [advancedGroup] : [])]
+  }, [visibleDishes, visibleReferences, language])
+  const selectedOption = groupedDishes.flatMap((group) => group.dishes).find((option) =>
+    selectedReferenceId && evidenceAvailable ? option.id === selectedReferenceId : option.key === selectedDishKey) ?? null
 
-    return [
-      ...standardGroups,
-      ...(otherDishes.length > 0
-        ? [{ dishes: otherDishes, label: "Other" }]
-        : []),
-      ...(advancedGroup ? [advancedGroup] : []),
-    ]
-  }, [visibleDishes])
 
   useEffect(() => {
     if (!isOnline) return
@@ -410,6 +511,92 @@ export function PairingView({
     return () => { cancelled = true }
   }, [householdId, isOnline, profileRequest, beginRead, rejectRead])
 
+  useEffect(() => {
+    if (!evidenceAvailable) return
+    let cancelled = false
+    void getDishReferences(householdId).then((value) => {
+      if (!cancelled) { setReferences(value); setReferencesLoaded(referenceRequest); setReferencesFailed(null) }
+    }).catch(() => {
+      if (!cancelled) { setReferences([]); setReferencesLoaded(null); setReferencesFailed(referenceRequest) }
+    })
+    return () => { cancelled = true }
+  }, [householdId, evidenceAvailable, referenceRequest])
+
+  // Refresh only untouched catalog defaults. An explicit preparation edit is a
+  // personal request and must not be silently replaced by a later catalog.
+  useEffect(() => {
+    if (!active || !isOnline || attributesTouched || !currentProfile || !submitted ||
+      submitted.dish !== currentProfile.key || JSON.stringify(submitted.attributes) === JSON.stringify(currentProfile.attributes)) return
+    const attributes = { ...currentProfile.attributes }
+    setDishAttributes(attributes)
+    setSubmitted({ ...submitted, attributes })
+    setResponse(null)
+    setFailedSearch(null)
+  }, [active, isOnline, attributesTouched, currentProfile, submitted])
+
+  // A mapped preparation can gain or lose an authorized scoring profile while
+  // the view is mounted. Reject the old mode before starting the new request.
+  useEffect(() => {
+    if (!active || !evidenceAvailable || !selectedReferenceId || referencesLoaded !== referenceRequest || loaded !== profileRequest) return
+    const reference = visibleReferences.find((item) => item.id === selectedReferenceId)
+    if (!reference) {
+      setSelectedReferenceId(null); setSelectedDishKey(""); setSubmitted(null); setResponse(null); setUnscoredResponse(null)
+      setError(t("This documented preparation is no longer available."))
+      return
+    }
+    const profile = reference.profile && visibleDishes.find((dish) => dish.key === reference.profile?.key)
+    if (profile && selectedDishKey !== profile.key) {
+      const attributes = { ...profile.attributes }
+      setSelectedDishKey(profile.key); setDishAttributes(attributes); setAttributesTouched(false)
+      setSubmitted({ dish: profile.key, attributes, colors: preferredColors, style: preferredStyle })
+      setResponse(null); setUnscoredResponse(null); setFailedSearch(null); setUnscoredFailed(null)
+    } else if (!profile && selectedDishKey) {
+      setSelectedDishKey(""); setSubmitted(null); setResponse(null); setUnscoredResponse(null)
+      setFailedSearch(null); setUnscoredFailed(null)
+    }
+  }, [active, evidenceAvailable, selectedReferenceId, selectedDishKey, referencesLoaded, referenceRequest, profileRequest, loaded, visibleReferences,
+    visibleDishes, preferredColors, preferredStyle, t])
+
+  useEffect(() => {
+    if (!active || !pairingRequest || !evidenceAvailable || referencesLoaded !== referenceRequest || loaded !== profileRequest) return
+    const reference = visibleReferences.find((item) => item.id === pairingRequest.dishId)
+    if (!reference?.hasEditorial) {
+      setSelectedReferenceId(null); setSelectedDishKey(""); setSubmitted(null); setResponse(null); setUnscoredResponse(null); setOriginWineId(null)
+      setError(t("This documented preparation is no longer available."))
+    } else {
+      const profile = reference.profile && visibleDishes.find((dish) => dish.key === reference.profile?.key)
+      setSelectedReferenceId(reference.id)
+      setSelectedDishKey(profile?.key ?? "")
+      setOriginWineId(pairingRequest.wineId)
+      setExpanded(null)
+      setResponse(null)
+      setUnscoredResponse(null)
+      setFailedSearch(null)
+      setUnscoredFailed(null)
+      setError(null)
+      if (profile) {
+        setDishAttributes({ ...profile.attributes }); setAttributesTouched(false)
+        const defaults = initialDishState(profile)
+        const preserveFilters = Boolean(selectedDishKey || selectedReferenceId || filtersTouched)
+        const colors = preserveFilters ? preferredColors : defaults.colors
+        const style = preserveFilters ? preferredStyle : defaults.style
+        setPreferredColors(colors); setPreferredStyle(style)
+        setSubmitted({ dish: profile.key, attributes: { ...profile.attributes }, colors, style })
+      } else setSubmitted(null)
+    }
+    setPairingRequest(null)
+  }, [active, pairingRequest, evidenceAvailable, referencesLoaded, referenceRequest, profileRequest, loaded, visibleReferences, visibleDishes,
+    preferredColors, preferredStyle, selectedDishKey, selectedReferenceId, filtersTouched, setPairingRequest, t])
+
+  function chooseOption(option: DishSearchOption | null) {
+    setOriginWineId(null)
+    const reference = option ? visibleReferences.find((item) => item.id === option.id) : null
+    setSelectedReferenceId(reference?.id ?? null)
+    setUnscoredResponse(null)
+    setUnscoredFailed(null)
+    chooseDish(option ? visibleDishes.find((dish) => dish.key === option.key) ?? null : null)
+  }
+
   function chooseDish(dish: PairingDishProfile | null) {
     setExpanded(null)
     setError(null)
@@ -422,7 +609,11 @@ export function PairingView({
       setSubmitted(null)
       return
     }
-    const initial = initialDishState(dish)
+    setAttributesTouched(false)
+    const defaults = initialDishState(dish)
+    const preserveFilters = Boolean(selectedDishKey || selectedReferenceId || filtersTouched)
+    const initial = { ...defaults, colors: preserveFilters ? preferredColors : defaults.colors,
+      style: preserveFilters ? preferredStyle : defaults.style }
     setDishAttributes(initial.attributes)
     setPreferredColors(initial.colors)
     setPreferredStyle(initial.style)
@@ -433,6 +624,7 @@ export function PairingView({
     key: PairingAttributeKey,
     value: number,
   ) {
+    setAttributesTouched(true)
     setDishAttributes((current) =>
       current ? { ...current, [key]: value } : current,
     )
@@ -440,6 +632,7 @@ export function PairingView({
   }
 
   function toggleColor(color: string) {
+    setFiltersTouched(true)
     setPreferredColors((current) =>
       current.includes(color)
         ? current.filter((item) => item !== color)
@@ -607,9 +800,9 @@ export function PairingView({
         {t("Documentary authorization needs to be refreshed.")}
         <button type="button" onClick={library.refresh}>{t("Retry")}</button>
       </Notice>}
-      {isOnline && (failed || failedLoad === profileRequest) &&
+      {isOnline && (failed || failedLoad === profileRequest || referencesFailed === referenceRequest) &&
         <Notice role="alert" tone="error">
-          {failed ? t("Unable to compare these bottles. Please try again.") : t("Unable to load pairing dishes")}
+          {failed ? t("Unable to compare these bottles. Please try again.") : referencesFailed === referenceRequest ? t("Unable to load documented dishes.") : t("Unable to load pairing dishes")}
           <button type="button" onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</button>
         </Notice>}
 
@@ -619,8 +812,8 @@ export function PairingView({
 
       {
         <form className="pairing-builder dinner-builder" onSubmit={(event) => void findPairings(event)}>
-          <DishSearch groups={groupedDishes} selected={selectedDish} onSelect={chooseDish} disabled={saving}
-            query={dishQuery} onQueryChange={setDishQuery} />
+          <DishSearch groups={groupedDishes} selected={selectedOption} onSelect={chooseOption} disabled={saving}
+            query={dishQuery} onQueryChange={setDishQuery} incomplete={!evidenceAvailable || referencesLoaded !== referenceRequest || loaded !== profileRequest} />
           {selectedDish && dishAttributes &&
           <details className="dinner-preferences" key={selectedDish.key}
             open={selectedDish.key === "custom-dish" ? true : undefined}>
@@ -649,6 +842,7 @@ export function PairingView({
               <label className="pairing-builder__style">{t("Preferred style")}<select
                   disabled={saving}
                   onChange={(event) => {
+                    setFiltersTouched(true)
                     setPreferredStyle(
                       (event.target.value || null) as PairingStyle | null,
                     )
@@ -719,12 +913,60 @@ export function PairingView({
             </div>
           </div>
           </details>}
+          {selectedUnscored && <details className="dinner-preferences">
+            <summary>{t("Wine preferences")}</summary>
+            <div className="pairing-builder__colors">{COLOR_OPTIONS.map((option) => <label key={option.value}>
+              <input checked={preferredColors.includes(option.value)} onChange={() => toggleColor(option.value)} type="checkbox" />
+              {t(option.label)}
+            </label>)}</div>
+          </details>}
           {selectedDish && (!submitted || rememberPreference) &&
             <button type="submit" className="dinner-primary" disabled={!isOnline || isSearching || !scopeAvailable}>
               {t("Find bottles")}
             </button>}
         </form>
       }
+
+      {generationMismatch && <Notice tone="warning">{t("Pairing evidence changed. Please compare again.")}
+        <button type="button" onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</button>
+      </Notice>}
+      {editorialReference && unscoredFailed === unscoredKey && <Notice role="alert" tone="error">
+        {t("Unable to load documented pairings. Please try again.")}
+        <button type="button" onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</button>
+      </Notice>}
+      {unscored && (selectedUnscored || unscoredMatches.length > 0 || visibleWarnings.length > 0 || unscored.totalCount > limit) && <section className="pairing-results" aria-label={t("Documented pairings")}>
+        <h2>{selectedOption?.name}</h2>
+        <p>{t("Documented suggestion · no score")}</p>
+        {selectedUnscored && unscored.originReason && originWineId && !originChanging && stock.catalog && matchesDisplayedWine(
+          stock.catalog.find((wine) => wine.id === originWineId) as WineCatalogEntry | undefined,
+          unscored.originWineIdentity, unscored.originWineEditToken, library.identity_tokens?.[originWineId]) &&
+          <p role="status">{t(originMessages[unscored.originReason] ?? "Availability could not be determined")}</p>}
+        {originChanging && <Notice role="status">{t("Stock is changing; check again after synchronization.")}</Notice>}
+        {selectedUnscored && unscoredMatches.length === 0 && <Notice tone="warning">{t(unscored.suggestions.length > 0
+          ? "These bottles are no longer available here. Check stock before comparing again."
+          : "No positive documented suggestion in the selected cellars.")}</Notice>}
+        <ol className="dinner-matches">{unscoredMatches.map(({ suggestion, positions, elsewhere }) =>
+          <li className="dinner-match" key={suggestion.wineId}>
+            <MaturityBadge item={suggestion.maturity} dinner isOnline={isOnline} />
+            <button className="dinner-title" id={"documented-wine-" + suggestion.wineId} type="button"
+              onClick={() => onOpenWine(suggestion.wineId)}><WineIdentity wine={positions[0].holding} /></button>
+            <div className="dinner-positions">{positions.map(({ holding, place }) => <div key={holding.id} className="dinner-position">
+              <div className="dinner-place"><strong>{place}</strong><span>{formatLocalizedNumber(holding.quantity, language)} {t(holding.quantity === 1 ? "bottle" : "bottles")}</span></div>
+              {canManageInventory && scopeAvailable && stock.locationsById.has(holding.location_id) &&
+                <PositionActions describedBy={"documented-wine-" + suggestion.wineId} row={holding}
+                  location={stock.locationsById.get(holding.location_id)!} deviceId={deviceId} userId={userId} launch={launch} />}
+            </div>)}{elsewhere > 0 && <small>{t("{count} elsewhere", { count: String(elsewhere) })}</small>}</div>
+            <details className="dinner-explanation"><summary>{t("Why this wine?")}</summary>
+              <DocumentedPairingReasons pairing={{ polarity: "positive", evidence: suggestion.evidence }} />
+            </details>
+          </li>)}</ol>
+        {visibleWarnings.map((warning) => <details className="dinner-explanation" key={warning.wineId}>
+            <summary>{warning.producer} · {warning.cuvee} — {t(warning.pairing.polarity === "avoid" ? "Pairing discouraged" : "Conflicting pairing evidence")}</summary>
+            <DocumentedPairingReasons pairing={warning.pairing} />
+          </details>)}
+        {unscored.totalCount > limit && <button className="dinner-more" type="button"
+          onClick={() => setExpanded({ scope: cellarIds, limit: limit + 3 })}>{t("Show more")}</button>}
+      </section>}
 
       {isSearching && <Notice role="status">{t("Comparing bottles…")}</Notice>}
 
@@ -734,6 +976,24 @@ export function PairingView({
           className="pairing-results"
         >
           <h2 id="pairing-results-heading">{t(result.dish.name)}</h2>
+          {originWineId && originFailed === originKey && <Notice tone="warning">{t("Unable to explain this wine right now.")}</Notice>}
+          {originWineId && originChanging && <Notice role="status">{t("Stock is changing; check again after synchronization.")}</Notice>}
+          {originWineId && scoredOrigin && result.originGeneration !== scoredOrigin.generation &&
+            <Notice tone="warning">{t("Pairing evidence changed. Please compare again.")}
+              <button type="button" onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</button>
+            </Notice>}
+          {originWineId && scoredOrigin?.reason && result.originGeneration === scoredOrigin.generation && !originChanging && stock.catalog && matchesDisplayedWine(
+            stock.catalog.find((wine) => wine.id === originWineId) as WineCatalogEntry | undefined,
+            scoredOrigin.wineIdentity, scoredOrigin.wineEditToken, library.identity_tokens?.[originWineId]) &&
+            <p role="status">{t(originMessages[scoredOrigin.reason] ?? "Availability could not be determined")}
+              {scoredOrigin.reason === "available" && result.originDecision?.wineId === originWineId &&
+                result.originDecision.maturity.asOfDate === date && matchesDisplayedWine(
+                  stock.catalog.find((wine) => wine.id === originWineId) as WineCatalogEntry | undefined,
+                  result.originDecision.maturity.wineIdentity, result.originDecision.maturity.wineEditToken, library.identity_tokens?.[originWineId]) &&
+                (result.originDecision.suitable
+                  ? result.originDecision.rank != null && result.originDecision.rank > limit && <> · {t("Ranked below the displayed suggestions.")}</>
+                  : <> · {t("The wine is not a suitable structural match for this preparation.")}</>)}</p>}
+
           {matches.length > 0 && matches.length === result.suggestions.length && result.totalCount > matches.length &&
             <small>{t("{count} of {total} matches", { count: String(matches.length), total: String(result.totalCount) })}</small>}
           {result.unavailableProfiles > 0 && <small>{t("{count} wines without a profile", { count: String(result.unavailableProfiles) })}</small>}

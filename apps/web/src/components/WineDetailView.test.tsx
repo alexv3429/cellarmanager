@@ -3,7 +3,12 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { describe, expect, it, vi } from "vitest"
 import { WineDetailView } from "./WineDetailView"
+import { getWineDishReferences } from "../data/winePairing"
+import { LibraryContext, emptyLibrary } from "./useLibrary"
 
+vi.mock("../data/winePairing", async (original) => ({
+  ...await original<typeof import("../data/winePairing")>(), getWineDishReferences: vi.fn(),
+}))
 vi.mock("@powersync/react", () => ({ useQuery: (query: string) => ({ data: query.includes("from wines\n") ? [{
   id: "wine", household_id: "household", producer: "Producer", cuvee: "Cuvée", vintage: 2022,
   color: "red", appellation: "Morgon", format_ml: 750,
@@ -51,4 +56,40 @@ describe("wine detail priorities", () => {
     await act(async () => root.unmount())
     vi.unstubAllGlobals()
   })
+})
+
+it("withholds a previously permitted dish until a fresh online rights read completes", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const proof = ["Producer", "Cuvée", 2022, 750, "red", null, "Morgon", null,
+    null, null, null, null, null, null, null, null]
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof getWineDishReferences>>>()
+  vi.mocked(getWineDishReferences).mockResolvedValueOnce([{ id: "dish", names: { en: "Synthetic restricted dish" },
+    sourceNames: [], profileKey: null, wineIdentity: proof, wineEditToken: "v1",
+    pairing: { polarity: "positive", evidence: [{ strength: "strong", reason: "Synthetic reason", sources: [] }] } }])
+    .mockReturnValueOnce(pending.promise)
+  const lib = { ...emptyLibrary, identity_tokens: { wine: "v1" }, receipts: [], pending: 0, limited: false,
+    retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+  const container = document.createElement("div")
+  const root = createRoot(container)
+  const open = vi.fn()
+  const show = (online: boolean) => act(async () => root.render(<LibraryContext.Provider value={lib}>
+    <WineDetailView canManageCellar householdId="household" isOnline={online}
+      deviceRegistration={{ deviceIdByHousehold: {} } as never} onBack={() => undefined} onOpenMergedWine={() => undefined}
+      onOpenPairing={open} returnView="inventory" userId="user" wineId="wine" />
+  </LibraryContext.Provider>))
+  try {
+    await show(true)
+    expect(container.textContent).toContain("Synthetic restricted dish")
+    await show(false)
+    expect(container.textContent).not.toContain("Synthetic restricted dish")
+    await show(true)
+    expect(container.textContent).not.toContain("Synthetic restricted dish")
+    await act(async () => pending.resolve([]))
+    expect(container.textContent).not.toContain("Synthetic restricted dish")
+  } finally {
+    await act(async () => root.unmount())
+    vi.resetAllMocks()
+    vi.unstubAllGlobals()
+  }
 })

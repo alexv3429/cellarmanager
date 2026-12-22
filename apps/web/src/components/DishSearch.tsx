@@ -1,6 +1,5 @@
 import { useId, useState } from "react"
 import { matchesSearch } from "../data/searchFilters"
-import type { PairingDishProfile } from "../data/winePairing"
 import { useLanguage } from "../i18n/useLanguage"
 
 // Each alias leads to one or more reviewed preparations, never a guessed recipe.
@@ -18,22 +17,32 @@ const aliases: Record<string, string> = {
   "white-fish-butter": "poisson blanc beurre",
 }
 
-export function DishSearch({ groups, selected, onSelect, disabled, query, onQueryChange }: {
+export interface DishSearchOption {
+  id: string
+  key: string
+  name: string
+  searchTerms: string[]
+}
+
+export function DishSearch({ groups, selected, onSelect, disabled, query, onQueryChange, incomplete }: {
+  incomplete?: boolean
   query: string
   onQueryChange: (value: string) => void
-  groups: { label: string; dishes: PairingDishProfile[] }[]
-  selected: PairingDishProfile | null
-  onSelect: (dish: PairingDishProfile | null) => void
+  groups: { label: string; dishes: DishSearchOption[] }[]
+  selected: DishSearchOption | null
+  onSelect: (dish: DishSearchOption | null) => void
   disabled: boolean
 }) {
   const { t } = useLanguage()
   const id = useId()
   const [expanded, setExpanded] = useState(false)
   const [index, setIndex] = useState(-1)
+  const normalizeDish = (value: string) => value.replace(/œ/gi, "oe").replace(/[-_]+/g, " ")
   const options = groups.flatMap(({ dishes }) => dishes).filter((dish) =>
-    matchesSearch([t(dish.name), dish.key, aliases[dish.key]], query.replace(/œ/gi, "oe")))
+    matchesSearch([t(dish.name), dish.key, aliases[dish.key], ...dish.searchTerms].filter((value): value is string => Boolean(value)).map(normalizeDish),
+      normalizeDish(query)))
   const close = () => { setExpanded(false); setIndex(-1) }
-  const choose = (dish: PairingDishProfile) => {
+  const choose = (dish: DishSearchOption) => {
     close()
     onSelect(dish)
   }
@@ -70,7 +79,7 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
           document.getElementById(id + "-" + next)?.scrollIntoView?.({ block: "nearest" })
         } else if (event.key === "Enter") {
           event.preventDefault()
-          const option = options[index] ?? (options.length === 1 ? options[0] : null)
+          const option = options[index] ?? (!incomplete && options.length === 1 ? options[0] : null)
           if (expanded && option) {
             choose(option)
             event.currentTarget.blur()
@@ -79,7 +88,7 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
       }}
     />
     <div id={id + "-options"} hidden={!expanded} role="listbox" aria-label={t("What are you serving?")}>
-      {options.map((dish, n) => <button key={dish.key} id={id + "-" + n} type="button" role="option"
+      {options.map((dish, n) => <button key={dish.id} id={id + "-" + n} type="button" role="option"
         aria-selected={n === index} tabIndex={-1}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
@@ -87,6 +96,7 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
           document.getElementById(id)?.blur()
         }}>{t(dish.name)}</button>)}
     </div>
-    {query.trim() && !options.length && <small role="status">{t("No known dish. Try another ingredient.")}</small>}
+    {query.trim() && !selected && options.length > 1 && <small role="status">{t("Choose a preparation.")}</small>}
+    {query.trim() && !options.length && !incomplete && <small role="status">{t("No known dish. Try another ingredient.")}</small>}
   </div>
 }

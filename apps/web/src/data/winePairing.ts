@@ -61,6 +61,25 @@ export interface PairingDishProfile {
   preference: PairingPreference | null
 }
 
+export interface DishReference {
+  hasEditorial: boolean
+  id: string
+  names: Record<string, string>
+  aliases: Array<{ language: string; text: string }>
+  sourceNames: Array<{ language: string; text: string }>
+  profile: PairingDishProfile | null
+}
+
+export interface WineDishReference {
+  wineIdentity?: unknown
+  wineEditToken?: string
+  id: string | null
+  names: Record<string, string>
+  sourceNames: Array<{ language: string; text: string }>
+  profileKey: string | null
+  pairing: StructuredPairingEvidence
+}
+
 export interface PairingLocation {
   revision?: number
   locationId?: string
@@ -76,7 +95,6 @@ export interface StructuredPairingEvidence {
     kind: string; subject: string; wineColor: string | null; formatMl: number | null; firstVintage: number | null; lastVintage: number | null
   } }>
 }
-
 
 export interface PairingSuggestion {
   offlineAllowed?: boolean
@@ -117,7 +135,16 @@ export interface PairingRejectedCandidate {
   wineId: string
 }
 
+export interface PairingOriginDecision {
+  wineId: string
+  suitable: boolean
+  rank: number | null
+  maturity: MaturityOverviewItem
+}
+
 export interface PairingResult {
+  originDecision?: PairingOriginDecision | null
+  originGeneration?: string
   assessedCandidates: number
   bestRejected: PairingRejectedCandidate | null
   dish: {
@@ -365,7 +392,6 @@ function parseStructuredPairing(value: unknown): StructuredPairingEvidence | und
   }) }
 }
 
-
 function parseSuggestion(value: unknown): PairingSuggestion {
   const item = record(value, "suggestion")
   if (!Array.isArray(item.locations)) {
@@ -524,6 +550,134 @@ export async function getPairingDishProfiles(
   )
 }
 
+function dishNames(value: unknown): Record<string, string> {
+  const names = record(value, "dish names")
+  return Object.fromEntries(Object.entries(names).filter((entry): entry is [string, string] => typeof entry[1] === "string" && Boolean(entry[1])))
+}
+
+function localizedLabels(value: unknown): Array<{ language: string; text: string }> {
+  if (!Array.isArray(value)) throw new Error("Invalid pairing response: dish labels")
+  return value.map((entry) => {
+    const label = record(entry, "dish label")
+    return { language: text(label.language, "label language"), text: text(label.text, "label text") }
+  })
+}
+
+export async function getDishReferences(householdId: string, rpcClient?: RpcClient): Promise<DishReference[]> {
+  const value = await rpcResult("get_pairing_dish_references", { p_household_id: householdId }, rpcClient)
+  if (!Array.isArray(value)) throw new Error("Invalid pairing response: dish references")
+  return value.map((entry) => {
+    const item = record(entry, "dish reference")
+    if (typeof item.has_editorial !== "boolean") throw new Error("Invalid pairing response: dish editorial availability")
+    return { hasEditorial: item.has_editorial, id: text(item.id, "dish id"), names: dishNames(item.names), aliases: localizedLabels(item.aliases),
+      sourceNames: localizedLabels(item.source_names), profile: item.profile == null ? null : parsePairingDishProfiles([item.profile])[0] }
+  })
+}
+
+export async function getWineDishReferences(wineId: string, rpcClient?: RpcClient): Promise<WineDishReference[]> {
+  const value = await rpcResult("get_wine_dish_references", { p_wine: wineId }, rpcClient)
+  if (!Array.isArray(value)) throw new Error("Invalid pairing response: wine dish references")
+  return value.map((entry) => {
+    const item = record(entry, "wine dish reference")
+    const pairing = parseStructuredPairing(item)
+    if (!pairing) throw new Error("Invalid pairing response: wine dish evidence")
+    return { id: item.id == null ? null : text(item.id, "dish id"), names: dishNames(item.names),
+      wineIdentity: item.wine_identity, wineEditToken: item.wine_edit_token == null ? undefined : text(item.wine_edit_token, "wine edit token"),
+      sourceNames: localizedLabels(item.source_names), profileKey: item.profile_key == null ? null : text(item.profile_key, "dish profile"), pairing }
+  })
+}
+
+export interface UnscoredDishSuggestion {
+  color: string
+  appellation: string | null
+  area: string | null
+  wineId: string
+  producer: string
+  cuvee: string
+  vintage: number | null
+  formatMl: number
+  quantity: number
+  quantityElsewhere: number
+  locations: PairingLocation[]
+  maturity?: MaturityOverviewItem
+  evidence: StructuredPairingEvidence["evidence"]
+}
+
+export interface UnscoredDishResult {
+  generation: string
+  suggestions: UnscoredDishSuggestion[]
+  warnings: Array<{ wineId: string; producer: string; cuvee: string; pairing: StructuredPairingEvidence; maturity?: MaturityOverviewItem }>
+  totalCount: number
+  originReason: string | null
+  originWineIdentity?: unknown
+  originWineEditToken?: string
+}
+
+export async function getUnscoredDishSuggestions(householdId: string, dishId: string, cellarIds: string[],
+  colors: string[], originWineId: string | null, limit = 3, rpcClient?: RpcClient): Promise<UnscoredDishResult> {
+  const value = record(await rpcResult("get_dish_editorial_suggestions", {
+    p_household_id: householdId, p_dish_id: dishId, p_cellar_ids: cellarIds.length ? cellarIds : null,
+    p_colors: colors.length ? colors : null, p_origin_wine: originWineId, p_limit: limit,
+  }, rpcClient), "unscored dish")
+  if ((value.status !== "unscored" && value.status !== "scored") || value.score !== null || !Array.isArray(value.suggestions) || !Array.isArray(value.warnings)) {
+    throw new Error("Invalid pairing response: unscored result")
+  }
+  const suggestions = value.suggestions.map((raw) => {
+    const item = record(raw, "unscored suggestion")
+    if (!Array.isArray(item.locations) || item.score !== null) throw new Error("Invalid pairing response: unscored locations")
+    const evidence = parseStructuredPairing({ polarity: "positive", evidence: item.evidence })!
+    return { wineId: text(item.wine_id, "wine id"), producer: text(item.producer, "producer"), cuvee: text(item.cuvee, "cuvee"),
+      color: text(item.color, "color"), appellation: optionalText(item.appellation, "appellation"), area: optionalText(item.area, "area"),
+      vintage: optionalInteger(item.vintage, "vintage"), formatMl: integer(item.format_ml, "format"),
+      quantity: integer(item.quantity, "quantity"), quantityElsewhere: integer(item.quantity_elsewhere, "quantity elsewhere"),
+      locations: item.locations.map(parseLocation), maturity: item.maturity == null ? undefined : parseMaturityOverview([item.maturity])[0],
+      evidence: evidence.evidence }
+  })
+  const warnings = value.warnings.map((raw) => {
+    const item = record(raw, "dish warning")
+    const pairing = parseStructuredPairing({ polarity: item.polarity, evidence: item.evidence })!
+    if (pairing.polarity !== "avoid" && pairing.polarity !== "conflict") throw new Error("Invalid pairing response: warning")
+    return { wineId: text(item.wine_id, "wine id"), producer: text(item.producer, "producer"), cuvee: text(item.cuvee, "cuvee"), pairing,
+      maturity: item.maturity == null ? undefined : parseMaturityOverview([item.maturity])[0] }
+  })
+  const totalCount = integer(value.total_count, "total count")
+  const positiveIds = new Set(suggestions.map((item) => item.wineId))
+  const warningIds = new Set(warnings.map((item) => item.wineId))
+  if (totalCount < 0 || suggestions.length !== Math.min(totalCount, limit) ||
+    positiveIds.size !== suggestions.length || warningIds.size !== warnings.length ||
+    warnings.some((item) => positiveIds.has(item.wineId)) || suggestions.some((item) =>
+      item.quantity <= 0 || item.quantityElsewhere < 0 ||
+      new Set(item.locations.map((location) => location.locationId)).size !== item.locations.length ||
+      item.locations.reduce((sum, location) => sum + location.quantity, 0) !== item.quantity ||
+      item.locations.some((location) => !location.locationId || !location.cellarId || location.quantity <= 0 ||
+        location.revision === undefined || location.revision < 0 || (cellarIds.length > 0 && !cellarIds.includes(location.cellarId))))) {
+    throw new Error("Invalid pairing response: unscored stock")
+  }
+  if (suggestions.some(item => item.maturity && item.maturity.wineId !== item.wineId) ||
+      warnings.some(item => item.maturity && item.maturity.wineId !== item.wineId)) {
+    throw new Error("Invalid pairing response: mismatched maturity wine")
+  }
+  return { generation: text(value.advice_generation, "advice generation"), suggestions, warnings, totalCount, originReason: value.origin_reason == null ? null : text(value.origin_reason, "origin reason"),
+    originWineIdentity: value.origin_wine_identity, originWineEditToken: value.origin_wine_edit_token == null ? undefined :
+      text(value.origin_wine_edit_token, "origin wine edit token") }
+}
+
+export async function getDishOriginExplanation(householdId: string, dishId: string, cellarIds: string[],
+  colors: string[], originWineId: string, rpcClient?: RpcClient): Promise<{
+    reason: string | null; generation: string; wineIdentity?: unknown; wineEditToken?: string
+  }> {
+  const value = record(await rpcResult("get_dish_editorial_suggestions", {
+    p_household_id: householdId, p_dish_id: dishId, p_cellar_ids: cellarIds.length ? cellarIds : null,
+    p_colors: colors.length ? colors : null, p_origin_wine: originWineId, p_limit: 1,
+  }, rpcClient), "dish origin")
+  if ((value.status !== "scored" && value.status !== "unscored") || value.score !== null) {
+    throw new Error("Invalid pairing response: dish origin")
+  }
+  return { reason: value.origin_reason == null ? null : text(value.origin_reason, "origin reason"),
+    generation: text(value.advice_generation, "advice generation"), wineIdentity: value.origin_wine_identity, wineEditToken: value.origin_wine_edit_token == null ? undefined :
+      text(value.origin_wine_edit_token, "origin wine edit token") }
+}
+
 export async function getPairingSuggestions(
   householdId: string,
   dishKey: string,
@@ -559,9 +713,11 @@ export async function getDinnerPairings(
   cellarIds: string[],
   limit = 3,
   rpcClient?: RpcClient,
+  originWineId?: string | null,
 ): Promise<PairingResult & { totalCount: number }> {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid pairing limit")
-  const raw = await rpcResult("get_dinner_pairing_suggestions", {
+  const withGeneration = originWineId !== undefined
+  const raw = await rpcResult(withGeneration ? "get_dinner_pairing_with_origin" : "get_dinner_pairing_suggestions", {
     p_household_id: householdId,
     p_dish_key: dishKey,
     p_dish_attributes: dishAttributes,
@@ -569,6 +725,7 @@ export async function getDinnerPairings(
     p_preferred_style: preferredStyle,
     p_cellar_ids: cellarIds.length ? cellarIds : null,
     p_limit: limit,
+    ...(withGeneration ? { p_origin_wine: originWineId } : {}),
   }, rpcClient)
   const result = parsePairingResult(raw)
   const total = integer(record(raw, "dinner").total_count, "total count")
@@ -597,7 +754,26 @@ export async function getDinnerPairings(
       places.add(location.locationId)
     }
   }
-  return { ...result, totalCount: total }
+  let originDecision: PairingOriginDecision | null | undefined
+  const originValue = record(raw, "dinner").origin_decision
+  if (originWineId) {
+    if (originValue === undefined) throw new Error("Incomplete pairing results")
+    if (originValue === null) originDecision = null
+    else {
+      const origin = record(originValue, "origin decision")
+      if (typeof origin.suitable !== "boolean") throw new Error("Incomplete pairing results")
+      const wineId = text(origin.wine_id, "origin wine id")
+      const rank = optionalInteger(origin.rank, "origin rank")
+      const maturity = parseMaturityOverview([origin.maturity])[0]
+      if (wineId !== originWineId || maturity.wineId !== wineId || !maturity.asOfDate ||
+          (origin.suitable ? rank === null || rank < 1 || rank > total : rank !== null)) {
+        throw new Error("Incomplete pairing results")
+      }
+      originDecision = { wineId, suitable: origin.suitable, rank, maturity }
+    }
+  }
+  return { ...result, totalCount: total, originDecision,
+    originGeneration: withGeneration ? text(record(raw, "dinner").advice_generation, "advice generation") : undefined }
 }
 
 export async function setPairingPreference(
