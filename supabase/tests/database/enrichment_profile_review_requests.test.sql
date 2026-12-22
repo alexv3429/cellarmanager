@@ -86,9 +86,15 @@ select ok(
     'Browser roles cannot bypass the reviewed RPC boundary'
 );
 
-select is(
-    public.install_hierarchical_maturity_knowledge() ->> 'status',
-    'active',
+create temporary table review_knowledge_install as
+select public.install_hierarchical_maturity_knowledge() as result;
+
+select ok(
+    (select result ->> 'status' from review_knowledge_install) =
+        (select status from public.enrichment_knowledge_versions
+         where id = private.enrichment_seed_uuid('knowledge:maturity-v3'))
+    and exists (select 1 from public.enrichment_knowledge_versions
+                where status = 'active' and content_sha256 ~ '^[0-9a-f]{64}$'),
     'The test uses an active immutable shared-library version'
 );
 
@@ -187,7 +193,9 @@ where pp.profile_id=subject.profile_id and i.projection_id in
  ('00000000-0000-4000-8000-00000000c101','00000000-0000-4000-8000-00000000c102');
 
 select is(
-    (select count(*) from public.wine_enrichment_projection_profiles),
+    (select count(*) from public.wine_enrichment_projection_profiles
+     where projection_id in ('00000000-0000-4000-8000-00000000c101',
+                             '00000000-0000-4000-8000-00000000c102')),
     2::bigint,
     'Both private wines currently rely on the same canonical profile'
 );

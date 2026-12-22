@@ -139,11 +139,16 @@ select is(
     'One minute-bounded maturity worker is scheduled idempotently'
 );
 
+-- Exercise the no-publication case without assuming an empty installed library.
+savepoint before_no_active_knowledge;
+update public.enrichment_knowledge_versions set status = 'superseded' where status = 'active';
+
 select is(
     public.enqueue_maturity_enrichment_jobs(10) ->> 'reason',
     'no-active-knowledge-version',
     'No maturity work starts before explicit knowledge publication'
 );
+rollback to savepoint before_no_active_knowledge;
 
 update public.wines
 set
@@ -159,14 +164,49 @@ set storage_purpose = case code
 end
 where household_id = '00000000-0000-4000-8000-000000000100';
 
-select is(
-    public.install_initial_maturity_knowledge() ->> 'status',
-    'active',
-    'The reviewed baseline publishes atomically'
+-- Reuse the production clone implementation to make a transaction-local copy
+-- when a historical seed is already immutable and superseded. Only the source
+-- selector changes; every profile and its evidence is copied by the real code.
+do $fixture$
+declare definition text;
+begin
+    select pg_get_functiondef('private.clone_active_enrichment_knowledge_version(text,text,uuid)'::regprocedure)
+    into definition;
+    definition := replace(definition,
+        'FUNCTION private.clone_active_enrichment_knowledge_version(',
+        'FUNCTION pg_temp.clone_seed_knowledge_for_test(');
+    definition := replace(definition,
+        'where version.status = ''active'';',
+        'where version.id = current_setting(''app.fixture_knowledge_version'')::uuid;');
+    if definition like '%FUNCTION private.clone_active_enrichment_knowledge_version(%'
+       or definition not like '%where version.id = current_setting(%' then
+        raise exception 'Could not isolate the historical seed fixture';
+    end if;
+    execute definition;
+end
+$fixture$;
+
+create temporary table initial_install as
+select public.install_initial_maturity_knowledge() as result;
+select set_config('app.fixture_knowledge_version',
+    private.enrichment_seed_uuid('knowledge:maturity-v1')::text, true);
+create temporary table initial_activation as
+select case when (select result ->> 'status' = 'superseded' from initial_install)
+    then public.publish_enrichment_knowledge_version(
+        pg_temp.clone_seed_knowledge_for_test('Test historical v1 copy', 'test-v1', null))
+    else (select result from initial_install) end as result;
+
+select ok(
+    (select result ->> 'status' = 'active' from initial_activation)
+    and (select result ->> 'status' = 'active' or
+         (result ->> 'status' = 'superseded' and (result ->> 'already_installed')::boolean)
+         from initial_install),
+    'The reviewed baseline publishes atomically or is copied without changing history'
 );
 
 select is(
-    (select count(*) from public.enrichment_profiles),
+    (select count(*) from public.enrichment_profiles
+     where knowledge_version_id = private.enrichment_seed_uuid('knowledge:maturity-v1')),
     24::bigint,
     'The accepted POC publishes seven places and seventeen vintages'
 );
@@ -175,6 +215,7 @@ select results_eq(
     $test$
         select profile_type, count(*)
         from public.enrichment_profiles
+        where knowledge_version_id = private.enrichment_seed_uuid('knowledge:maturity-v1')
         group by profile_type
         order by profile_type
     $test$,
@@ -219,6 +260,9 @@ select results_eq(
     $expected$,
     'Real cellar spelling variants resolve to reviewed places'
 );
+
+create temporary table pairing_jobs_before_maturity as
+select id from public.enrichment_jobs where capability = 'pairing-profile';
 
 select is(
     (public.process_maturity_enrichment_jobs('pgtap-worker', 10) ->> 'completed')::integer,
@@ -398,6 +442,7 @@ select is(
         select count(*)
         from public.enrichment_jobs
         where capability = 'pairing-profile'
+          and id not in (select id from pairing_jobs_before_maturity)
     ),
     0::bigint,
     'The maturity worker does not create premature pairing jobs'
@@ -690,24 +735,41 @@ select is(
 
 -- The expanded knowledge is a separate immutable version. It is activated
 -- explicitly only after the initial model behavior above has been verified.
-select is(
-    public.install_expanded_maturity_knowledge() ->> 'status',
-    'active',
+-- A populated installation can already contain an immutable superseded v2.
+-- Clone its reviewed profiles into a disposable version for the v2-specific
+-- worker assertions; never reactivate or mutate the historical version.
+create temporary table expanded_baseline as
+select exists (select 1 from public.enrichment_knowledge_versions
+               where id = private.enrichment_seed_uuid('knowledge:maturity-v2')) as installed;
+create temporary table expanded_install as
+select public.install_expanded_maturity_knowledge() as result;
+
+select set_config('app.fixture_knowledge_version',
+    private.enrichment_seed_uuid('knowledge:maturity-v2')::text, true);
+
+create temporary table expanded_activation as
+select case when (select installed from expanded_baseline)
+    then public.publish_enrichment_knowledge_version(
+        pg_temp.clone_seed_knowledge_for_test('Test historical v2 copy', 'test-v2', null))
+    else (select result from expanded_install) end as result;
+
+select ok(
+    (select result ->> 'status' = 'active' from expanded_activation)
+    and (select not baseline.installed or
+         ((installed.result ->> 'already_installed')::boolean
+          and installed.result ->> 'status' = 'superseded')
+         from expanded_baseline baseline, expanded_install installed),
     'The expanded appellation-first knowledge publishes atomically'
 );
 
-select results_eq(
-    $test$
-        select version_number, status
-        from public.enrichment_knowledge_versions
-        order by version_number
-    $test$,
-    $expected$
-        values
-            (1::integer, 'superseded'::text),
-            (2::integer, 'active'::text)
-    $expected$,
-    'Knowledge v2 supersedes v1 without deleting its immutable history'
+select ok(
+    (select status = 'superseded' from public.enrichment_knowledge_versions
+     where id = private.enrichment_seed_uuid('knowledge:maturity-v1'))
+    and (select status = case when baseline.installed then 'superseded' else 'active' end
+         from public.enrichment_knowledge_versions, expanded_baseline baseline
+         where id = private.enrichment_seed_uuid('knowledge:maturity-v2'))
+    and (select count(*) = 1 from public.enrichment_knowledge_versions where status = 'active'),
+    'Knowledge v2 retains immutable history while its reviewed content is active'
 );
 
 select is(

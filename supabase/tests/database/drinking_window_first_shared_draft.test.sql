@@ -127,6 +127,23 @@ select is((select status from pilot_ids i,
 select is((select count(*) from pilot_ids i,
     public.drinking_window_draft_issues(i.version_id)), 0::bigint,
     'Owner evidence, provenance rights, and draft shape pass diagnostics');
+
+-- A populated library may have a later restrictive policy. Test the actual
+-- refusal separately, and roll it back before the positive publication flow.
+savepoint before_source_rights_revocation;
+update public.enrichment_source_policies policy
+set normalized_storage_right = 'prohibited'
+where policy.id in (
+    select evidence.source_policy_id
+    from public.drinking_window_reference_evidence link
+    join public.enrichment_evidence evidence on evidence.id = link.evidence_id
+    where link.version_id = (select version_id from pilot_ids)
+);
+select ok(exists (select 1 from pilot_ids i,
+    public.drinking_window_draft_issues(i.version_id) issue
+    where issue.issue_code = 'unreviewed_or_unlicensed_evidence'),
+    'Revoked normalized-storage rights prevent the draft from using the evidence');
+rollback to savepoint before_source_rights_revocation;
 select is((select count(*) from pilot_ids i,
     public.drinking_window_eligibility_issues(i.version_id)), 0::bigint,
     'The exact release and place identity pass eligibility');
