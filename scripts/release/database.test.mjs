@@ -1,0 +1,92 @@
+import assert from "node:assert/strict"
+import { readdirSync } from "node:fs"
+import test from "node:test"
+import { syntheticDatabase } from "./database-fixture.mjs"
+import { databaseIssues, databaseRequirements, databaseSql } from "./database.mjs"
+
+const files = readdirSync(new URL("../../supabase/migrations/", import.meta.url)).sort()
+const phase0 = databaseRequirements(files.slice(0, 242))
+const phase1 = databaseRequirements(files.slice(0, 244))
+const phase2 = databaseRequirements(files.slice(0, 249))
+// Forward compatibility fixture. No movement DDL runs here.
+const phase3 = databaseRequirements([...files.slice(0, 249),
+  "20261222100000_bottle_movements.sql",
+  "20261222110000_bottle_availability.sql",
+  "20261222120000_bottle_checkpoints.sql",
+])
+
+test("a single metadata query reads no application rows or application RPCs", () => {
+  const sql = databaseSql.replace(/--.*$/gm, "").trim()
+  assert.match(sql, /^with\b/i)
+  assert.equal(sql.indexOf(";"), sql.length - 1)
+  assert.doesNotMatch(sql, /\b(insert|update|delete|truncate|alter|drop|grant|revoke|call|do)\b|\b(public|private)\.[a-z_]/i)
+})
+
+test("compatible cuts pass, both historical mismatches fail", () => {
+  for (const cut of [phase0, phase1, phase2, phase3]) {
+    assert.deepEqual(databaseIssues(syntheticDatabase(cut), cut), [])
+  }
+  assert.match(databaseIssues(syntheticDatabase(phase0), phase2).join(" "), /library_session/)
+  assert.match(databaseIssues(syntheticDatabase(phase2), phase3).join(" "), /apply_bottle_movement/)
+  assert.ok(databaseIssues(null, phase2).length)
+})
+
+test("matching ledger length cannot conceal a missing ID, replaced RPC or stale definition", () => {
+  const actual = syntheticDatabase(phase2)
+  actual.migrations[55] = actual.migrations[54]
+  assert.match(databaseIssues(actual, phase2).join(" "), /position 56/)
+  for (const phase of [phase2, phase3]) {
+    // Includes both legacy ADD overloads, stopped uploads and contextual ADD.
+    const expected = syntheticDatabase(phase)
+    for (const [index, signature] of expected.routines.entries()) {
+      const wrong = expected.routines.with(index, signature.replace("(", "(boolean, "))
+      assert.ok(databaseIssues({ ...expected, routines: wrong }, phase).some(issue => issue.includes(signature)))
+    }
+    const stale = { ...expected, definitionHash: phase0.definitionHash }
+    assert.match(databaseIssues(stale, phase).join(" "), /definitions/)
+  }
+})
+
+test("Worker access is required independently of member RPCs and the definition hash", () => {
+  for (const cut of [phase0, phase1, phase2, phase3]) {
+    const actual = syntheticDatabase(cut)
+    assert.ok(actual.workerRoutines.includes("claim_capture_cleanup(integer)"))
+    assert.ok(actual.workerRoutines.includes("claim_enrichment_research_cases(text, integer, integer)"))
+    // Schema USAGE denied, or no usable service_role functions in the catalog.
+    assert.match(databaseIssues({ ...actual, workerRoutines: null }, cut).join(" "), /service_role/)
+    for (const [index, signature] of actual.workerRoutines.entries()) {
+      // The wrong overload and a matching grant to the user role cannot substitute.
+      const workerRoutines = actual.workerRoutines.with(index, signature.replace("(", "(boolean, "))
+      const issues = databaseIssues({ ...actual, routines: [...actual.routines, signature], workerRoutines }, cut)
+      assert.equal(issues.length, 1)
+      assert.ok(issues[0].includes(signature) && issues[0].includes("service_role"))
+    }
+  }
+})
+
+test("required extensions must be installed with the reviewed schema and version", () => {
+  for (const name of Object.keys(phase2.extensions)) {
+    for (const value of [undefined, "extensions/0.0.0", "public/0.3.3"]) {
+      const actual = syntheticDatabase(phase2)
+      actual.extensions[name] = value
+      assert.ok(databaseIssues(actual, phase2).some(issue => issue.includes(name)))
+    }
+  }
+})
+
+test("an interrupted migration keeps promotion blocked until the ledger and schema both recover", () => {
+  const committed = syntheticDatabase(phase1)
+  const partial = { ...committed, migrations: phase2.migrations.slice(0, 245) }
+  assert.match(databaseIssues(partial, phase2).join(" "), /20261221120000/)
+  assert.ok(databaseIssues({ ...partial, migrations: phase2.migrations }, phase2).length)
+  assert.ok(databaseIssues({ ...syntheticDatabase(phase2), migrations: committed.migrations }, phase2).length)
+  assert.deepEqual(databaseIssues(syntheticDatabase(phase2), phase2), [])
+})
+
+test("invalid, duplicate, incomplete or unreviewed candidate migrations stop preflight", () => {
+  assert.throws(() => databaseRequirements([]))
+  assert.throws(() => databaseRequirements(files.slice(0, 246)))
+  assert.throws(() => databaseRequirements(files.slice(0, 249).with(1, files[0])))
+  assert.throws(() => databaseRequirements([...files, "20990101120000_unreviewed.sql"]))
+  assert.throws(() => databaseRequirements([...files, "bad.sql"]))
+})
