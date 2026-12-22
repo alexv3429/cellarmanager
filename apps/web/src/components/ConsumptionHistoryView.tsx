@@ -29,6 +29,7 @@ const CONSUMPTION_QUERY = `
     and not exists (
       select 1 from inventory_operations reversal
       where reversal.household_id = operation.household_id and reversal.status = 'ACCEPTED'
+        and reversal.received_at_server is not null
         and reversal.operation_type = 'UNDO' and json_extract(reversal.movement, '$.undo_of') = operation.id
     )
   order by operation.created_at_client desc

@@ -60,8 +60,8 @@ An independent before-and-after snapshot retained all six wines, six holdings
 and four accepted operation records across that upgrade. A deliberate local
 mutation that cleared an unrelated wine's stock metadata made the new
 checkpoint assertion fail. The mutation was limited to a rolled-back test.
-The old-client projection
-comparison runs with `npm run inventory:test` and reads the actual Phase 2
+The old-client projection and real consumption-screen SQL
+comparisons run with `npm run inventory:test` and reads the actual Phase 2
 projection from Git history. CI fetches the necessary history.
 
 ## Scheduled Worker observations
@@ -81,3 +81,25 @@ observability setting was changed.
 
 See [the client transition boundary](phase-3-client-transition.md) before
 considering any future production release.
+
+## Completion evidence
+
+The Phase 2 queue and Phase 3 connector were exercised in Chromium against a
+disposable Phase 3 database with synthetic stock. In both the accepted removal
+and reservation-conflict cases, the request survived upgrade and restart with
+its full original payload and UUID. The first committed response was discarded;
+a retry returned the same result and produced exactly one receipt. The accepted
+case debited one bottle, and the refusal debited none. A bounded write checkpoint and synthetic two-row stream containing the database
+rows passed through the PowerSync SDK, after which the
+local holding and operation matched the database and persisted after reopening.
+The refusal and its complete request also persisted locally. This is not a test
+of the hosted PowerSync stream or of all installed clients.
+
+The focused independent counter-review identified a missing server-receipt
+check in the consumption screen. The screen now requires a confirmed receipt
+before treating an undo as effective, consistently with the inventory insights.
+The automated transition test executes both historical and current screen SQL
+against accepted, pending, rejected, missing-receipt and unrelated undo records.
+The reviewer confirmed the correction and noted the operational and hosted-sync
+boundaries. The owner selected coordinated client updates as a future production
+release prerequisite, not a condition for this PR or isolated development.

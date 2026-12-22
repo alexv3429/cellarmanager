@@ -101,6 +101,11 @@
   justify-self: start;
 }
 
+.app-shell__build {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .app-shell__sync-dot {
   flex: 0 0 8px;
   width: 8px;
