@@ -1,5 +1,13 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-22 — Phase 3 stabilization
+
+Maturity worker tests now verify the exact seeded outcomes while allowing
+additional valid work from unrelated populated households. Clean and
+populated Phase 2-to-3 upgrades each passed the full database suite. The
+[transition evidence](phase-3-stabilization.md) records the release preflight,
+stock preservation checks and the unresolved installed-client boundary.
+
 ## 2026-12-22 — Production release control
 
 The [release preflight](release-safety.md) checks the maturity and pairing
