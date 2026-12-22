@@ -3,6 +3,16 @@ import { basename } from "node:path"
 
 export const databaseSql = readFileSync(new URL("./database.sql", import.meta.url), "utf8")
 
+// Supabase CLI returns an array in a normal shell and a rows envelope
+// in agent mode. Accept only one catalog result in either environment.
+export function catalogRow(result) {
+  const rows = Array.isArray(result) ? result : result?.rows
+  if (!Array.isArray(rows) || rows.length !== 1 || !Array.isArray(rows[0]?.migrations)) {
+    throw new Error("Could not verify the PostgreSQL catalog")
+  }
+  return rows[0]
+}
+
 // Review new cuts against a clean migrated local database, never against a
 // production failure. The digest includes the bodies and named arguments used
 // by PostgREST, including the private implementations behind public wrappers.

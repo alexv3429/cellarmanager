@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readdirSync } from "node:fs"
 import test from "node:test"
 import { syntheticDatabase } from "./database-fixture.mjs"
-import { databaseIssues, databaseRequirements, databaseSql } from "./database.mjs"
+import { catalogRow, databaseIssues, databaseRequirements, databaseSql } from "./database.mjs"
 
 const files = readdirSync(new URL("../../supabase/migrations/", import.meta.url)).sort()
 const phase0 = databaseRequirements(files.slice(0, 242))
@@ -14,6 +14,14 @@ const phase3 = databaseRequirements([...files.slice(0, 249),
   "20261222110000_bottle_availability.sql",
   "20261222120000_bottle_checkpoints.sql",
 ])
+
+test("Supabase shell and agent responses require exactly one catalog row", () => {
+  const row = syntheticDatabase(phase2)
+  for (const result of [[row], { rows: [row] }]) assert.deepEqual(catalogRow(result), row)
+  for (const result of [null, row, [], [row, row], [{}], { rows: [] }, { rows: [row, row] }]) {
+    assert.throws(() => catalogRow(result), /catalog/)
+  }
+})
 
 test("a single metadata query reads no application rows or application RPCs", () => {
   const sql = databaseSql.replace(/--.*$/gm, "").trim()

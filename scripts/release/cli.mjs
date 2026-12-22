@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, realpathSync } from "node:fs"
 import { resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { databaseIssues, databaseRequirements, databaseSql } from "./database.mjs"
+import { catalogRow, databaseIssues, databaseRequirements, databaseSql } from "./database.mjs"
 import { publicationIssues, syncIssues, syncRequirements } from "./sync.mjs"
 import { affectsQueues, buildVersion, checkCI, checkTraffic, commitId, project, release } from "./preflight.mjs"
 
@@ -56,8 +56,7 @@ function catalog(local = false) {
   const sql = `begin read only; set local search_path = pg_catalog, public, extensions;\n${databaseSql}\ncommit;`
   const target = local ? ["--local", "-f", "scripts/release/database.sql"] : ["--linked", "--project-ref", project, sql]
   const result = json("node_modules/.bin/supabase", "db", "query", "-o", "json", ...target)
-  if (result.rows?.length !== 1) throw new Error("Could not verify the PostgreSQL catalog")
-  return result.rows[0]
+  return catalogRow(result)
 }
 
 function requirements(sha, active) {
