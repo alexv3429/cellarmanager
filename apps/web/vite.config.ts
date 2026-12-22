@@ -3,6 +3,15 @@ import { defineConfig } from "vite"
 import { VitePWA } from "vite-plugin-pwa"
 
 export default defineConfig({
+  // Workers Builds supplies the commit used for this particular asset build.
+  // Do not infer the build from the current Worker or a later server response.
+  define: {
+    __APP_BUILD_COMMIT__: JSON.stringify(
+      /^[0-9a-f]{40}$/i.test(process.env.WORKERS_CI_COMMIT_SHA ?? "")
+        ? process.env.WORKERS_CI_COMMIT_SHA!.toLowerCase()
+        : null,
+    ),
+  },
   build: {
     rolldownOptions: {
       output: {

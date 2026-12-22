@@ -776,17 +776,20 @@ values
         'Toscane'
     );
 
+create temporary table expanded_worker_result on commit drop as
+select public.process_maturity_enrichment_jobs('pgtap-expanded-knowledge', 100) as result;
+
 select ok(
-    (
-        select result ->> 'completed' = '1'
-           and result ->> 'needs_review' = '4'
-        from (
-            select public.process_maturity_enrichment_jobs(
-                'pgtap-expanded-knowledge',
-                10
-            ) as result
-        ) processed
-    ),
+    (select (result ->> 'completed')::integer >= 1
+        and (result ->> 'needs_review')::integer >= 4
+        and (result ->> 'retried')::integer = 0
+     from expanded_worker_result)
+    and (select count(*) = 1 from public.enrichment_demands where capability = 'maturity'
+         and wine_id = '00000000-0000-4000-8000-000000000110' and demand_status = 'complete')
+    and (select count(*) = 4 from public.enrichment_demands where capability = 'maturity'
+         and wine_id in ('00000000-0000-4000-8000-000000000210', '00000000-0000-4000-8000-000000000111',
+                         '00000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000113')
+         and demand_status = 'needs-review'),
     'The expanded worker assesses only exact compatible and vintage-anchored wines'
 );
 

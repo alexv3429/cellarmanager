@@ -28,6 +28,7 @@ import { AccountLink } from "./AccountNavigation"
 import { ShellDisclosure } from "./ShellDisclosure"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedDateTime } from "../i18n/formatting"
+import { APP_BUILD_COMMIT } from "../appMetadata"
 
 interface AppShellProps {
   activeHouseholdId: string
@@ -231,6 +232,7 @@ export function AppShell({
             <p>{t(syncPresentation.detail)}</p>
             <p>{t("Device:")}{t(" ")}{t(deviceStatus)}</p>
             {lastSyncLabel ? <small>{lastSyncLabel}</small> : null}
+            <small className="app-shell__build">{APP_BUILD_COMMIT ? t("shell.build", { commit: APP_BUILD_COMMIT }) : t("shell.buildUnknown")}</small>
             {isOfflineAccess ? <p>{t("Local access only · authentication will refresh after reconnection.")}</p> : null}
             <a className="app-shell__account-link" href={getAppViewPath("activity")} onClick={(event) => navigate(event, "activity")}>{t("shell.activityQueue")}</a>
           </ShellDisclosure>
