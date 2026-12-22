@@ -317,8 +317,12 @@ export function PairingView({
   const visibleDishes = loaded === profileRequest ? (evidenceAvailable ? dishes : dishes.filter(dish => dish.offlineAllowed === true)) : []
   const referenceRequest = JSON.stringify([profileRequest, evidenceAvailable, evidenceSession.epoch])
   const visibleReferences = evidenceAvailable && referencesLoaded === referenceRequest ? references : []
-  const selectedUnscored = !selectedDishKey ? visibleReferences.find((item) => item.id === selectedReferenceId && item.hasEditorial && !item.profile) ?? null : null
-  const currentReference = selectedReferenceId ? visibleReferences.find((item) => item.id === selectedReferenceId) :
+  const resolveReference = (id: string | null) => id ? visibleReferences.find((item) => item.id === id || item.redirectIds?.includes(id)) : undefined
+  const selectedUnscored = !selectedDishKey && resolveReference(selectedReferenceId)?.hasEditorial && !resolveReference(selectedReferenceId)?.profile
+    ? resolveReference(selectedReferenceId) ?? null : null
+  const selectedReferenceOnly = !selectedDishKey && resolveReference(selectedReferenceId)?.hasReference && !resolveReference(selectedReferenceId)?.hasEditorial && !resolveReference(selectedReferenceId)?.profile
+    ? resolveReference(selectedReferenceId) ?? null : null
+  const currentReference = selectedReferenceId ? resolveReference(selectedReferenceId) :
     visibleReferences.find((item) => item.profile?.key === selectedDishKey)
   const editorialReference = selectedUnscored ?? (submitted && currentReference?.profile && currentReference.hasEditorial ? currentReference : null)
   const currentProfile = visibleDishes.find((dish) => dish.key === selectedDishKey)
@@ -500,7 +504,7 @@ export function PairingView({
       ...(advancedGroup ? [advancedGroup] : [])]
   }, [visibleDishes, visibleReferences, language])
   const selectedOption = groupedDishes.flatMap((group) => group.dishes).find((option) =>
-    selectedReferenceId && evidenceAvailable ? option.id === selectedReferenceId : option.key === selectedDishKey) ?? null
+    selectedReferenceId && evidenceAvailable ? option.id === currentReference?.id : option.key === selectedDishKey) ?? null
 
 
   useEffect(() => {
@@ -549,10 +553,14 @@ export function PairingView({
   // the view is mounted. Reject the old mode before starting the new request.
   useEffect(() => {
     if (!active || !evidenceAvailable || !selectedReferenceId || referencesLoaded !== referenceRequest || loaded !== profileRequest) return
-    const reference = visibleReferences.find((item) => item.id === selectedReferenceId)
+    const reference = resolveReference(selectedReferenceId)
     if (!reference) {
       setSelectedReferenceId(null); setSelectedDishKey(""); setSubmitted(null); setResponse(null); setUnscoredResponse(null)
-      setError(t("This documented preparation is no longer available."))
+      setError(t("This preparation is no longer available."))
+      return
+    }
+    if (reference.id !== selectedReferenceId) {
+      setSelectedReferenceId(reference.id); setResponse(null); setUnscoredResponse(null)
       return
     }
     const profile = reference.profile && visibleDishes.find((dish) => dish.key === reference.profile?.key)
@@ -570,10 +578,10 @@ export function PairingView({
 
   useEffect(() => {
     if (!active || !pairingRequest || !evidenceAvailable || referencesLoaded !== referenceRequest || loaded !== profileRequest) return
-    const reference = visibleReferences.find((item) => item.id === pairingRequest.dishId)
+    const reference = resolveReference(pairingRequest.dishId)
     if (!reference?.hasEditorial) {
       setSelectedReferenceId(null); setSelectedDishKey(""); setSubmitted(null); setResponse(null); setUnscoredResponse(null); setOriginWineId(null)
-      setError(t("This documented preparation is no longer available."))
+      setError(t("This preparation is no longer available."))
     } else {
       const profile = reference.profile && visibleDishes.find((dish) => dish.key === reference.profile?.key)
       setSelectedReferenceId(reference.id)
@@ -939,6 +947,10 @@ export function PairingView({
         </form>
       }
 
+      {selectedReferenceOnly && <section className="pairing-results" aria-label={t("Shared preparation")}>
+        <h2>{selectedOption?.name}</h2>
+        <p>{t("No documented wine pairing is available for this preparation yet.")}</p>
+      </section>}
       {generationMismatch && <Notice tone="warning">{t("Pairing evidence changed. Please compare again.")}
         <button type="button" onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</button>
       </Notice>}

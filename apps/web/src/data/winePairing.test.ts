@@ -196,13 +196,15 @@ it("rejects malformed server payloads", () => {
 it("retains opaque shared dish identities and authorized structured evidence", async () => {
   const { getDishReferences, getWineDishReferences } = await import("./winePairing")
   const rpc = vi.fn().mockResolvedValueOnce({ data: [{ id: "dish-opaque", names: { fr: "Racines rôties", en: "Roasted roots" },
-    aliases: [{ language: "en", text: "Oven roots" }], source_names: [], has_editorial: true, profile: null }], error: null })
+    aliases: [{ language: "en", text: "Oven roots" }], source_names: [], has_editorial: true, has_reference: true, redirect_ids: ["prior-dish"], profile: null }], error: null })
     .mockResolvedValueOnce({ data: [{ id: "dish-opaque", names: { fr: "Racines rôties" },
       source_names: [{ language: "en", text: "Roasted roots" }], profile_key: null, polarity: "avoid",
       evidence: [{ strength: "avoid", reason: "Synthetic reason", sources: [{ name: "Synthetic source" }] }] }], error: null })
   const [dishReference] = await getDishReferences("household", { rpc })
   const [wineReference] = await getWineDishReferences("wine", { rpc })
   expect(dishReference.hasEditorial).toBe(true)
+  expect(dishReference.hasReference).toBe(true)
+  expect(dishReference.redirectIds).toEqual(["prior-dish"])
   expect(dishReference.id).toBe(wineReference.id)
   expect(dishReference.aliases[0].text).toBe("Oven roots")
   expect(wineReference.pairing).toEqual({ polarity: "avoid", evidence: [

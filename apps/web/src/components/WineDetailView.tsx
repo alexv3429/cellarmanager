@@ -1,4 +1,5 @@
 import { matchesDisplayedWine } from "../data/wineIdentityGuard"
+import { placementStockUnsettled } from "../data/placementFreshness"
 import { getWineDishReferences, type WineDishReference } from "../data/winePairing"
 import { WineIdentity } from "./WineIdentity"
 import { DocumentedPairingReasons } from "./DocumentedPairingReasons"
@@ -49,6 +50,28 @@ import { SharedWindowCandidatePanel } from "./SharedWindowCandidatePanel"
 import { WinePersonalGuidancePanel } from "./WinePersonalGuidancePanel"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedNumber } from "../i18n/formatting"
+
+// Placement depends on every candidate destination, including bottles of
+// other wines. Watch these inputs so a mounted or offline view cannot retain a
+// stale recommendation after a capacity, format or occupancy change.
+const PLACEMENT_INPUTS_QUERY = `
+  select l.id, l.storage_purpose, l.hard_capacity, l.allowed_formats_ml,
+    l.is_active, c.is_active as cellar_active,
+    (select coalesce(sum(h.quantity),0) from holdings h where h.household_id=l.household_id and h.location_id=l.id) as placement_occupied,
+    (select count(*) from inventory_operations o where o.household_id=l.household_id and o.status='PENDING') as placement_pending
+  from locations l join cellars c on c.id=l.cellar_id and c.household_id=l.household_id
+  where l.household_id=? order by l.id
+`
+interface PlacementInput {
+  id: string
+  storage_purpose: string | null
+  hard_capacity: number | null
+  allowed_formats_ml: string | null
+  is_active: number | null
+  cellar_active: number | null
+  placement_occupied: number
+  placement_pending: number
+}
 
 interface WineDetailViewProps {
   canManageCellar: boolean
@@ -143,6 +166,9 @@ export function WineDetailView({
 
   const { holdings, locations, locationsById, allLocationsById, allocations, isLoading: stockLoading, error: stockError, pendingOperations } =
     useCellarStock(householdId, canManageCellar, wineId)
+  const placementStock = useCellarStock(householdId, canManageCellar)
+  const { data: placementInputs, isLoading: placementLoading, error: placementError } =
+    useQuery<PlacementInput>(PLACEMENT_INPUTS_QUERY, [householdId])
   const { cellarIds, setPairingRequest } = useDinner()
   const inScope = (row: ProjectedHolding) => !cellarIds.length || cellarIds.includes(allLocationsById.get(row.location_id)?.cellar_id ?? "")
   const [movement, launch] = useState<MovementIntent>()
@@ -496,8 +522,12 @@ export function WineDetailView({
         <summary>{t("Understand these dates")}</summary>
         {maturityKey != null && <WineMaturityPanel
           displayedWine={wine}
-          stockVersion={JSON.stringify(holdings.map((row) => [row.location_id, row.quantity, row.revision, row.pending_delta]))}
-          stockPending={pendingOperations.length > 0 || holdings.some(row => row.recheck_required)}
+          stockVersion={JSON.stringify([holdings.map((row) => [row.location_id, row.quantity, row.revision, row.pending_delta]),
+            placementInputs, placementStock.holdings.map((row) => [row.wine_id, row.location_id, row.quantity,
+              row.authoritative_quantity, row.held_quantity, row.revision, row.pending_delta, row.recheck_required])])}
+          stockPending={Boolean(placementLoading || placementError || placementStock.isLoading || placementStock.error ||
+            placementInputs.some(row => row.placement_pending > 0)) || placementStockUnsettled(placementStock) ||
+            pendingOperations.length > 0 || holdings.some(row => row.recheck_required)}
           userId={userId}
           canManageCellar={canManageCellar}
           bottleCount={holdings.reduce((n, row) => n + row.quantity, 0)}
@@ -806,13 +836,13 @@ export function WineDetailView({
             compact
             initialWineId={wine.id}
             isOnline={isOnline}
-            key={wine.id}
+            key={`identity:${wine.id}`}
             onChanged={identityChanged}
             wines={[wine]}
           />
           <WineAgeingGroupReviewPanel
             isOnline={isOnline}
-            key={wine.id}
+            key={`ageing:${wine.id}`}
             onChanged={identityChanged}
             revision={identityRevision}
             wineId={wine.id}

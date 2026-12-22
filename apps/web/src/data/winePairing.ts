@@ -63,6 +63,8 @@ export interface PairingDishProfile {
 
 export interface DishReference {
   hasEditorial: boolean
+  hasReference?: boolean
+  redirectIds?: string[]
   id: string
   names: Record<string, string>
   aliases: Array<{ language: string; text: string }>
@@ -569,7 +571,10 @@ export async function getDishReferences(householdId: string, rpcClient?: RpcClie
   return value.map((entry) => {
     const item = record(entry, "dish reference")
     if (typeof item.has_editorial !== "boolean") throw new Error("Invalid pairing response: dish editorial availability")
-    return { hasEditorial: item.has_editorial, id: text(item.id, "dish id"), names: dishNames(item.names), aliases: localizedLabels(item.aliases),
+    if (item.has_reference != null && typeof item.has_reference !== "boolean") throw new Error("Invalid pairing response: shared reference availability")
+    if (item.redirect_ids != null && !Array.isArray(item.redirect_ids)) throw new Error("Invalid pairing response: dish redirects")
+    return { hasEditorial: item.has_editorial, hasReference: item.has_reference === true,
+      redirectIds: (item.redirect_ids ?? []).map((value: unknown) => text(value, "dish redirect")), id: text(item.id, "dish id"), names: dishNames(item.names), aliases: localizedLabels(item.aliases),
       sourceNames: localizedLabels(item.source_names), profile: item.profile == null ? null : parsePairingDishProfiles([item.profile])[0] }
   })
 }

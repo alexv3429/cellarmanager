@@ -800,3 +800,54 @@ it.each([
     expect(target.querySelectorAll(".dinner-match")).toHaveLength(scored + 2)
   } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
 })
+
+it("allows an imported preparation without evidence or a scoring profile to be discovered", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(useCellarStock).mockReturnValue({ catalog: [], wines: [], holdings: [], locations: [], locationsById: new Map() } as never)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(getDishReferences).mockResolvedValue([{ hasEditorial: false, hasReference: true, id: "reference-only", names: { en: "Synthetic preparation" },
+    aliases: [], sourceNames: [], profile: null }])
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  try {
+    await act(async () => root.render(<MaturityScope><DinnerProvider householdId="h" userId="u">
+      <PairingView householdId="h" userId="u" active isOnline canManageInventory={false} onOpenWine={vi.fn()} />
+    </DinnerProvider></MaturityScope>))
+    await act(async () => target.querySelector<HTMLInputElement>('[role="combobox"]')!.focus())
+    const option = [...target.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(item => item.textContent === "Synthetic preparation")!
+    await act(async () => option.click())
+    expect(target.textContent).toContain("No documented wine pairing is available for this preparation yet.")
+    expect(target.textContent).not.toContain("Documented suggestion · no score")
+    expect(getDinnerPairings).not.toHaveBeenCalled()
+    expect(getUnscoredDishSuggestions).not.toHaveBeenCalled()
+  } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
+})
+
+it("uses a current reviewed redirect for wine navigation and stops using it after withdrawal", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(useCellarStock).mockReturnValue({ catalog: [], wines: [], holdings: [], locations: [], locationsById: new Map() } as never)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  const reference = { hasEditorial: true, id: "current-dish", redirectIds: ["opaque-dish"], names: { en: "Reviewed preparation" },
+    aliases: [], sourceNames: [], profile: null }
+  vi.mocked(getDishReferences).mockResolvedValue([reference])
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  const render = (version: string) => <LibraryContext.Provider value={{ ...emptyLibrary, version }}><MaturityScope><DinnerProvider householdId="h" userId="u">
+    <PairingView householdId="h" userId="u" active isOnline canManageInventory={false} onOpenWine={vi.fn()} /><SyntheticWineLink />
+  </DinnerProvider></MaturityScope></LibraryContext.Provider>
+  try {
+    await act(async () => root.render(render("v1")))
+    await act(async () => [...target.querySelectorAll("button")].find(button => button.textContent === "Synthetic wine link")!.click())
+    expect(vi.mocked(getUnscoredDishSuggestions).mock.calls.at(-1)?.slice(0, 5)).toEqual(["h", "current-dish", [], [], "unknown-wine"])
+    expect(target.querySelector<HTMLInputElement>('[role="combobox"]')?.value).toBe("Reviewed preparation")
+    vi.mocked(getDishReferences).mockResolvedValue([{ ...reference, redirectIds: [] },
+      { hasEditorial: false, id: "opaque-dish", names: {}, aliases: [], sourceNames: [], profile: dish }])
+    await act(async () => root.render(render("v2")))
+    vi.mocked(getUnscoredDishSuggestions).mockClear()
+    await act(async () => [...target.querySelectorAll("button")].find(button => button.textContent === "Synthetic wine link")!.click())
+    expect(target.textContent).toContain("This preparation is no longer available.")
+    expect(getUnscoredDishSuggestions).not.toHaveBeenCalled()
+  } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
+})

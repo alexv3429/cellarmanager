@@ -149,8 +149,12 @@ set local role service_role;
 select is(public.import_reviewed_dish_reference(pg_temp.scored_reference(2))->>'status','imported',
  'A later reviewed reference preserves the verified preparation while independent evidence changes');
 reset role;
+select set_config('test.reference_dish',(select value->>'id' from jsonb_array_elements(
+ public.get_pairing_dish_references('bbd30000-0000-4000-8000-000000000010')) value
+ where value#>>'{profile,key}'=current_setting('test.profile_key') limit 1),true);
+select isnt(current_setting('test.reference_dish'),'','The supported discovery response exposes the current reviewed identity');
 select is((select count(distinct source_ref) from private.current_dish_items('bbd30000-0000-4000-8000-000000000010')
- where raw_key=current_setting('test.profile_key') and dish_id=private.enrichment_seed_uuid('dish-profile:'||current_setting('test.profile_key'))),
+ where raw_key=current_setting('test.profile_key') and dish_id=current_setting('test.reference_dish')::uuid),
  2::bigint,'The verified preparation retains the independent source documents');
 set local role authenticated;
 select is(public.get_dinner_pairing_with_origin('bbd30000-0000-4000-8000-000000000010',current_setting('test.profile_key'),

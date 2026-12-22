@@ -9,14 +9,16 @@ import { LibraryContext, emptyLibrary } from "./useLibrary"
 vi.mock("../data/winePairing", async (original) => ({
   ...await original<typeof import("../data/winePairing")>(), getWineDishReferences: vi.fn(),
 }))
-vi.mock("@powersync/react", () => ({ useQuery: (query: string) => ({ data: query.includes("from wines\n") ? [{
+const placementMock = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }))
+vi.mock("@powersync/react", () => ({ useQuery: (query: string) => ({ data: query.includes("as placement_occupied") ? placementMock.rows : query.includes("from wines\n") ? [{
   id: "wine", household_id: "household", producer: "Producer", cuvee: "Cuvée", vintage: 2022,
   color: "red", appellation: "Morgon", format_ml: 750,
 }] : [], error: null, isLoading: false }) }))
 vi.mock("../data/powersync/inventoryOperations", () => ({ queueAdd: vi.fn(), queueMove: vi.fn(), queueRemove: vi.fn() }))
 vi.mock("../data/wineCatalogMutations", () => ({ updateWineCatalog: vi.fn() }))
 vi.mock("./WineFactsPanel", () => ({ WineFactsPanel: () => <section data-testid="facts">Facts</section> }))
-vi.mock("./WineMaturityPanel", () => ({ WineMaturityPanel: () => <section data-testid="maturity">Maturity</section> }))
+vi.mock("./WineMaturityPanel", () => ({ WineMaturityPanel: (props: { stockVersion: string; stockPending: boolean }) =>
+  <section data-testid="maturity" data-stock-version={props.stockVersion} data-stock-pending={String(props.stockPending)}>Maturity</section> }))
 vi.mock("./WinePersonalGuidancePanel", () => ({ WinePersonalGuidancePanel: () => <section data-testid="guidance">Service</section> }))
 vi.mock("./WineAcquisitionsPanel", () => ({ WineAcquisitionsPanel: () => <section data-testid="acquisitions">Acquisitions</section> }))
 vi.mock("./WineLibraryKnowledge", () => ({ WineLibraryKnowledge: () => null }))
@@ -92,4 +94,32 @@ it("withholds a previously permitted dish until a fresh online rights read compl
     vi.resetAllMocks()
     vi.unstubAllGlobals()
   }
+})
+
+
+it("refreshes mounted placement when another wine fills a destination or its limits change", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  const show = () => act(async () => root.render(<WineDetailView canManageCellar householdId="household" isOnline
+    deviceRegistration={{ deviceIdByHousehold: {} } as never} onBack={() => undefined} onOpenMergedWine={() => undefined}
+    returnView="inventory" userId="user" wineId="wine" />))
+  const row = { id: "destination", storage_purpose: "service", hard_capacity: 1, allowed_formats_ml: "[750]",
+    is_active: 1, cellar_active: 1, placement_occupied: 0, placement_pending: 0 }
+  try {
+    placementMock.rows = [row]
+    await show()
+    const version = () => target.querySelector('[data-testid="maturity"]')!.getAttribute("data-stock-version")
+    const initial = version()
+    placementMock.rows = [{ ...row, placement_occupied: 1 }]
+    await show()
+    expect(version()).not.toBe(initial)
+    const filled = version()
+    placementMock.rows = [{ ...row, allowed_formats_ml: "[1500]" }]
+    await show()
+    expect(version()).not.toBe(filled)
+    placementMock.rows = [{ ...row, placement_pending: 1 }]
+    await show()
+    expect(target.querySelector('[data-testid="maturity"]')?.getAttribute("data-stock-pending")).toBe("true")
+  } finally { await act(async () => root.unmount()); placementMock.rows = []; vi.unstubAllGlobals() }
 })
