@@ -36,8 +36,9 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
   const { t } = useLanguage()
   const id = useId()
   const [expanded, setExpanded] = useState(false)
-  const [index, setIndex] = useState(-1)
-  const normalizeDish = (value: string) => value.replace(/œ/gi, "oe").replace(/[\p{P}]+/gu, " ")
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const normalizeDish = (value: string) => value.replace(/œ/gi, "oe")
+    .replace(/[\p{P}]/gu, (character) => character === "/" ? "/" : " ")
   // Identical labels do not establish identity. Keep every reference intact,
   // but do not ask people to choose between visually identical options.
   const byLabel = new Map<string, DishSearchOption[]>()
@@ -47,11 +48,13 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
     if (!existing.some((item) => item.id === dish.id)) existing.push(dish)
     byLabel.set(label, existing)
   }
-  const options = [...byLabel.values()].filter((items) => items.some((dish) =>
+  const options = [...byLabel.values()].map((items) => items.filter((dish) =>
     matchesSearch([t(dish.name), dish.key, aliases[dish.key], ...dish.searchTerms].filter((value): value is string => Boolean(value)).map(normalizeDish),
       normalizeDish(selected ? t(selected.name) : query))))
+    .filter((items) => items.length > 0)
     .map((items) => ({ dish: items[0], ambiguous: items.length > 1 }))
-  const close = () => { setExpanded(false); setIndex(-1) }
+  const index = options.findIndex((option) => !option.ambiguous && option.dish.id === activeId)
+  const close = () => { setExpanded(false); setActiveId(null) }
   const choose = (dish: DishSearchOption) => {
     close()
     onSelect(dish)
@@ -72,7 +75,7 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
       onChange={(event) => {
         onQueryChange(event.target.value)
         if (selected) onSelect(null)
-        setIndex(-1)
+        setActiveId(null)
         setExpanded(true)
       }}
       onBlur={close}
@@ -88,12 +91,12 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
           let next = index < 0 && direction < 0 ? options.length : index
           do { next += direction } while (next >= 0 && next < options.length && options[next].ambiguous)
           if (next >= 0 && next < options.length) {
-            setIndex(next)
+            setActiveId(options[next].dish.id)
             document.getElementById(id + "-" + next)?.scrollIntoView?.({ block: "nearest" })
           }
         } else if (event.key === "Enter") {
           event.preventDefault()
-          const option = options[index] ?? (!incomplete && options.length === 1 ? options[0] : null)
+          const option = options[index] ?? (activeId === null && !incomplete && options.length === 1 ? options[0] : null)
           if (expanded && option && !option.ambiguous) {
             choose(option.dish)
             event.currentTarget.blur()
