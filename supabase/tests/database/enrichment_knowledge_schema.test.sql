@@ -783,6 +783,10 @@ values (
     '00000000-0000-4000-8000-000000000750',
     1
 );
+-- This manually constructed fixture explicitly binds its reviewed place.
+update private.maturity_projection_inputs set source_place_id='00000000-0000-4000-8000-000000000721',
+ place_fingerprint=private.place_ancestry_fingerprint('00000000-0000-4000-8000-000000000721')
+where projection_id='00000000-0000-4000-8000-000000000780';
 
 insert into public.wine_enrichment_projection_evidence (projection_id, evidence_id)
 values (

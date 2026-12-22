@@ -4,9 +4,111 @@
 begin;
 create table private.maturity_projection_inputs (
   projection_id uuid primary key references public.wine_enrichment_projections(id) on delete cascade,
-  identity_fingerprint text not null
+  identity_fingerprint text not null,
+  source_place_id uuid,
+  place_fingerprint text,
+  check ((source_place_id is null)=(place_fingerprint is null))
 );
 revoke all on private.maturity_projection_inputs from public,anon,authenticated,powersync_role,service_role;
+
+create function private.place_ancestry_fingerprint(p_place uuid) returns text
+language sql stable security definer set search_path='' as $$
+ with recursive ancestry(id,parent_id,canonical_name,place_type,depth,path) as (
+   select p.id,p.parent_id,p.canonical_name,p.place_type,0,array[p.id] from public.enrichment_places p where p.id=p_place
+   union all select p.id,p.parent_id,p.canonical_name,p.place_type,a.depth+1,a.path||p.id from ancestry a
+     join public.enrichment_places p on p.id=a.parent_id where not p.id=any(a.path)
+ )
+ select case when count(*)=0 then null else encode(extensions.digest(convert_to(
+   jsonb_agg(jsonb_build_array(id,parent_id,canonical_name,place_type) order by depth)::text,'UTF8'),'sha256'),'hex') end from ancestry
+$$;
+revoke all on function private.place_ancestry_fingerprint(uuid) from public,anon,authenticated,powersync_role,service_role;
+create function private.lock_place_ancestry(p_place uuid) returns void
+language plpgsql security definer set search_path='' as $$
+declare current_place uuid:=p_place; next_place uuid; seen uuid[]:='{}';
+begin
+ while current_place is not null loop
+  if current_place=any(seen) then raise exception 'Place hierarchy cycle'; end if;
+  seen:=array_append(seen,current_place);
+  select parent_id into next_place from public.enrichment_places where id=current_place for share nowait;
+  if not found then raise exception using errcode='40001',message='Place hierarchy changed'; end if;
+  current_place:=next_place;
+ end loop;
+end $$;
+revoke all on function private.lock_place_ancestry(uuid) from public,anon,authenticated,powersync_role,service_role;
+
+-- Resolve the same cuvée/place precedence as the installed hierarchical
+-- worker, including a confirmed producer's unique cuvée alias. This lets a
+-- terminal demand wake when the place it actually depends on changes.
+create function private.maturity_resolution_context(w public.wines) returns jsonb
+language plpgsql stable security definer set search_path='' as $$
+declare v_product uuid; v_producer uuid; v_place uuid; v_profile uuid; v_release uuid; v_release_profile uuid;
+ v_producer_profile uuid; v_producer_label text;
+ v_found boolean:=false; v_count integer:=0; v_color text;
+begin
+ v_color:=private.canonical_enrichment_wine_color(w.color);
+ if w.wine_reference_type='product' then v_product:=w.wine_reference_id;
+ elsif w.wine_reference_type='release' then
+  v_release:=w.wine_reference_id;
+  select product_id into v_product from public.wine_reference_releases where id=w.wine_reference_id;
+ elsif w.wine_reference_type='package' then
+  select r.id,r.product_id into v_release,v_product from public.wine_reference_packages pkg
+   join public.wine_reference_releases r on r.id=pkg.release_id where pkg.id=w.wine_reference_id;
+ end if;
+ if v_product is not null then
+  select producer_id into v_producer from public.wine_reference_products where id=v_product;
+  select cp.profile_id,cp.place_id into v_profile,v_place from public.enrichment_cuvee_profiles cp
+   join public.enrichment_knowledge_versions k on k.id=cp.knowledge_version_id and k.status='active'
+   where cp.product_id=v_product and cp.wine_color=v_color order by cp.profile_id limit 1;
+  v_found:=found;
+ end if;
+ if v_producer is null then
+  select producer_id into v_producer from public.wine_reference_household_producer_preferences
+   where household_id=w.household_id and source_producer_normalized=private.normalize_wine_reference_text(w.producer);
+ end if;
+ if v_producer is not null then
+  select ep.profile_id,p.canonical_name into v_producer_profile,v_producer_label
+   from public.enrichment_producer_era_profiles ep
+   join public.enrichment_knowledge_versions k on k.id=ep.knowledge_version_id and k.status='active'
+   join public.wine_reference_producers p on p.id=ep.producer_id
+   where ep.producer_id=v_producer and w.vintage between ep.first_vintage_year and ep.final_vintage_year
+    and ep.wine_color=v_color order by ep.final_vintage_year-ep.first_vintage_year,ep.profile_id limit 1;
+ end if;
+ if not v_found and v_producer is not null then
+  select count(distinct cp.profile_id),min(cp.profile_id::text)::uuid,min(cp.place_id::text)::uuid into v_count,v_profile,v_place
+   from public.enrichment_cuvee_profiles cp
+   join public.enrichment_knowledge_versions k on k.id=cp.knowledge_version_id and k.status='active'
+   join public.wine_reference_products p on p.id=cp.product_id and p.producer_id=v_producer
+   join public.wine_reference_aliases a on a.entity_id=p.id and a.entity_type='product'
+    and a.normalized_value=private.normalize_wine_reference_text(w.cuvee)
+   where cp.wine_color=v_color;
+  if v_count<>1 then v_profile:=null; v_place:=null; end if;
+ end if;
+ if v_profile is not null then
+  select r.id into v_release from public.wine_reference_releases r
+   join public.enrichment_release_profiles rp on rp.release_id=r.id and rp.wine_color=v_color
+   join public.enrichment_knowledge_versions k on k.id=rp.knowledge_version_id and k.status='active'
+   join public.enrichment_cuvee_profiles cp on cp.product_id=r.product_id and cp.profile_id=v_profile
+   where r.vintage_year=w.vintage order by r.id limit 1;
+ end if;
+ if v_release is not null then
+  select rp.profile_id into v_release_profile from public.enrichment_release_profiles rp
+   join public.enrichment_knowledge_versions k on k.id=rp.knowledge_version_id and k.status='active'
+   where rp.release_id=v_release and rp.wine_color=v_color order by rp.profile_id limit 1;
+ end if;
+ if v_place is null then
+  select place_id into v_place from public.enrichment_place_aliases
+   where normalized_value=private.normalize_wine_reference_text(w.appellation);
+ end if;
+ return jsonb_build_object('place_id',v_place,'cuvee_profile_id',v_profile,
+   'cuvee_candidates',v_count,'producer_id',v_producer,'producer_profile_id',v_producer_profile,
+   'producer_label',v_producer_label,'release_id',v_release,'release_profile_id',v_release_profile);
+end $$;
+revoke all on function private.maturity_resolution_context(public.wines) from public,anon,authenticated,powersync_role,service_role;
+create function private.maturity_resolved_place(w public.wines) returns uuid
+language sql stable security definer set search_path='' as $$
+ select (private.maturity_resolution_context(w)->>'place_id')::uuid
+$$;
+revoke all on function private.maturity_resolved_place(public.wines) from public,anon,authenticated,powersync_role,service_role;
 
 -- The ordinary maturity enqueuer compares this fingerprint on every cycle.
 -- Include the resolved alias so additions and remappings also wake terminal
@@ -28,9 +130,13 @@ create or replace function private.maturity_enrichment_input_fingerprint(p_wine 
 language sql stable security definer set search_path='' as $$
  select encode(extensions.digest(convert_to(jsonb_build_array(
   private.maturity_enrichment_base_fingerprint(p_wine),
-  (select jsonb_build_array(a.place_id,place.place_type) from public.enrichment_place_aliases a
-   join public.enrichment_places place on place.id=a.place_id
-   where a.normalized_value=private.normalize_wine_reference_text(p_wine.appellation)))::text,'UTF8'),'sha256'),'hex')
+  resolved.context,
+  private.place_ancestry_fingerprint((resolved.context->>'place_id')::uuid),
+  (select jsonb_build_array(a.place_id,exists(select 1 from public.enrichment_place_profiles pp
+     join public.enrichment_knowledge_versions k on k.id=pp.knowledge_version_id and k.status='active'
+     where pp.place_id=a.place_id and pp.wine_color=private.canonical_enrichment_wine_color(p_wine.color)))
+   from public.enrichment_place_aliases a where a.normalized_value=private.normalize_wine_reference_text(p_wine.appellation)))::text,'UTF8'),'sha256'),'hex')
+ from (select private.maturity_resolution_context(p_wine) as context offset 0) resolved
 $$;
 
 -- An explicitly selected edition is identity, even when the physical label
@@ -48,11 +154,10 @@ language sql stable set search_path='' as $$
    private.recommendation_wine_identity(w),
    (select p.producer_id from public.wine_reference_household_producer_preferences p
      where p.household_id=w.household_id and p.source_producer_normalized=private.normalize_wine_reference_text(w.producer)),
-   (select jsonb_agg(jsonb_build_array(a.normalized_value,a.place_id,place.place_type) order by a.normalized_value)
-     from public.enrichment_place_aliases a join public.enrichment_places place on place.id=a.place_id
-     where a.normalized_value=private.normalize_wine_reference_text(w.appellation)),
+   resolved.context,private.place_ancestry_fingerprint((resolved.context->>'place_id')::uuid),
    extract(year from current_date)::integer
  )::text,'UTF8'),'sha256'),'hex')
+ from (select private.maturity_resolution_context(w) as context offset 0) resolved
 $$;
 revoke all on function private.maturity_identity_fingerprint(public.wines) from public,anon,authenticated,powersync_role,service_role;
 
@@ -136,9 +241,44 @@ begin
 end;
 $patch$;
 
+-- An unsupported result is also a decision. A reference can be removed and
+-- restored while the worker is looking it up, leaving the same final input
+-- hash. Retry the whole transaction if reference metadata changed meanwhile.
+do $patch$
+declare original text:=pg_get_functiondef('public.process_maturity_enrichment_jobs(text,integer)'::regprocedure); body text;
+begin
+ body:=replace(original,'    v_retried integer := 0;',
+  '    v_retried integer := 0; v_reference_generation bigint; v_household_generation bigint; v_household_generations jsonb;');
+ body:=replace(body, $old$    for v_claim in$old$,
+  $new$    select generation into v_reference_generation from private.common_library_cache_generation where singleton;
+    select coalesce(jsonb_object_agg(household_id,generation),'{}'::jsonb) into v_household_generations
+      from private.common_library_household_generation;
+    for v_claim in$new$);
+ body:=replace(body, $old$            v_result := private.calculate_maturity_projection(v_claim.job_id);
+            v_outcome := v_result ->> 'status';$old$,
+  $new$            v_household_generation:=coalesce((v_household_generations->>v_claim.household_id::text)::bigint,0);
+            if not exists(select 1 from public.wines w where w.id=v_claim.wine_id and w.household_id=v_claim.household_id
+              and private.maturity_enrichment_input_fingerprint(w)=v_claim.input_fingerprint) then
+              raise exception using errcode='55P03',message='Maturity input changed during claim';
+            end if;
+            v_result := private.calculate_maturity_projection(v_claim.job_id);
+            v_outcome := v_result ->> 'status';
+            if v_outcome is distinct from 'complete' and (v_reference_generation is distinct from
+              (select generation from private.common_library_cache_generation where singleton)
+              or v_household_generation is distinct from coalesce((select generation from private.common_library_household_generation
+                where household_id=v_claim.household_id),0)) then
+              raise exception using errcode='55P03',message='Reference changed during unresolved maturity calculation';
+            end if;$new$);
+ if body=original or strpos(body,'v_reference_generation bigint')=0
+   or strpos(body,'Reference changed during unresolved maturity calculation')=0 then
+   raise exception 'Unexpected maturity worker reference guard'; end if;
+ execute body;
+end;
+$patch$;
+
 create function private.capture_maturity_projection_inputs() returns trigger
 language plpgsql security definer set search_path='' as $$
-declare w public.wines%rowtype;
+declare w public.wines%rowtype; v_place uuid;
 begin
   if new.projection_type not in ('maturity','storage') and not (new.projection_type='pairing' and new.context_key='wine-profile') then return new; end if;
   -- Avoid a lock cycle with an edit that already holds the wine while
@@ -147,7 +287,12 @@ begin
   delete from private.maturity_projection_inputs where projection_id=new.id;
   if w.id is not null and ((new.projection_type in ('maturity','storage') and new.input_fingerprint=private.maturity_enrichment_input_fingerprint(w))
     or (new.projection_type='pairing' and new.input_fingerprint=private.wine_enrichment_input_fingerprint(w))) then
-    insert into private.maturity_projection_inputs values(new.id,case when new.projection_type='pairing' then private.recommendation_wine_identity(w) else private.maturity_identity_fingerprint(w) end);
+    if new.projection_type in ('maturity','storage') then
+      v_place:=private.maturity_resolved_place(w);
+    end if;
+    insert into private.maturity_projection_inputs(projection_id,identity_fingerprint,source_place_id,place_fingerprint)
+    values(new.id,case when new.projection_type='pairing' then private.recommendation_wine_identity(w) else private.maturity_identity_fingerprint(w) end,
+      v_place,private.place_ancestry_fingerprint(v_place));
   end if;
   return new;
 end $$;
@@ -163,10 +308,45 @@ language sql stable security definer set search_path='' as $$
    where i.projection_id=p_id and p.wine_id=w.id and p.household_id=w.household_id
      and private.projection_profiles_usable(p.id)
      and i.identity_fingerprint=private.maturity_identity_fingerprint(w)
+     and i.source_place_id is not null and i.place_fingerprint=private.place_ancestry_fingerprint(i.source_place_id)
      and (p.projection_type <> 'storage' or p.input_fingerprint=private.maturity_enrichment_input_fingerprint(w))
      and (p.valid_until is null or p.valid_until>statement_timestamp()))
 $$;
 revoke all on function private.maturity_projection_applicable(uuid,public.wines) from public,anon,authenticated,powersync_role,service_role;
+
+-- A cuvée can select a place independently of the bottle's appellation text.
+-- Wake only completed demands whose actual recorded ancestry has changed.
+create function private.repair_maturity_places(p_limit integer) returns void
+language plpgsql security definer set search_path='' as $$
+declare r record;
+begin
+ for r in select d.id
+   from public.enrichment_demands d join public.wines w on w.id=d.wine_id and w.household_id=d.household_id
+   where d.capability='maturity' and d.demand_status in ('complete','partial')
+    and not exists(select 1 from public.enrichment_jobs j where j.demand_id=d.id and j.job_status in ('queued','leased','retrying'))
+    and exists(select 1 from public.wine_enrichment_projections p left join private.maturity_projection_inputs i on i.projection_id=p.id
+      where p.household_id=d.household_id and p.wine_id=d.wine_id and p.projection_type='maturity' and p.status='current'
+       and (i.projection_id is null or i.source_place_id is null
+        or i.place_fingerprint is distinct from private.place_ancestry_fingerprint(i.source_place_id)))
+   order by d.id for update of d skip locked for share of w skip locked limit p_limit
+ loop
+  update public.enrichment_demands d set input_fingerprint=private.maturity_enrichment_input_fingerprint(w),
+   demand_status='queued',attempt_count=0,next_attempt_at=null,last_attempted_at=null,
+   last_completed_at=null,last_error_code=null,requested_at=now(),updated_at=now()
+   from public.wines w where d.id=r.id and w.id=d.wine_id and w.household_id=d.household_id;
+ end loop;
+end $$;
+revoke all on function private.repair_maturity_places(integer) from public,anon,authenticated,powersync_role,service_role;
+do $patch$
+declare original text:=pg_get_functiondef('public.enqueue_maturity_enrichment_jobs(integer)'::regprocedure); body text;
+begin
+ body:=replace(original, $old$    with candidates as ($old$,
+  $new$    perform private.repair_maturity_places(p_limit);
+    with candidates as ($new$);
+ if body=original then raise exception 'Unexpected maturity enqueuer'; end if;
+ execute body;
+end;
+$patch$;
 
 -- A model must not combine traits read under one alias with a fingerprint
 -- captured after that alias was reassigned. Avoid waiting while holding a job.
@@ -176,14 +356,70 @@ begin
  original:=pg_get_functiondef('private.resolve_hierarchical_maturity(uuid)'::regprocedure);
  body:=replace(original, $old$        order by alias.id limit 1;$old$,
    $new$        order by alias.id limit 1 for share of alias nowait;$new$);
- if body=original then raise exception 'Unexpected hierarchical alias lookup'; end if;
+ body:=replace(body, $old$    if v_cuvee.profile_id is null
+       and not exists ($old$,
+   $new$    -- Lock each link before following it; a recursive snapshot alone can
+    -- miss a parent that was replaced just before the row lock was acquired.
+    perform private.lock_place_ancestry(v_leaf_place_id);
+    if v_cuvee.profile_id is null
+       and not exists ($new$);
+ body:=replace(body, $old$        'status', 'projected',
+        'confidence', v_confidence,$old$,
+   $new$        'status', 'projected',
+        'source_place_id', v_leaf_place_id,
+        'source_cuvee_profile_id', v_cuvee.profile_id,
+        'source_cuvee_candidates', v_cuvee_candidate_count,
+        'source_producer_id', v_producer_id,
+        'source_producer_profile_id', v_producer.profile_id,
+        'source_producer_label', v_producer.producer_name,
+        'source_release_id', v_release_id,
+        'source_release_profile_id', v_release.profile_id,
+        'confidence', v_confidence,$new$);
+ if body=original or strpos(body,'source_place_id'', v_leaf_place_id')=0
+   or strpos(body,'private.lock_place_ancestry(v_leaf_place_id)')=0 then raise exception 'Unexpected hierarchical alias lookup'; end if;
  execute body;
  original:=pg_get_functiondef('private.calculate_flat_maturity_projection(uuid)'::regprocedure);
  body:=replace(original, $old$        typed.profile_id
     limit 1;$old$,
    $new$        typed.profile_id
-    limit 1 for share of alias nowait;$new$);
- if body=original then raise exception 'Unexpected flat maturity alias lookup'; end if;
+    limit 1 for share of alias,place nowait;$new$);
+ body:=replace(body, $old$    with recursive ancestors(place_id, depth) as ($old$,
+   $new$    perform private.lock_place_ancestry(v_place.place_id);
+    with recursive ancestors(place_id, depth) as ($new$);
+ if body=original or strpos(body,'private.lock_place_ancestry(v_place.place_id)')=0 then raise exception 'Unexpected flat maturity alias lookup'; end if;
+ execute body;
+ original:=pg_get_functiondef('private.calculate_maturity_projection(uuid)'::regprocedure);
+ body:=replace(original,'    v_profile_ids uuid[];','    v_profile_ids uuid[]; v_source_context jsonb; v_bound_count integer;');
+ body:=replace(body, $old$    v_storage_id := (v_flat ->> 'storage_projection_id')::uuid;$old$,
+   $new$    v_storage_id := (v_flat ->> 'storage_projection_id')::uuid;
+    select src.context,(select count(*) from private.maturity_projection_inputs i
+      where i.projection_id in (v_maturity_id,v_storage_id) and i.identity_fingerprint=src.identity_hash)
+      into v_source_context,v_bound_count from (
+        select private.maturity_resolution_context(w) context,private.maturity_identity_fingerprint(w) identity_hash
+        from public.wines w where w.id=v_job.wine_id offset 0) src;
+    if v_source_context->>'place_id' is distinct from v_resolved->>'source_place_id'
+      or v_source_context->>'cuvee_profile_id' is distinct from v_resolved->>'source_cuvee_profile_id'
+      or v_source_context->>'cuvee_candidates' is distinct from v_resolved->>'source_cuvee_candidates'
+      or v_source_context->>'producer_id' is distinct from v_resolved->>'source_producer_id'
+      or v_source_context->>'producer_profile_id' is distinct from v_resolved->>'source_producer_profile_id'
+      or v_source_context->>'producer_label' is distinct from v_resolved->>'source_producer_label'
+      or v_source_context->>'release_id' is distinct from v_resolved->>'source_release_id'
+      or v_source_context->>'release_profile_id' is distinct from v_resolved->>'source_release_profile_id'
+      or v_bound_count is distinct from 2 then
+      delete from private.maturity_projection_inputs where projection_id in (v_maturity_id,v_storage_id);
+    else
+      update private.maturity_projection_inputs set source_place_id=(v_resolved->>'source_place_id')::uuid,
+      place_fingerprint=private.place_ancestry_fingerprint((v_resolved->>'source_place_id')::uuid)
+      where projection_id in (v_maturity_id,v_storage_id);$new$);
+      -- close the conditional in the generated function below
+ body:=replace(body, $old$      where projection_id in (v_maturity_id,v_storage_id);
+    select coalesce(array_agg(value::uuid)$old$,
+   $new$      where projection_id in (v_maturity_id,v_storage_id);
+    end if;
+    select coalesce(array_agg(value::uuid)$new$);
+ if body=original or strpos(body,'v_source_context jsonb')=0
+   or strpos(body,'end if;'||chr(10)||'    select coalesce(array_agg(value::uuid)')=0 then
+   raise exception 'Unexpected hierarchical maturity publication'; end if;
  execute body;
 end;
 $patch$;

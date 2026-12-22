@@ -179,6 +179,12 @@ cross join (
         ('00000000-0000-4000-8000-00000000c101'::uuid),
         ('00000000-0000-4000-8000-00000000c102'::uuid)
 ) projection(id);
+-- This fixture fabricates projections and explicitly binds the selected place.
+update private.maturity_projection_inputs i set source_place_id=pp.place_id,
+ place_fingerprint=private.place_ancestry_fingerprint(pp.place_id)
+from public.enrichment_place_profiles pp,review_subject subject
+where pp.profile_id=subject.profile_id and i.projection_id in
+ ('00000000-0000-4000-8000-00000000c101','00000000-0000-4000-8000-00000000c102');
 
 select is(
     (select count(*) from public.wine_enrichment_projection_profiles),

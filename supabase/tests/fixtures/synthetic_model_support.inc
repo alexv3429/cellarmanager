@@ -26,6 +26,13 @@ begin
  where p.household_id=p_household and p.status='current' and p.knowledge_version_id=(select knowledge_version_id from public.enrichment_profiles where id=v_profile)
   and (p.projection_type in ('maturity','storage') or (p.projection_type='pairing' and p.context_key='wine-profile'))
   and not exists(select 1 from public.wine_enrichment_projection_profiles l where l.projection_id=p.id and l.profile_id=v_profile);
+ -- Fabricated projection rows in these fixtures explicitly bind to their
+ -- synthetic reviewed place; actual workers record the selected place.
+ update private.maturity_projection_inputs i set source_place_id=pp.place_id,
+   place_fingerprint=private.place_ancestry_fingerprint(pp.place_id)
+ from public.wine_enrichment_projections p,public.enrichment_place_profiles pp
+ where i.projection_id=p.id and p.household_id=p_household and p.projection_type in ('maturity','storage')
+   and i.source_place_id is null and pp.profile_id=v_profile;
  update public.enrichment_source_policies set status='reviewed',effective_to=current_date,
   terms_checked_on=current_date,evidence_url='https://example.invalid/synthetic-model-support',
   display_right='allowed',normalized_storage_right='prohibited',raw_payload_storage_right='prohibited',

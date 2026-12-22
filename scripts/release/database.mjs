@@ -21,7 +21,7 @@ const contracts = {
   "20261220190100": { phase: 1, count: 244, definitionHash: "e3fb85b6c86e6c91f2ef3ec416b5d828eac7a7b4739c05f514edd78e20150006" },
   "20261221150000": { phase: 2, count: 249, definitionHash: "00d45590040bbd3015b457da674107e9dc1e5af57b231b6df7282aa44965efda" },
   "20261222120000": { phase: 3, count: 252, definitionHash: "874f8078dcb83d2f3ad6015895f0cb3cdc19efc71523f326f699f53c4c636cfe" },
-  "20261223131000": { phase: 3, count: 263, advice: true, definitionHash: "c9c4efa26f08c6ab9fab6f9d44b1e6df85a70c684ac57e6c7f580c72c204c0c4" },
+  "20261223131000": { phase: 3, count: 263, advice: true, definitionHash: "d5c9e254921f94393b042136919acf9271e1b199c7cb6baf692b39eacdb65c10" },
 }
 
 // These Worker calls run under service_role in every reviewed release.
