@@ -3089,3 +3089,19 @@ of production coverage. In two local SQL trials a 40-wine catalogue page took
 about 67–100 ms before and 100–113 ms after; one pairing request took about
 348–368 ms before and 463–571 ms after. The isolated timings are not frontend
 or production measurements and must be checked after deployment.
+
+## 2026-12-22 — Phase 3b recommendation reliability draft
+
+The proposed Phase 3b.1 changes bind maturity and pairing advice to current
+wine identity, source rights, member scope and relevant inputs. They retain
+historical projections while withholding invalid ones and introduce a shared
+response generation for documentary and scored pairing results. This is a
+review draft, not an authorized production release.
+
+A clean disposable database passed 6,935 SQL checks. Local application CI
+passed with one skipped test. A two-session synthetic stock race rejected the
+stale comparison and preserved the committed reservation. Independent review
+identified source-authorization and stale-response defects that were corrected.
+The full Phase 3b end-to-end acceptance matrix and an operational workflow for
+reviewed dish mappings remain outstanding. Installed-client coordination and
+the existing release preflight remain required before any future release.
