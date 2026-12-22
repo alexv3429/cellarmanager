@@ -1,5 +1,11 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-22 — Production release control
+
+The [release preflight](release-safety.md) checks the maturity and pairing
+entry points and installed definitions before traffic can change. A successful
+merge leaves the active frontend in place. The advice logic is unchanged.
+
 ## 2026-12-21 — Bottle movements, PR #249
 
 **Gate 1, owner-facing behavior.** The cellar and maturity tracker retain

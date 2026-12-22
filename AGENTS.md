@@ -22,11 +22,17 @@ application has multiple users.
   manually rather than repeating completed work.
 - Do not introduce additional validation processes without a demonstrated need.
   The owner merges pull requests manually; never merge on their behalf.
-- For future changes, use the simplest practical delivery sequence: develop,
-  run tests and CI, have the owner merge the PR, deploy automatically (including
-  migrations where technically possible), then verify the running application.
-  Automate recurring delivery operations where safe, while preserving data
-  integrity; do not launch a separate automation project solely for this rule.
+- A GitHub merge never authorizes a production release. The owner alone decides
+  and performs merges. Automatic builds may upload inactive Worker versions only.
+- Obtain explicit owner authorization for the production release and its scope.
+  Then execute the complete [release procedure](docs/release-safety.md)
+  autonomously, without routine intermediate approvals. Verify recovery options
+  before any data change. Preserve user data, pending operations and their IDs,
+  permissions and the last compatible frontend.
+- Run the read-only preflight and use the guarded local promotion command.
+  Stop on missing evidence, incompatible dependencies or unexpected changes.
+  Verify the running application and synchronization after release. Never
+  deploy directly from a branch, a merge hook or CI.
 
 ## Common wine reference and identity matching
 

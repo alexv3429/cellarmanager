@@ -30,6 +30,10 @@ git push -u origin HEAD
 Open a ready pull request and wait for **CI Gate**. Do not merge while it is
 pending or failing. Keep the branch current when GitHub requests it.
 
+The owner merges manually. Merges only produce inactive builds. Production
+releases require separate, explicit owner authorization and the
+[local release procedure](docs/release-safety.md).
+
 The inventory acceptance suite requires the local Supabase Docker stack with
 current migrations. It copies schema only into an isolated temporary database,
 runs simultaneous authenticated transactions against synthetic fixtures, then

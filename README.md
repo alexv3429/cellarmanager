@@ -142,6 +142,7 @@ applies the migrations and seed. Never reset a database containing private data
 to run these checks.
 
     npm run supabase -- start
+    npm run release:catalog
     npm run supabase -- test db --local
     npm run inventory:acceptance
     npm run membership:acceptance
@@ -153,7 +154,11 @@ suite, and both dependency audits behind the required `CI Gate` check.
 
 ## Deployment
 
-Build with:
+GitHub merges upload inactive Worker versions. The owner authorizes
+production separately. Follow the [release procedure](docs/release-safety.md)
+for preflight, compatibility, promotion and recovery.
+
+Build the web assets locally with
 
     npm run web:build
 
