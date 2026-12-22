@@ -394,7 +394,12 @@ export function PairingView({
   const visibleUnscored = unscoredMatches.slice(0, Math.max(0, limit - visibleMatches.length))
   const hasMoreCards = Boolean((result && result.totalCount > limit) || (unscored && unscored.totalCount > limit) ||
     matches.length + unscoredMatches.length > limit)
-  const visibleWarnings = unscored?.warnings.filter((warning) => !scoredWineIds.has(warning.wineId) &&
+  // A scored card outside the current display budget cannot carry its warning
+  // yet. Keep that warning visible separately until its annotated card appears.
+  const displayedWarnings = new Set(visibleMatches.filter(({ suggestion }) =>
+    ["avoid", "conflict"].includes(suggestion.structuredPairing?.polarity ?? "")).map(({ suggestion }) => suggestion.wineId))
+  if (rejected && ["avoid", "conflict"].includes(rejected.structuredPairing?.polarity ?? "")) displayedWarnings.add(rejected.wineId)
+  const visibleWarnings = unscored?.warnings.filter((warning) => !displayedWarnings.has(warning.wineId) &&
     warning.maturity?.wineId === warning.wineId && warning.maturity.asOfDate === date && stock.catalog && matchesDisplayedWine(
       stock.catalog.find((row) => row.id === warning.wineId) as WineCatalogEntry | undefined,
       warning.maturity?.wineIdentity, warning.maturity?.wineEditToken, library.identity_tokens?.[warning.wineId]) &&
@@ -1016,9 +1021,10 @@ export function PairingView({
             <Notice tone="warning">{t("No suitable match in these cellars.")}</Notice>
           ) : null}
 
-          {rejected && result.suggestions.length === 0 ? (
+          {rejected && (result.suggestions.length === 0 || ["avoid", "conflict"].includes(rejected.structuredPairing?.polarity ?? "")) ? (
             <details className="pairing-results__rejected">
-              <summary>{t("Why the closest bottle was rejected")}</summary>
+              <summary>{t(rejected.structuredPairing?.polarity === "avoid" ? "Pairing discouraged" :
+                rejected.structuredPairing?.polarity === "conflict" ? "Conflicting pairing evidence" : "Why the closest bottle was rejected")}</summary>
               <strong>
                 {rejected.producer} — {rejected.cuvee}{" "}
                 {rejected.vintage ?? "NV"}

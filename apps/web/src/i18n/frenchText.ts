@@ -58,6 +58,7 @@ export const frenchText: Readonly<Record<string, string>> = {
   "From {year}": "À partir de {year}",
   "Until {year}": "Jusqu’en {year}",
   "Choose a preparation.": "Quelle préparation ?",
+  "Several preparations share this name": "Plusieurs préparations portent ce nom",
   "Documentary authorization needs to be refreshed.": "L’autorisation documentaire doit être actualisée.",
   "Unable to load documented dishes.": "Impossible de charger les plats documentés.",
   "This documented preparation is no longer available.": "Cette préparation documentée n’est plus disponible.",

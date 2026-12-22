@@ -1,5 +1,5 @@
 import { useId, useState } from "react"
-import { matchesSearch } from "../data/searchFilters"
+import { matchesSearch, normalizeSearchText } from "../data/searchFilters"
 import { useLanguage } from "../i18n/useLanguage"
 
 // Each alias leads to one or more reviewed preparations, never a guessed recipe.
@@ -37,10 +37,20 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
   const id = useId()
   const [expanded, setExpanded] = useState(false)
   const [index, setIndex] = useState(-1)
-  const normalizeDish = (value: string) => value.replace(/œ/gi, "oe").replace(/[-_]+/g, " ")
-  const options = groups.flatMap(({ dishes }) => dishes).filter((dish) =>
+  const normalizeDish = (value: string) => value.replace(/œ/gi, "oe").replace(/[\p{P}]+/gu, " ")
+  // Identical labels do not establish identity. Keep every reference intact,
+  // but do not ask people to choose between visually identical options.
+  const byLabel = new Map<string, DishSearchOption[]>()
+  for (const dish of groups.flatMap(({ dishes }) => dishes)) {
+    const label = normalizeSearchText(normalizeDish(t(dish.name)))
+    const existing = byLabel.get(label) ?? []
+    if (!existing.some((item) => item.id === dish.id)) existing.push(dish)
+    byLabel.set(label, existing)
+  }
+  const options = [...byLabel.values()].filter((items) => items.some((dish) =>
     matchesSearch([t(dish.name), dish.key, aliases[dish.key], ...dish.searchTerms].filter((value): value is string => Boolean(value)).map(normalizeDish),
-      normalizeDish(selected ? t(selected.name) : query)))
+      normalizeDish(selected ? t(selected.name) : query))))
+    .map((items) => ({ dish: items[0], ambiguous: items.length > 1 }))
   const close = () => { setExpanded(false); setIndex(-1) }
   const choose = (dish: DishSearchOption) => {
     close()
@@ -74,27 +84,31 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault()
           setExpanded(true)
-          const next = Math.min(options.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)))
-          setIndex(next)
-          document.getElementById(id + "-" + next)?.scrollIntoView?.({ block: "nearest" })
+          const direction = event.key === "ArrowDown" ? 1 : -1
+          let next = index < 0 && direction < 0 ? options.length : index
+          do { next += direction } while (next >= 0 && next < options.length && options[next].ambiguous)
+          if (next >= 0 && next < options.length) {
+            setIndex(next)
+            document.getElementById(id + "-" + next)?.scrollIntoView?.({ block: "nearest" })
+          }
         } else if (event.key === "Enter") {
           event.preventDefault()
           const option = options[index] ?? (!incomplete && options.length === 1 ? options[0] : null)
-          if (expanded && option) {
-            choose(option)
+          if (expanded && option && !option.ambiguous) {
+            choose(option.dish)
             event.currentTarget.blur()
           }
         }
       }}
     />
     <div id={id + "-options"} hidden={!expanded} role="listbox" aria-label={t("What are you serving?")}>
-      {options.map((dish, n) => <button key={dish.id} id={id + "-" + n} type="button" role="option"
-        aria-selected={n === index} tabIndex={-1}
+      {options.map(({ dish, ambiguous }, n) => <button key={dish.id} id={id + "-" + n} type="button" role="option"
+        aria-selected={n === index} disabled={ambiguous} tabIndex={-1}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
           choose(dish)
           document.getElementById(id)?.blur()
-        }}>{t(dish.name)}</button>)}
+        }}>{t(dish.name)}{ambiguous && <> — {t("Several preparations share this name")}</>}</button>)}
     </div>
     {query.trim() && !selected && options.length > 1 && <small role="status">{t("Choose a preparation.")}</small>}
     {query.trim() && !options.length && !incomplete && <small role="status">{t("No known dish. Try another ingredient.")}</small>}

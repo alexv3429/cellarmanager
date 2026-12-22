@@ -740,13 +740,22 @@ it("uses the newly linked dish rather than the previous typed query for suggesti
     await act(async () => input.focus())
     expect([...target.querySelectorAll('[role="option"]')].map(node => node.textContent)).toContain("Second preparation")
     expect([...target.querySelectorAll('[role="option"]')].map(node => node.textContent)).not.toContain("First preparation")
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "First")
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    await act(async () => [...target.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(option => option.textContent === "First preparation")!.click())
+    expect(vi.mocked(getUnscoredDishSuggestions).mock.calls.at(-1)?.slice(0, 5)).toEqual(["h", "first", [], [], null])
   } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
 })
 
-it("shares the initial three-card limit across scored and unscored results", async () => {
+it.each([
+  { scored: 2, warnedIndex: 0 },
+  { scored: 4, warnedIndex: 3 },
+])("shares three cards and keeps warnings visible with $scored scored wines", async ({ scored, warnedIndex }) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   const place = { id: "rack", cellar_id: "home", cellar_name: "Home", code: "C2", household_id: "h" }
-  const wines = [0, 1, 2, 3, 4].map(n => ({ id: `mixed-${n}`, household_id: "h", producer: "Synthetic Hill", cuvee: `Wine ${n}`,
+  const wines = [0, 1, 2, 3, 4, 5, 6].map(n => ({ id: `mixed-${n}`, household_id: "h", producer: "Synthetic Hill", cuvee: `Wine ${n}`,
     vintage: 2020, format_ml: 750, color: "white", appellation: null, area: null }))
   const rows = wines.map(w => ({ ...w, wine_id: w.id, location_id: "rack", id: `hold-${w.id}`, revision: 1, quantity: 1, authoritative_quantity: 1 }))
   const locations = [{ cellar: "Home", location: "C2", cellarId: "home", locationId: "rack", quantity: 1, revision: 1 }]
@@ -757,12 +766,19 @@ it("shares the initial three-card limit across scored and unscored results", asy
   vi.mocked(useCellarStock).mockReturnValue({ catalog: wines, wines, holdings: rows, locations: [place], locationsById: new Map([[place.id, place]]) } as never)
   vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
   vi.mocked(getDishReferences).mockResolvedValue([{ hasEditorial: true, id: "mixed-dish", names: { en: "Mixed preparation" }, aliases: [], sourceNames: [], profile: dish }])
-  vi.mocked(getDinnerPairings).mockResolvedValue({ dish, status: "suggestions", totalCount: 2, assessedCandidates: 2, bestRejected: null,
-    preferredColors: [], preferredStyle: null, stockWines: 5, suggestions: wines.slice(0, 2).map(card), unavailableProfiles: 2, originGeneration: "g1" } as unknown as Result)
+  vi.mocked(getDinnerPairings).mockResolvedValue({ dish, status: "suggestions", totalCount: scored, assessedCandidates: scored + 1,
+    bestRejected: { wineId: wines[6].id, producer: wines[6].producer, cuvee: wines[6].cuvee, color: wines[6].color,
+      vintage: wines[6].vintage, maturity: maturity(wines[6]), reasons: [], cautions: [], scoreLabel: "Pairing discouraged",
+      structuredPairing: { polarity: "avoid", evidence: [{ strength: "avoid", reason: "Synthetic caution", sources: ["Synthetic source"] }] } },
+    preferredColors: [], preferredStyle: null, stockWines: 7, suggestions: wines.slice(0, scored).map((wine, index) => ({ ...card(wine),
+      ...(scored > 3 && index === warnedIndex ? { structuredPairing: { polarity: "conflict", evidence: [{ strength: "avoid", reason: "Additional caution", sources: ["Independent source"] }] } } : {}) })),
+    unavailableProfiles: 2, originGeneration: "g1" } as unknown as Result)
   vi.mocked(getUnscoredDishSuggestions).mockResolvedValue({ generation: "g1", totalCount: 2, originReason: null,
-    warnings: [{ wineId: wines[4].id, producer: wines[4].producer, cuvee: wines[4].cuvee, maturity: maturity(wines[4]),
-      pairing: { polarity: "avoid", evidence: [{ strength: "avoid", reason: "Synthetic caution", sources: ["Synthetic source"] }] } }],
-    suggestions: wines.slice(2, 4).map(w => ({ ...card(w), quantityElsewhere: 0, evidence: [{ strength: "possible", reason: "Synthetic evidence", sources: ["Synthetic source"] }] })) })
+    warnings: [{ wineId: wines[6].id, producer: wines[6].producer, cuvee: wines[6].cuvee, maturity: maturity(wines[6]),
+      pairing: { polarity: "avoid", evidence: [{ strength: "avoid", reason: "Synthetic caution", sources: ["Synthetic source"] }] } },
+      { wineId: wines[warnedIndex].id, producer: wines[warnedIndex].producer, cuvee: wines[warnedIndex].cuvee, maturity: maturity(wines[warnedIndex]),
+        pairing: { polarity: "conflict", evidence: [{ strength: "avoid", reason: "Additional caution", sources: ["Independent source"] }] } }],
+    suggestions: wines.slice(scored, scored + 2).map(w => ({ ...card(w), quantityElsewhere: 0, evidence: [{ strength: "possible", reason: "Synthetic evidence", sources: ["Synthetic source"] }] })) })
   const library = { ...emptyLibrary, identity_tokens: Object.fromEntries(wines.map(w => [w.id, "v1"])), receipts: [], pending: 0, limited: false,
     retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
   const target = document.createElement("div")
@@ -776,9 +792,11 @@ it("shares the initial three-card limit across scored and unscored results", asy
     expect(target.querySelectorAll(".dinner-match")).toHaveLength(3)
     expect(target.textContent).toContain("Pairing discouraged")
     expect(target.textContent).toContain("Synthetic caution")
+    expect(target.textContent).toContain("Additional caution")
+    expect(target.querySelector(".pairing-results__rejected summary")?.textContent).toBe("Pairing discouraged")
     const more = [...target.querySelectorAll<HTMLButtonElement>("button")].find(button => /Show more/.test(button.textContent ?? ""))!
     expect(more).toBeTruthy()
     await act(async () => more.click())
-    expect(target.querySelectorAll(".dinner-match")).toHaveLength(4)
+    expect(target.querySelectorAll(".dinner-match")).toHaveLength(scored + 2)
   } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
 })
