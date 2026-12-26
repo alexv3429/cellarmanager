@@ -65,3 +65,33 @@ test('requires explicit reviewed unresolved rules and accepts existing profile k
   input.version = 2147483648
   assert.throws(() => validateDishReference(input), /version/)
 })
+
+
+test('validates exact reviewed source items and never widens unreviewed scope', () => {
+  const input = reference()
+  const digest = 'a'.repeat(64)
+  const item = { source_kind:'document', source_ref:digest, source_digest:digest, profile_index:0, item_index:1,
+    resolution:'precise', identity_ref:'synthetic-culinary/roasted-roots', first_vintage:2021, last_vintage:2022,
+    format_ml:750, wine_color:'white', reviewed_by:reviewed.reviewed_by, review_basis:reviewed.review_basis, rights_basis:reviewed.rights_basis }
+  input.items = [item]
+  assert.deepEqual(validateDishReference(input).items[0],item)
+  assert.throws(() => validateDishReference({...input,items:[{...item,source_digest:'b'.repeat(64)}]}), /digest/)
+  assert.throws(() => validateDishReference({...input,items:[{...item,first_vintage:2023}]}), /vintage/)
+  assert.throws(() => validateDishReference({...input,items:[{...item,resolution:'ambiguous'}]}), /resolution/)
+  assert.throws(() => validateDishReference({...input,items:[item,item]}), /Duplicate/)
+  assert.throws(() => validateDishReference({...input,items:[{...item,rights_basis:'unknown'}]}), /rights/)
+  assert.equal(validateDishReference({...input,items:[{...item,resolution:'ambiguous',identity_ref:null}]}).items[0].resolution,'ambiguous')
+  assert.equal(Object.hasOwn(validateDishReference(reference()),'items'),false)
+})
+
+test('lists authorized item coordinates through the operator RPC', async () => {
+  const { listDishSourceItems } = await import('./import_dish_reference.mjs')
+  const household = 'b1111111-1111-4111-8111-111111111111'
+  const result = await listDishSourceItems(household, { url:'http://localhost:54321', serviceKey:'secret', fetchImpl:async (url, options) => {
+    assert.equal(url.pathname, '/rest/v1/rpc/list_reviewed_dish_source_items')
+    assert.equal(JSON.parse(options.body).p_household_id, household)
+    return { ok:true, status:200, json:async () => [{source_kind:'document',profile_index:0,item_index:1}] }
+  } })
+  assert.equal(result[0].item_index,1)
+  await assert.rejects(listDishSourceItems('invalid', {url:'http://localhost:54321',serviceKey:'secret'}),/household/)
+})

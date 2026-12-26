@@ -23,7 +23,8 @@ const contracts = {
   "20261222120000": { phase: 3, count: 252, definitionHash: "874f8078dcb83d2f3ad6015895f0cb3cdc19efc71523f326f699f53c4c636cfe" },
   "20261223131000": { phase: 3, count: 263, advice: true, definitionHash: "d5c9e254921f94393b042136919acf9271e1b199c7cb6baf692b39eacdb65c10" },
   "20261223140000": { phase: 3, count: 264, advice: true, dishes: true, dishDefinitionHash: "04c39919ead3849b1f0d6f8df7c697bac8163f3e5c48f0f5e1c4c32908a587f0", definitionHash: "0f955a629f942f15680651f8c8e443e04248911ed3208c897b5c16a0be960706" },
-  "20261223150000": { phase: 3, count: 265, advice: true, dishes: true, imports: true, dishDefinitionHash: "299d9d8ebf6c2d59f68eff9b3b0f290f580acb242886c9357bdbd1a896791e1e", definitionHash: "b2ac86a1a9bfd0ef0687106061eb2d62fd98538114795c127e8a8ad697df44a7" },
+  "20261223150000": { phase: 3, count: 265, advice: true, dishes: true, imports: true, dishDefinitionHash: "445785a2bda7167d64a30b85fa6c54a24d30886b4b0527959263b7d697c7f14c", definitionHash: "64bfedad8a37683073f46070516bea2747433be8b15a2adecd9bc737e2646461" },
+  "20261223153000": { phase: 3, count: 266, advice: true, dishes: true, imports: true, dishDefinitionHash: "445785a2bda7167d64a30b85fa6c54a24d30886b4b0527959263b7d697c7f14c", definitionHash: "124a1b09d7c6e9be17012ec62deb78a8c6527d82975f4da38b2bae58f3d7a787" },
 }
 
 // These Worker calls run under service_role in every reviewed release.
@@ -116,10 +117,10 @@ export function databaseRequirements(migrationFilenames) {
       "dish_reference_identities", "dish_reference_aliases", "dish_reference_mappings",
       ...(cut.imports ? ["dish_reference_import_versions", "dish_reference_import_heads", "dish_reference_import_keys",
         "dish_reference_import_entries", "dish_reference_import_aliases", "dish_reference_import_unresolved",
-        "dish_reference_import_profile_links"] : []),
+        "dish_reference_import_profile_links", "dish_reference_import_items", "dish_reference_import_item_ownership"] : []),
     ] : [],
     routines: [...routinesByPhase.slice(0, cut.phase + 1).flat(), ...(cut.advice ? currentAdviceRoutines : []), ...(cut.dishes ? dishRoutines : [])],
-    workerRoutines: [...workerRoutines, ...(cut.imports ? ["import_reviewed_dish_reference(jsonb)"] : [])],
+    workerRoutines: [...workerRoutines, ...(cut.imports ? ["import_reviewed_dish_reference(jsonb)", "list_reviewed_dish_source_items(uuid)"] : [])],
     extensions: {
       pgcrypto: "extensions/1.3",
       unaccent: "extensions/1.1",

@@ -16,6 +16,7 @@ const phase3 = databaseRequirements([...files.slice(0, 249),
 ])
 const advice = databaseRequirements(files.slice(0, 263))
 const dishes = databaseRequirements(files.slice(0, 264))
+const beforeLineage = databaseRequirements(files.slice(0, 265))
 const imports = databaseRequirements(files)
 
 test("Supabase shell and agent responses require exactly one catalog row", () => {
@@ -113,6 +114,30 @@ test("the reviewed reference importer is service-only and required by the new cu
   assert.ok(!actual.routines.includes(signature))
   assert.match(databaseIssues({ ...actual, workerRoutines: actual.workerRoutines.filter(x => x !== signature) }, imports).join(" "), /import_reviewed_dish_reference/)
   assert.match(databaseIssues(syntheticDatabase(dishes), imports).join(" "), /Migration mismatch/)
+})
+
+test("item reference operations require service access and restricted private tables", () => {
+  const actual = syntheticDatabase(imports)
+  const signature = "list_reviewed_dish_source_items(uuid)"
+  assert.ok(actual.workerRoutines.includes(signature))
+  assert.ok(!actual.routines.includes(signature))
+  assert.match(databaseIssues({ ...actual, workerRoutines: actual.workerRoutines.filter(x => x !== signature) }, imports).join(" "), /list_reviewed_dish_source_items/)
+  for (const table of ["dish_reference_import_items", "dish_reference_import_item_ownership"]) {
+    assert.ok(actual.dishReferenceAcl.tables.includes(table))
+    const missing = { ...actual, dishReferenceAcl: { ...actual.dishReferenceAcl, tables: actual.dishReferenceAcl.tables.filter(x => x !== table) } }
+    assert.match(databaseIssues(missing, imports).join(" "), /Could not verify private dish/)
+    for (const role of actual.dishReferenceAcl.roles) {
+      const wrong = { ...actual, dishReferenceAcl: { ...actual.dishReferenceAcl, violations: [[role, table, "SELECT"]] } }
+      assert.match(databaseIssues(wrong, imports).join(" "), /Unexpected private dish reference table privileges/)
+    }
+  }
+})
+
+test("the confirmed lineage trigger is required even with an otherwise compatible catalog", () => {
+  assert.deepEqual(databaseIssues(syntheticDatabase(imports), imports), [])
+  const stale = { ...syntheticDatabase(imports), definitionHash: beforeLineage.definitionHash }
+  assert.match(databaseIssues(stale, imports).join(" "), /Database definitions or privileges differ/)
+  assert.match(databaseIssues(syntheticDatabase(beforeLineage), imports).join(" "), /Migration mismatch/)
 })
 
 test("required extensions must be installed with the reviewed schema and version", () => {
