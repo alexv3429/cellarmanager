@@ -2,6 +2,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
 select no_plan();
+\ir ../fixtures/synthetic_model_support.inc
 
 -- Set the clock inside this rollback-only test. No production RPC accepts
 -- an as-of date, a test setting, or a request to change the decision clock.
@@ -42,21 +43,25 @@ insert into public.wine_enrichment_projections(
   household_id,wine_id,knowledge_version_id,projection_type,context_key,
   method,specificity,confidence,input_fingerprint,recommendation)
 select household_id,id,private.enrichment_seed_uuid('knowledge:pairing-v6'),
-  'pairing','wine-profile','curated-inference','region',0.8,repeat('b',64),
+  'pairing','wine-profile','curated-inference','region',0.8,private.wine_enrichment_input_fingerprint(w),
   jsonb_build_object('wine_color',color,'traits',jsonb_build_object(
     'body',2,'acidity',4,'tannin',2,'sweetness',0,'alcohol',3,'freshness',4,'savory',4,'concentration',2))
-from public.wines where household_id=pg_temp.ref(10);
+from public.wines w where household_id=pg_temp.ref(10);
+-- Synthetic profile has independent reviewed place provenance.
+insert into private.pairing_profile_sources(projection_id,source_kind,source_signature)
+ select p.id,'place',private.pairing_place_signature((select w from public.wines w where w.id=p.wine_id)) from public.wine_enrichment_projections p where p.household_id=pg_temp.ref(10) and p.projection_type='pairing' and p.context_key='wine-profile'
+ on conflict(projection_id) do nothing;
 insert into public.wine_enrichment_projections(
   household_id,wine_id,knowledge_version_id,projection_type,context_key,
   method,specificity,confidence,input_fingerprint,recommendation)
 select household_id,id,private.enrichment_seed_uuid('knowledge:pairing-v6'),
-  'maturity','','curated-inference','region',0.8,repeat('a',64),
+  'maturity','','curated-inference','region',0.8,private.maturity_enrichment_input_fingerprint(w),
   jsonb_build_object('state','hold','as_of_year',extract(year from private.library_advice_day()),
     'state_label','Hold','headline','Hold','message','Wait before a first trial',
     'schema_version',1,'reasons','[]'::jsonb,'warnings','[]'::jsonb,'urgency','later','urgency_score',0,
     'first_trial_year',2029,'best_start_year',2031,
     'best_end_year',2035,'drink_by_year',2040,'confidence_label','high')
-from public.wines where household_id=pg_temp.ref(10);
+from public.wines w where household_id=pg_temp.ref(10);
 
 -- Leave contributions empty: the coverage inventory must read the persisted
 -- relationship itself, rather than a derived list of explanation layers.
@@ -146,6 +151,16 @@ begin
 end;
 $$;
 
+-- A relink invalidates the old model until a worker produces a new profile.
+-- Independent admitted windows remain shared across the available consumers.
+create function pg_temp.no_stale_score(n int) returns boolean language sql as $$
+  select coalesce(j->>'list'=j->>'detail' and j->>'tracking'=j->>'detail'
+    and (j->>'storage' is null or j->>'storage'=j->>'detail')
+    and j->'score'='null'::jsonb,false)
+  from (select pg_temp.compare_five(n) j) q
+$$;
+
+do $$begin perform pg_temp.authorize_synthetic_model_support(pg_temp.ref(10)); end$$;
 set local request.jwt.claim.sub='ab793000-9a21-4000-8100-000000000001';
 set local role authenticated;
 select ok(pg_temp.item(101) @> '{"profile_layers":[],"profile_inventory":{"vintage":"known","producer":"absent","cuvee":"absent"}}',
@@ -208,6 +223,7 @@ reset role;
 insert into public.wine_maturity_overrides(
   household_id,wine_id,first_trial_year,best_start_year,best_end_year,drink_by_year,created_by)
 values(pg_temp.ref(10),pg_temp.ref(101),2022,2028,2030,2033,pg_temp.ref(1));
+select private.bind_wine_override(w,'maturity') from public.wines w where w.id=pg_temp.ref(101);
 set local role authenticated;
 select ok(pg_temp.item(101) @> '{"state":"ready","effective_source":"manual"}',
   'An applicable manual override still wins');
@@ -360,8 +376,9 @@ end$$;
 select ok(pg_temp.item(101) @> '{"effective_source":"editorial_estimate","state":"ready","first_trial_year":2026}'
   and pg_temp.item(101)#>>'{window_opinions,0,sources,0,id}'='amber',
   'A new explicit link restores the applicable source, without resurrecting a withdrawn claim');
-select ok(pg_temp.compare_five(101) @> '{"direct_equality":true,"state":"ready","first":2026,"start":2027,"end":2031}',
-  'The restored link feeds every consumer without a new model calculation');
+select ok(pg_temp.item(101) @> '{"state":"ready","first_trial_year":2026,"best_start_year":2027,"best_end_year":2031}'
+  and pg_temp.no_stale_score(101),
+  'The restored source supplies consistent dates while the old pairing profile is withheld');
 reset role;
 do $$begin
   perform private.withdraw_library_claim(
@@ -370,9 +387,9 @@ do $$begin
     'End of publication for the synthetic first estimate');
 end$$;
 set local role authenticated;
-select ok(pg_temp.compare_five(101) @> '{"direct_equality":true,"source":"model_estimate","state":"hold",
-  "first":2029,"start":2031,"end":2035}' and not (pg_temp.item(101) ? 'window_opinions'),
-  'Ending the last applicable grant clears the shared estimate across all five consumers');
+select ok(pg_temp.item(101) @> '{"effective_source":"unavailable","state":null,"first_trial_year":null}'
+  and not (pg_temp.item(101) ? 'window_opinions') and pg_temp.no_stale_score(101),
+  'Withdrawal clears the estimate and does not revive the pre-relink model');
 reset role;
 
 select ok(not exists(select from pg_proc p join pg_namespace n on n.oid=p.pronamespace
@@ -402,11 +419,16 @@ insert into public.wine_enrichment_projections(
   household_id,wine_id,knowledge_version_id,projection_type,context_key,
   method,specificity,confidence,input_fingerprint,recommendation)
 select household_id,id,private.enrichment_seed_uuid('knowledge:pairing-v6'),
-  'pairing','wine-profile','curated-inference','region',0.8,repeat('c',64),
+  'pairing','wine-profile','curated-inference','region',0.8,private.wine_enrichment_input_fingerprint(w),
   jsonb_build_object('wine_color',color,'traits',jsonb_build_object(
     'body',2,'acidity',4,'tannin',2,'sweetness',0,'alcohol',3,'freshness',4,'savory',4,'concentration',2))
-from public.wines where id between pg_temp.ref(201) and pg_temp.ref(207);
+from public.wines w where id between pg_temp.ref(201) and pg_temp.ref(207);
+-- Synthetic profile has independent reviewed place provenance.
+insert into private.pairing_profile_sources(projection_id,source_kind,source_signature)
+ select p.id,'place',private.pairing_place_signature((select w from public.wines w where w.id=p.wine_id)) from public.wine_enrichment_projections p where p.wine_id between pg_temp.ref(201) and pg_temp.ref(207) and p.projection_type='pairing' and p.context_key='wine-profile'
+ on conflict(projection_id) do nothing;
 
+do $$begin perform pg_temp.authorize_synthetic_model_support(pg_temp.ref(10)); end$$;
 create function pg_temp.tint_doc(producer text, colour text, start_y int, edition_only boolean)
 returns jsonb language sql as $$
   select jsonb_set(jsonb_set(jsonb_set(pg_temp.document('bloom',750,null,null,null),
@@ -451,15 +473,16 @@ do $$begin
 end$$;
 select ok(public.get_library_link(pg_temp.ref(201))->>'status'='linked'
   and pg_temp.item(201)->>'decision_version'=current_setting('test.white')::jsonb->>'decision_version'
-  and pg_temp.compare_five(201) @> '{"direct_equality":true,"first":null,"start":2027,"end":2036,"state":"ready"}',
-  'A parallel red edition does not veto an existing white link or change its five-way decision');
+  and pg_temp.item(201) @> '{"first_trial_year":null,"best_start_year":2027,"best_end_year":2036,"state":"ready"}'
+  and pg_temp.no_stale_score(201),
+  'A parallel red edition preserves the white decision without using its stale profile');
 select ok(pg_temp.compare_five(202) @> '{"direct_equality":true,"start":2027,"end":2036,"state":"ready"}'
   and pg_temp.item(203)->>'best_start_year'='2032' and pg_temp.item(204)->>'best_start_year' is null,
   'Automatic matches separate both colours and leave an ambiguous bottle undecided');
 do $$begin perform pg_temp.choose_white(205); end$$;
-select ok(pg_temp.compare_five(205) @> '{"direct_equality":true,"start":2027,"end":2036,"state":"ready"}'
-  and public.get_library_link(pg_temp.ref(205))#>>'{traits,vintage}'='2019',
-  'An explicit year and colour supply the same decision to the five consumers of an incomplete label');
+select ok(pg_temp.item(205) @> '{"best_start_year":2027,"best_end_year":2036,"state":"ready"}'
+  and pg_temp.no_stale_score(205) and public.get_library_link(pg_temp.ref(205))#>>'{traits,vintage}'='2019',
+  'Explicit variant evidence supplies consistent dates without reusing an old profile');
 do $$begin
   perform pg_temp.deposit(pg_temp.tint_doc('Atelier des Trois Baies','other',2025,true));
   perform pg_temp.deposit(pg_temp.tint_doc('Atelier des Trois Baies','white',null,true));

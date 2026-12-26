@@ -254,8 +254,29 @@ describe("Find and store", () => {
     await act(async () => vi.advanceTimersByTimeAsync(150))
     expect(host.textContent).not.toContain("Grand cru")
     expect(lookup).toHaveBeenCalledTimes(3)
+    expect(host.querySelector<HTMLButtonElement>(submit)?.disabled).toBe(true)
+    await set("input[name=privateLabel]", "My own label")
     await click(submit)
-    expect(add).toHaveBeenCalledWith(expect.objectContaining({ selection: { deferred: true } }))
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ wineCuvee: "My own label", selection: { deferred: true } }))
+  })
+
+  it("withholds a revoked selection without losing the quantity or treating the search prefix as a label", async () => {
+    lookup.mockResolvedValueOnce(page(sample)).mockResolvedValueOnce(page())
+    await show()
+    await set(field, "Av")
+    await click(result)
+    await set("input[name=quantity]", "3")
+    await show([], true, "revoked")
+    await act(async () => vi.advanceTimersByTimeAsync(150))
+    expect(host.textContent).not.toContain(sample.cuvee)
+    expect(host.textContent).not.toContain(sample.producer)
+    expect(host.querySelector<HTMLInputElement>("input[name=quantity]")?.value).toBe("3")
+    expect(host.querySelector<HTMLInputElement>("input[name=privateLabel]")?.value).toBe("")
+    expect(host.querySelector<HTMLButtonElement>(submit)?.disabled).toBe(true)
+    await set("input[name=privateLabel]", "A wine from my label")
+    await click(submit)
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ quantity: 3, wineCuvee: "A wine from my label",
+      wineColor: "other", wineAppellation: null, selection: { deferred: true } }))
   })
 
   it("keeps the previous location only while it belongs to the user, household and active selection", () => {

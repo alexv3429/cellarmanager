@@ -269,15 +269,15 @@ select is((select item ->> 'first_trial_year' from jsonb_array_elements(
         'fc100000-0000-4000-8000-000000000100')) item
     where item ->> 'wine_id' = 'fc100000-0000-4000-8000-000000000110'),
     '2027', 'Catalogue displays the same personalized reviewed year');
-select is(public.set_wine_maturity_override(
-    'fc100000-0000-4000-8000-000000000110',
+select is(public.set_wine_maturity_override_checked(
+    'fc100000-0000-4000-8000-000000000110', public.get_wine_maturity('fc100000-0000-4000-8000-000000000110')->>'wine_identity_token',
     2028, 2031, 2043, null, null, 'My exact wine dates') ->> 'effective_source',
     'manual', 'Wine-specific manual dates outrank reviewed dates');
 select is(public.get_wine_maturity('fc100000-0000-4000-8000-000000000110')
     #>> '{calibration,active}', 'false',
     'Personal timing is not applied a second time to manual dates');
-select is(public.clear_wine_maturity_override(
-    'fc100000-0000-4000-8000-000000000110') ->> 'effective_source',
+select is(public.clear_wine_maturity_override_checked(
+    'fc100000-0000-4000-8000-000000000110', public.get_wine_maturity('fc100000-0000-4000-8000-000000000110')->>'wine_identity_token') ->> 'effective_source',
     'reviewed_reference', 'Clearing manual dates restores reviewed advice');
 reset role;
 

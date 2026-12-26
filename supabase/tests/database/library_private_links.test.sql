@@ -109,13 +109,13 @@ select is((select public.complete_capture_session((result->>'session_id')::uuid)
 select is(public.save_wine_observation(pg_temp.ref(42),null,'personal','tasting','2026-03-12',
   'youthful',null,null,2,4,1,5,'Note privée 42')#>>'{observations,0,note}',
   'Note privée 42','The private note belongs to its original author and label');
-select is(public.set_wine_serving_override(pg_temp.ref(41),10,12,10,20,'open-ahead','Service B4')
+select is(public.set_wine_serving_override_checked(pg_temp.ref(41), public.get_wine_personal_guidance(pg_temp.ref(41))->>'wine_identity_token',10,12,10,20,'open-ahead','Service B4')
   #>>'{serving,override,method}','open-ahead','Serving guidance on the first purchase');
-select is(public.set_wine_serving_override(pg_temp.ref(42),12,14,30,40,'open-ahead','Service A2')
+select is(public.set_wine_serving_override_checked(pg_temp.ref(42), public.get_wine_personal_guidance(pg_temp.ref(42))->>'wine_identity_token',12,14,30,40,'open-ahead','Service A2')
   #>>'{serving,override,method}','open-ahead','Independent serving guidance on the second purchase');
-select is(public.set_wine_maturity_override(pg_temp.ref(41),2025,2026,2027,2030,null,'Réglage B4')
+select is(public.set_wine_maturity_override_checked(pg_temp.ref(41), public.get_wine_maturity(pg_temp.ref(41))->>'wine_identity_token',2025,2026,2027,2030,null,'Réglage B4')
   #>>'{override,best_start_year}','2026','First private maturity window');
-select is(public.set_wine_maturity_override(pg_temp.ref(42),2029,2030,2034,2036,null,'Réglage A2')
+select is(public.set_wine_maturity_override_checked(pg_temp.ref(42), public.get_wine_maturity(pg_temp.ref(42))->>'wine_identity_token',2029,2030,2034,2036,null,'Réglage A2')
   #>>'{override,best_start_year}','2030','Second private maturity window diverges from both the first and the library');
 select is(public.set_member_maturity_calibration(2)->>'year_shift','2','Owner prefers later opening');
 set local request.jwt.claim.sub='cd250000-0640-4000-8100-000000000002';

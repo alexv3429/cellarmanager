@@ -258,8 +258,8 @@ select throws_ok(
 
 select throws_ok(
     $test$
-        select public.set_wine_maturity_override(
-            '00000000-0000-4000-8000-000000000110',
+        select public.set_wine_maturity_override_checked(
+            '00000000-0000-4000-8000-000000000110', public.get_wine_maturity('00000000-0000-4000-8000-000000000110')->>'wine_identity_token',
             2025,
             2027,
             2031,
@@ -275,8 +275,8 @@ select throws_ok(
 
 select throws_ok(
     $test$
-        select public.set_wine_serving_override(
-            '00000000-0000-4000-8000-000000000110',
+        select public.set_wine_serving_override_checked(
+            '00000000-0000-4000-8000-000000000110', public.get_wine_personal_guidance('00000000-0000-4000-8000-000000000110')->>'wine_identity_token',
             15,
             17,
             15,

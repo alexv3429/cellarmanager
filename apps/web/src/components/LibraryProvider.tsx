@@ -6,8 +6,10 @@ import { SnapshotContext } from "./useMaturity"
 import { emptyLibrary, LibraryContext, type LibraryState } from "./useLibrary"
 
 function denied(error: unknown) {
-  const cause = error instanceof Error ? error.cause : null
-  return cause && typeof cause === "object" && "code" in cause && ["42501", "28000", "PGRST301"].includes(String(cause.code))
+  const reason = error instanceof Error && error.cause ? error.cause : error
+  const code = typeof reason === "object" && reason && "code" in reason ? reason.code : undefined
+  if (["42501", "28000", "PGRST301", "PGRST302", "PGRST303", "401", "403"].includes(String(code))) return true
+  return error instanceof Error && /access denied|permission denied|not a member|membership is required|authentication is required|jwt expired|forbidden|unauthorized/i.test(error.message)
 }
 
 // Lives above navigation, within the account, role and household boundary.
@@ -17,16 +19,19 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
   householdId: string; userId: string; isOnline: boolean; children: ReactNode
 }) {
   const scope = JSON.stringify([userId, householdId])
-  const forget = useContext(SnapshotContext)?.forgetWines
+  const snapshot = useContext(SnapshotContext)
+  const forget = snapshot?.forgetWines
+  const invalidate = snapshot?.invalidate
   const current = useRef(emptyLibrary)
   const [library, setLibrary] = useState(emptyLibrary)
   const [receipts, setReceipts] = useState<Receipt[]>([])
   const [pending, setPending] = useState(0)
   const [limited, setLimited] = useState(false)
+  const [authorizationCurrent, setAuthorizationCurrent] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [failed, setFailed] = useState(false)
   const [revision, bump] = useState(0)
-  const refresh = useCallback(() => bump(n => n + 1), [])
+  const refresh = useCallback(() => { setAuthorizationCurrent(false); bump(n => n + 1) }, [])
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -48,12 +53,15 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
   useEffect(() => {
     let cancelled = false
     let timer: number
+    let expiryTimer: number
     let failures = 0
 
     function replace(next: LibraryState) {
       const prior = current.current
-      const changed = [...new Set([...Object.keys(prior.wines), ...Object.keys(next.wines)])]
-        .filter(id => prior.wines[id]?.version !== next.wines[id]?.version)
+      const changed = [...new Set([...Object.keys(prior.wines), ...Object.keys(next.wines),
+        ...Object.keys(prior.maturity_versions ?? {}), ...Object.keys(next.maturity_versions ?? {})])]
+        .filter(id => prior.wines[id]?.version !== next.wines[id]?.version ||
+          prior.maturity_versions?.[id] !== next.maturity_versions?.[id])
       if (changed.length) forget?.(scope, changed)
       current.current = next
       setLibrary(next)
@@ -65,7 +73,7 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
         const queue = typeof indexedDB === "undefined" ? [] : await pendingDocuments(scope)
         if (cancelled) return
         setPending(queue.length)
-        if (!isOnline) return
+        if (!isOnline) { setAuthorizationCurrent(false); return }
         for (const item of queue) {
           if (cancelled) return
           try {
@@ -78,16 +86,27 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
           }
         }
         if (cancelled) return
+        const startedAt = performance.now()
         const update = await libraryRpc<LibraryState>("library_session", {
           p_household_id: householdId, p_since: current.current.version || null,
         })
         if (cancelled) return
         if (!update.version || (update.version !== current.current.version &&
             (!update.wines || Array.isArray(update.wines) ||
-            Object.values(update.wines).some(row => !row?.version || !row.product_id || !row.traits)))) {
+            Object.values(update.wines).some(row => !row?.version || !row.product_id || !row.traits) ||
+            (update.maturity_versions !== undefined && (Array.isArray(update.maturity_versions) ||
+              Object.values(update.maturity_versions).some(value => typeof value !== "string" || !value)))))) {
           throw new Error("Incomplete library refresh")
         }
         if (update.version !== current.current.version) replace(update)
+        const deadline = typeof update.source_deadline === "string" ? Date.parse(update.source_deadline) : NaN
+        const serverTime = typeof update.server_time === "string" ? Date.parse(update.server_time) : NaN
+        const remaining = deadline - serverTime - (performance.now() - startedAt)
+        window.clearTimeout(expiryTimer)
+        if (Number.isFinite(remaining) && remaining > 0) {
+          setAuthorizationCurrent(true)
+          expiryTimer = window.setTimeout(() => { setAuthorizationCurrent(false); refresh() }, Math.min(remaining, 2147483647))
+        } else setAuthorizationCurrent(false)
         const list = await getReceipts(householdId)
         if (cancelled) return
         if (!Array.isArray(list) || list.some(row => !row?.id || !row.created_at || !Array.isArray(row.conflicts))) throw new Error("Incomplete receipts")
@@ -99,8 +118,10 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
         if (cancelled) return
         if (denied(error)) {
           replace(emptyLibrary)
+          invalidate?.()
           setReceipts([])
         }
+        setAuthorizationCurrent(false)
         setRetrying(true)
         setLimited(true)
         retry = true
@@ -111,16 +132,21 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
         }
       }
     }
+    function resume() { setAuthorizationCurrent(false); refresh() }
+    function visible() { if (document.visibilityState === "visible") resume() }
     void sync()
-    window.addEventListener("focus", refresh)
+    window.addEventListener("focus", resume)
+    document.addEventListener("visibilitychange", visible)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
-      window.removeEventListener("focus", refresh)
+      window.clearTimeout(expiryTimer)
+      window.removeEventListener("focus", resume)
+      document.removeEventListener("visibilitychange", visible)
     }
-  }, [scope, householdId, isOnline, revision, forget, refresh])
+  }, [scope, householdId, isOnline, revision, forget, invalidate, refresh])
 
-  return <LibraryContext.Provider value={{ ...library, receipts, pending, retrying, failed, limited, deposit, refresh }}>
+  return <LibraryContext.Provider value={{ ...library, online: isOnline, authorizationCurrent, receipts, pending, retrying, failed, limited, deposit, refresh }}>
     {children}
   </LibraryContext.Provider>
 }

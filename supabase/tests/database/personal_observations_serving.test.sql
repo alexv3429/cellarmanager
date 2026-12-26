@@ -3,6 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 
 select plan(28);
+\ir ../fixtures/synthetic_model_support.inc
 
 select has_table(
     'public',
@@ -234,7 +235,7 @@ values (
     'curated-inference',
     'producer-era',
     0.8,
-    repeat('a', 64),
+    (select private.wine_enrichment_input_fingerprint(w) from public.wines w where w.id='00000000-0000-4000-8000-000000000110'),
     '{
         "schema_version": 1,
         "kind": "wine-profile",
@@ -253,7 +254,12 @@ values (
         "warnings": []
     }'::jsonb
 );
+-- Synthetic profile has independent reviewed place provenance.
+insert into private.pairing_profile_sources(projection_id,source_kind,source_signature)
+ select p.id,'place',private.pairing_place_signature((select w from public.wines w where w.id=p.wine_id)) from public.wine_enrichment_projections p where p.household_id='00000000-0000-4000-8000-000000000100' and p.projection_type='pairing' and p.context_key='wine-profile'
+ on conflict(projection_id) do nothing;
 
+do $$begin perform pg_temp.authorize_synthetic_model_support('00000000-0000-4000-8000-000000000100'); end$$;
 insert into auth.users (id, email, raw_user_meta_data)
 values (
     '00000000-0000-4000-8000-000000000003',
@@ -345,8 +351,8 @@ select is(
 );
 
 select is(
-    public.set_wine_serving_override(
-        '00000000-0000-4000-8000-000000000110',
+    public.set_wine_serving_override_checked(
+        '00000000-0000-4000-8000-000000000110', public.get_wine_personal_guidance('00000000-0000-4000-8000-000000000110')->>'wine_identity_token',
         14,
         16,
         30,
@@ -368,8 +374,8 @@ select is(
 
 select throws_ok(
     $test$
-        select public.set_wine_serving_override(
-            '00000000-0000-4000-8000-000000000110',
+        select public.set_wine_serving_override_checked(
+            '00000000-0000-4000-8000-000000000110', public.get_wine_personal_guidance('00000000-0000-4000-8000-000000000110')->>'wine_identity_token',
             18,
             14,
             0,
@@ -452,9 +458,9 @@ set local request.jwt.claim.sub =
     '00000000-0000-4000-8000-000000000001';
 
 select is(
-    public.clear_wine_serving_override(
+    public.clear_wine_serving_override_checked(
         '00000000-0000-4000-8000-000000000110'
-    ) #> '{serving,override}',
+    , public.get_wine_personal_guidance('00000000-0000-4000-8000-000000000110')->>'wine_identity_token') #> '{serving,override}',
     'null'::jsonb,
     'Clearing an adjustment restores the reviewed estimate'
 );

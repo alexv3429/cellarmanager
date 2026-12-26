@@ -2,6 +2,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions, pg_catalog;
 select no_plan();
+\ir ../fixtures/synthetic_model_support.inc
 
 -- Artificial wines, not a copy of household inventory. 51 stronger candidates
 -- in the second cellar would crowd the first cellar out of the old top 50.
@@ -61,22 +62,26 @@ insert into public.wine_enrichment_projections(
   household_id,wine_id,knowledge_version_id,projection_type,context_key,
   method,specificity,confidence,input_fingerprint,recommendation)
 select household_id,id,private.enrichment_seed_uuid('knowledge:pairing-v6'),
-  'pairing','wine-profile','curated-inference','region',0.8,repeat('b',64),
+  'pairing','wine-profile','curated-inference','region',0.8,private.wine_enrichment_input_fingerprint(w),
   jsonb_build_object('wine_color',color,'traits',jsonb_build_object(
     'body',case when right(id::text,2)::integer in (1,4,5,6) then 2 else 3 end,
     'acidity',4,'tannin',2,'sweetness',case when cuvee='Rive douce' then 4 else 0 end,
     'alcohol',3,'freshness',4,'savory',4,'concentration',2))
-from public.wines where household_id='d1000000-0000-4000-8100-000000000010' and cuvee <> 'Sans profil';
+from public.wines w where household_id='d1000000-0000-4000-8100-000000000010' and cuvee <> 'Sans profil';
+-- Synthetic profile has independent reviewed place provenance.
+insert into private.pairing_profile_sources(projection_id,source_kind,source_signature)
+ select p.id,'place',private.pairing_place_signature((select w from public.wines w where w.id=p.wine_id)) from public.wine_enrichment_projections p where p.household_id='d1000000-0000-4000-8100-000000000010' and p.projection_type='pairing' and p.context_key='wine-profile'
+ on conflict(projection_id) do nothing;
 
 -- The stored state is deliberately stale. Only the annual milestones decide.
 insert into public.wine_enrichment_projections(
   household_id,wine_id,knowledge_version_id,projection_type,context_key,
   method,specificity,confidence,input_fingerprint,recommendation)
 select household_id,id,private.enrichment_seed_uuid('knowledge:pairing-v6'),
-  'maturity','','curated-inference','region',0.8,repeat('a',64),
+  'maturity','','curated-inference','region',0.8,private.maturity_enrichment_input_fingerprint(w),
   jsonb_build_object('state','priority','first_trial_year',y-1,'best_start_year',y,
     'best_end_year',y+1,'drink_by_year',y+5,'confidence_label','high')
-from public.wines cross join (select extract(year from current_date)::integer y) today
+from public.wines w cross join (select extract(year from current_date)::integer y) today
 where household_id='d1000000-0000-4000-8100-000000000010' and cuvee <> 'Équinoxe';
 
 insert into public.wine_maturity_overrides(
@@ -86,6 +91,8 @@ from public.wines cross join (select extract(year from current_date)::integer y)
 join (values ('Terre fraîche',2),('Rive douce',-5),('Sous bois',0),('Lueur',-3)) as windows(label,n)
   on true
 where household_id='d1000000-0000-4000-8100-000000000010' and cuvee=label;
+do $$begin perform pg_temp.authorize_synthetic_model_support('d1000000-0000-4000-8100-000000000010'); end$$;
+select private.bind_wine_override(w,'maturity') from public.wines w join public.wine_maturity_overrides o on o.wine_id=w.id where w.household_id='d1000000-0000-4000-8100-000000000010';
 
 set local request.jwt.claim.sub='d1000000-0000-4000-8100-000000000001';
 set local role authenticated;
@@ -115,6 +122,31 @@ begin
   perform set_config('test.page',pg_temp.first_page()::text,true);
 end;
 $$;
+-- Explain an origin from the same complete, cellar-scoped candidate ordering.
+select ok(not has_function_privilege('anon',
+ 'public.get_dinner_pairing_with_origin(uuid,text,jsonb,text[],text,uuid[],integer,uuid)','execute'),
+ 'Anonymous clients cannot request an origin explanation');
+select ok(has_function_privilege('authenticated',
+ 'public.get_dinner_pairing_with_origin(uuid,text,jsonb,text[],text,uuid[],integer,uuid)','execute'),
+ 'A household member can request an origin explanation');
+select set_config('test.origin_fourth',public.get_dinner_pairing_with_origin(
+ 'd1000000-0000-4000-8100-000000000010','mushroom-risotto',null,null,null,
+ array['d1000000-0000-4000-8100-000000000020'::uuid],3,
+ (current_setting('test.menu')::jsonb#>>'{suggestions,3,wine_id}')::uuid)::text,true);
+select is(current_setting('test.origin_fourth')::jsonb#>>'{origin_decision,rank}','4',
+ 'A fourth-ranked origin is explained without being promoted into the first three');
+select is(current_setting('test.origin_fourth')::jsonb->'suggestions',pg_temp.menu(max_items=>3)->'suggestions',
+ 'Origin context preserves exactly the original ranked candidates and order');
+select is(public.get_dinner_pairing_with_origin(
+ 'd1000000-0000-4000-8100-000000000010','mushroom-risotto',null,null,null,
+ array['d1000000-0000-4000-8100-000000000020'::uuid],3,
+ 'd1000000-0000-4000-8200-000000000003')#>>'{origin_decision,suitable}','false',
+ 'A structurally incompatible wine is distinguished from a fourth-ranked wine');
+select is(public.get_dinner_pairing_with_origin(
+ 'd1000000-0000-4000-8100-000000000010','mushroom-risotto',null,null,null,
+ array['d1000000-0000-4000-8100-000000000020'::uuid],3,
+ 'd1000000-0000-4000-8200-000000000058')->'origin_decision','null'::jsonb,
+ 'An origin outside the selected cellar contributes no candidate or disclosure');
 select is(current_setting('test.menu')::jsonb->>'stock_wines','7','Only accessible stocked wines enter this request');
 select is(current_setting('test.menu')::jsonb->>'unavailable_profiles','1','Missing traits stay unassessed');
 select is(current_setting('test.menu')::jsonb->>'total_count','5','The sweet wine is excluded before preferences');
@@ -263,6 +295,61 @@ select is((select value->>'quantity' from jsonb_array_elements(
   '2','The other cellar keeps its two bottles');
 select is(public.get_wine_maturity('d1000000-0000-4000-8200-000000000001')#>>'{effective_storage,current,total_bottles}',
   '2','Placement updates when a position reaches zero');
+reset role;
+-- The manual window is independently valid, but the culinary ranking can
+-- still depend on a model with a shorter lifetime. Explicit synthetic rights
+-- here allow the control to distinguish that case from a general denial.
+update public.enrichment_source_policies set status='reviewed',effective_to=current_date,
+ terms_checked_on=current_date,evidence_url='https://example.invalid/synthetic-dish',display_right='allowed',
+ offline_sync_right='allowed',retention_right='allowed',cross_household_reuse_right='allowed'
+where id in (select e.source_policy_id from public.enrichment_profile_evidence l
+ join public.enrichment_evidence e on e.id=l.evidence_id
+ where l.profile_id=current_setting('test.dish_profile')::uuid and l.evidence_role='supports');
+update public.wine_enrichment_projections set recommendation=recommendation||jsonb_build_object('traits',
+ jsonb_build_object('body',3,'acidity',4,'tannin',2,'sweetness',0,'alcohol',3,'freshness',4,'savory',4,'concentration',2)),
+ valid_until=statement_timestamp()+((((statement_timestamp() at time zone 'UTC')::date+1)::timestamp at time zone 'UTC')-statement_timestamp())/2
+where wine_id='d1000000-0000-4000-8200-000000000002' and projection_type='maturity' and status='current';
+set local role authenticated;
+set local request.jwt.claim.sub='d1000000-0000-4000-8100-000000000001';
+select is((select value->>'offline_allowed' from jsonb_array_elements(pg_temp.menu()->'suggestions')
+ where value->>'cuvee'='Terre fraîche'),'true',
+ 'Independent place traits and a bound manual window remain available offline');
+reset role;
+update private.pairing_profile_sources s set source_kind='maturity',source_signature=(select private.maturity_structure_signature(id)
+ from public.wine_enrichment_projections where wine_id='d1000000-0000-4000-8200-000000000002' and projection_type='maturity' and status='current')
+from public.wine_enrichment_projections p where s.projection_id=p.id and p.wine_id='d1000000-0000-4000-8200-000000000002'
+ and p.projection_type='pairing' and p.context_key='wine-profile' and p.status='current';
+set local role authenticated;
+select is((select value->>'offline_allowed' from jsonb_array_elements(pg_temp.menu()->'suggestions')
+ where value->>'cuvee'='Terre fraîche'),'false',
+ 'A ranking derived from an intraday-expiring model is not cached through midnight');
+select is(public.get_wine_maturity('d1000000-0000-4000-8200-000000000002')#>>'{effective_maturity,offline_allowed}','true',
+ 'The separately bound manual window remains usable offline');
+do $$begin
+ perform set_config('test.mounted_meal',pg_temp.menu()#>>'{suggestions,0,projection_id}',true);
+ perform set_config('test.before_deadline',public.library_session('d1000000-0000-4000-8100-000000000010',null)->>'version',true);
+end$$;
+reset role;
+update public.wine_enrichment_projections set valid_until=statement_timestamp()+interval '1 hour'
+ where id=current_setting('test.mounted_meal')::uuid;
+set local role authenticated;
+select isnt(public.library_session('d1000000-0000-4000-8100-000000000010',current_setting('test.before_deadline'))->>'version',
+ current_setting('test.before_deadline'),'A new meal deadline invalidates the mounted result');
+do $$begin perform set_config('test.before_withdrawal',public.library_session('d1000000-0000-4000-8100-000000000010',null)->>'version',true); end$$;
+reset role;
+update public.wine_enrichment_projections set status='withdrawn' where id=current_setting('test.mounted_meal')::uuid;
+set local role authenticated;
+select isnt(public.library_session('d1000000-0000-4000-8100-000000000010',current_setting('test.before_withdrawal'))->>'version',
+ current_setting('test.before_withdrawal'),'Withdrawing a mounted meal invalidates its cached result');
+do $$begin
+ perform set_config('test.mounted_meal',pg_temp.menu()#>>'{suggestions,0,projection_id}',true);
+ perform set_config('test.before_supersession',public.library_session('d1000000-0000-4000-8100-000000000010',null)->>'version',true);
+end$$;
+reset role;
+update public.wine_enrichment_projections set status='superseded' where id=current_setting('test.mounted_meal')::uuid;
+set local role authenticated;
+select isnt(public.library_session('d1000000-0000-4000-8100-000000000010',current_setting('test.before_supersession'))->>'version',
+ current_setting('test.before_supersession'),'A standalone supersession invalidates its mounted result');
 reset role;
 select * from finish();
 rollback;

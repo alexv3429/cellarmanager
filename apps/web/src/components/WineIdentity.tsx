@@ -27,8 +27,10 @@ function Glass({ type }: { type: WineAppearance }) {
 
 export function WineIdentity({ wine, heading }: { wine: Wine; heading?: "h1" | "h2" }) {
   const { t } = useLanguage()
-  const { wines } = useLibrary()
-  const traits = wines[wine.wine_id ?? wine.id ?? ""]?.traits
+  const { wines, online, authorizationCurrent, limited } = useLibrary()
+  // Imported traits have no per-field offline licence in the current library
+  // response. Keep the household's own label while disconnected.
+  const traits = online === false || authorizationCurrent === false || limited ? undefined : wines[wine.wine_id ?? wine.id ?? ""]?.traits
   const type = wineAppearance(wine, traits)
   const Container = heading ? "div" : "span"
   const Name = heading ?? "span"

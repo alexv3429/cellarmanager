@@ -21,6 +21,10 @@ const contracts = {
   "20261220190100": { phase: 1, count: 244, definitionHash: "e3fb85b6c86e6c91f2ef3ec416b5d828eac7a7b4739c05f514edd78e20150006" },
   "20261221150000": { phase: 2, count: 249, definitionHash: "00d45590040bbd3015b457da674107e9dc1e5af57b231b6df7282aa44965efda" },
   "20261222120000": { phase: 3, count: 252, definitionHash: "874f8078dcb83d2f3ad6015895f0cb3cdc19efc71523f326f699f53c4c636cfe" },
+  "20261223131000": { phase: 3, count: 263, advice: true, definitionHash: "d5c9e254921f94393b042136919acf9271e1b199c7cb6baf692b39eacdb65c10" },
+  "20261223140000": { phase: 3, count: 264, advice: true, dishes: true, dishDefinitionHash: "04c39919ead3849b1f0d6f8df7c697bac8163f3e5c48f0f5e1c4c32908a587f0", definitionHash: "0f955a629f942f15680651f8c8e443e04248911ed3208c897b5c16a0be960706" },
+  "20261223150000": { phase: 3, count: 265, advice: true, dishes: true, imports: true, dishDefinitionHash: "445785a2bda7167d64a30b85fa6c54a24d30886b4b0527959263b7d697c7f14c", definitionHash: "64bfedad8a37683073f46070516bea2747433be8b15a2adecd9bc737e2646461" },
+  "20261223153000": { phase: 3, count: 266, advice: true, dishes: true, imports: true, dishDefinitionHash: "445785a2bda7167d64a30b85fa6c54a24d30886b4b0527959263b7d697c7f14c", definitionHash: "124a1b09d7c6e9be17012ec62deb78a8c6527d82975f4da38b2bae58f3d7a787" },
 }
 
 // These Worker calls run under service_role in every reviewed release.
@@ -75,6 +79,25 @@ const routinesByPhase = [
   ["apply_bottle_movement(jsonb)", "set_bottle_limits(uuid, integer, integer[])"],
 ]
 
+const currentAdviceRoutines = [
+  "clear_wine_maturity_override_checked(uuid, text)",
+  "clear_wine_serving_override_checked(uuid, text)",
+  "get_wine_override_recovery(uuid)",
+  "get_wine_personal_guidance(uuid)",
+  "is_current_model_projection(uuid)",
+  "reconfirm_wine_override(uuid, text, text)",
+  "set_wine_maturity_override_checked(uuid, text, integer, integer, integer, integer, text, text)",
+  "set_wine_serving_override_checked(uuid, text, numeric, numeric, integer, integer, text, text)",
+  "wine_override_applicable(uuid, text)",
+]
+
+const dishRoutines = [
+  "get_dinner_pairing_with_origin(uuid, text, jsonb, text[], text, uuid[], integer, uuid)",
+  "get_dish_editorial_suggestions(uuid, uuid, uuid[], text[], uuid, integer)",
+  "get_pairing_dish_references(uuid)",
+  "get_wine_dish_references(uuid)",
+]
+
 export function databaseRequirements(migrationFilenames) {
   const migrations = migrationFilenames.map(file => {
     const match = /^(\d{14})_[\w-]+\.sql$/.exec(basename(file))
@@ -89,8 +112,15 @@ export function databaseRequirements(migrationFilenames) {
     migrations,
     phase: cut.phase,
     definitionHash: cut.definitionHash,
-    routines: routinesByPhase.slice(0, cut.phase + 1).flat(),
-    workerRoutines: [...workerRoutines],
+    dishDefinitionHash: cut.dishDefinitionHash,
+    restrictedDishTables: cut.dishes ? [
+      "dish_reference_identities", "dish_reference_aliases", "dish_reference_mappings",
+      ...(cut.imports ? ["dish_reference_import_versions", "dish_reference_import_heads", "dish_reference_import_keys",
+        "dish_reference_import_entries", "dish_reference_import_aliases", "dish_reference_import_unresolved",
+        "dish_reference_import_profile_links", "dish_reference_import_items", "dish_reference_import_item_ownership"] : []),
+    ] : [],
+    routines: [...routinesByPhase.slice(0, cut.phase + 1).flat(), ...(cut.advice ? currentAdviceRoutines : []), ...(cut.dishes ? dishRoutines : [])],
+    workerRoutines: [...workerRoutines, ...(cut.imports ? ["import_reviewed_dish_reference(jsonb)", "list_reviewed_dish_source_items(uuid)"] : [])],
     extensions: {
       pgcrypto: "extensions/1.3",
       unaccent: "extensions/1.1",
@@ -125,6 +155,21 @@ export function databaseIssues(actual, required) {
   const worker = new Set(Array.isArray(actual?.workerRoutines) ? actual.workerRoutines : [])
   for (const signature of required.workerRoutines) {
     if (!worker.has(signature)) issues.push(`Missing or incorrectly granted Worker RPC public.${signature} for service_role`)
+  }
+  if (required.restrictedDishTables?.length) {
+    const acl = actual?.dishReferenceAcl
+    const roles = new Set(Array.isArray(acl?.roles) ? acl.roles : [])
+    const tables = new Set(Array.isArray(acl?.tables) ? acl.tables : [])
+    if (["anon", "authenticated", "service_role", "powersync_role"].some(role => !roles.has(role))
+      || required.restrictedDishTables.some(table => !tables.has(table))
+      || !Array.isArray(acl?.violations)) {
+      issues.push("Could not verify private dish reference table privileges")
+    } else if (acl.violations.length) {
+      issues.push(`Unexpected private dish reference table privileges: ${JSON.stringify(acl.violations)}`)
+    }
+  }
+  if (required.dishDefinitionHash && actual?.dishDefinitionHash !== required.dishDefinitionHash) {
+    issues.push("Dish reference constraints or indexes differ from the reviewed upgrade")
   }
   if (actual?.definitionHash !== required.definitionHash) {
     issues.push("Database definitions or privileges differ from the reviewed upgrade. Compare application functions, triggers, columns, views and policies")

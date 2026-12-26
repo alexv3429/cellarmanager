@@ -52,6 +52,7 @@ export interface PairingPreference {
 }
 
 export interface PairingDishProfile {
+  offlineAllowed?: boolean
   attributes: PairingAttributes
   confidence: number
   description: string
@@ -69,7 +70,16 @@ export interface PairingLocation {
   quantity: number
 }
 
+export interface StructuredPairingEvidence {
+  polarity: "positive" | "avoid" | "conflict" | "unresolved"
+  evidence: Array<{ strength: string; reason: string; sources: string[]; language?: string; scope?: {
+    kind: string; subject: string; wineColor: string | null; formatMl: number | null; firstVintage: number | null; lastVintage: number | null
+  } }>
+}
+
+
 export interface PairingSuggestion {
+  offlineAllowed?: boolean
   appellation: string | null
   area: string | null
   cautions: string[]
@@ -89,11 +99,14 @@ export interface PairingSuggestion {
   scoreLabel: string
   vintage: number | null
   wineId: string
+  structuredPairing?: StructuredPairingEvidence
   editorialPairing?: Array<{ text: string; language: string | null; scope: string; published: boolean; sources: string[] }>
   libraryStructure?: { scope: string; published: boolean; sourceProfiles: string[]; conflictingFields: string[] } | null
 }
 
 export interface PairingRejectedCandidate {
+  structuredPairing?: StructuredPairingEvidence
+  maturity?: MaturityOverviewItem
   cautions: string[]
   color: string
   cuvee: string
@@ -306,6 +319,7 @@ export function parsePairingDishProfiles(
 
     return {
       attributes: attributes(dish.attributes),
+      offlineAllowed: dish.offline_allowed === true,
       confidence: number(dish.confidence, "dish confidence"),
       description: text(dish.description, "dish description"),
       key: text(dish.key, "dish key"),
@@ -327,6 +341,31 @@ function parseLocation(value: unknown): PairingLocation {
   }
 }
 
+function parseStructuredPairing(value: unknown): StructuredPairingEvidence | undefined {
+  if (value == null) return undefined
+  const item = record(value, "structured pairing")
+  if (item.polarity !== "positive" && item.polarity !== "avoid" && item.polarity !== "conflict" && item.polarity !== "unresolved") {
+    throw new Error("Invalid pairing response: editorial polarity")
+  }
+  if (!Array.isArray(item.evidence)) throw new Error("Invalid pairing response: editorial evidence")
+  return { polarity: item.polarity, evidence: item.evidence.map((entry) => {
+    const source = record(entry, "editorial evidence")
+    if (!Array.isArray(source.sources)) throw new Error("Invalid pairing response: editorial sources")
+    const scope = source.scope == null ? undefined : record(source.scope, "editorial scope")
+    return { strength: text(source.strength, "editorial strength"), reason: text(source.reason, "editorial reason"),
+      ...(typeof source.language === "string" && source.language ? { language: source.language } : {}),
+      ...(scope ? { scope: { kind: text(scope.kind, "scope kind"), subject: text(scope.subject, "scope subject"), wineColor: optionalText(scope.wine_color, "scope color"),
+        formatMl: optionalInteger(scope.format_ml, "scope format"), firstVintage: optionalInteger(scope.first_vintage, "scope first vintage"),
+        lastVintage: optionalInteger(scope.last_vintage, "scope last vintage") } } : {}),
+      sources: source.sources.flatMap((entry) => {
+        const pointer = record(entry, "editorial source")
+        const name = pointer.name ?? pointer.title
+        return typeof name === "string" && name ? [name] : []
+      }) }
+  }) }
+}
+
+
 function parseSuggestion(value: unknown): PairingSuggestion {
   const item = record(value, "suggestion")
   if (!Array.isArray(item.locations)) {
@@ -342,6 +381,7 @@ function parseSuggestion(value: unknown): PairingSuggestion {
   }
 
   return {
+    offlineAllowed: item.offline_allowed === true,
     appellation: optionalText(item.appellation, "appellation"),
     area: optionalText(item.area, "area"),
     cautions: stringArray(item.cautions, "cautions"),
@@ -364,6 +404,7 @@ function parseSuggestion(value: unknown): PairingSuggestion {
     scoreLabel: text(item.score_label, "score label"),
     vintage: optionalInteger(item.vintage, "vintage"),
     wineId: text(item.wine_id, "wine id"),
+    structuredPairing: parseStructuredPairing(item.structured_pairing),
     editorialPairing: Array.isArray(item.editorial_pairing) ? item.editorial_pairing.map((value) => {
       const advice = record(value, "editorial pairing advice")
       return { text: text(advice.text, "editorial pairing text"),
@@ -389,6 +430,8 @@ function parseRejected(
 
   const item = record(value, "best rejected")
   return {
+    maturity: item.maturity == null ? undefined : parseMaturityOverview([item.maturity])[0],
+    structuredPairing: parseStructuredPairing(item.structured_pairing),
     cautions: stringArray(item.cautions, "rejected cautions"),
     color: text(item.color, "rejected color"),
     cuvee: text(item.cuvee, "rejected cuvee"),
