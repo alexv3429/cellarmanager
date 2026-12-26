@@ -24,7 +24,7 @@ const contracts = {
   "20261223131000": { phase: 3, count: 263, advice: true, definitionHash: "d5c9e254921f94393b042136919acf9271e1b199c7cb6baf692b39eacdb65c10" },
   "20261223140000": { phase: 3, count: 264, advice: true, dishes: true, dishDefinitionHash: "04c39919ead3849b1f0d6f8df7c697bac8163f3e5c48f0f5e1c4c32908a587f0", definitionHash: "0f955a629f942f15680651f8c8e443e04248911ed3208c897b5c16a0be960706" },
   "20261223150000": { phase: 3, count: 265, advice: true, dishes: true, imports: true, dishDefinitionHash: "299d9d8ebf6c2d59f68eff9b3b0f290f580acb242886c9357bdbd1a896791e1e", definitionHash: "b2ac86a1a9bfd0ef0687106061eb2d62fd98538114795c127e8a8ad697df44a7" },
-  "20261223160000": { phase: 3, count: 266, advice: true, dishes: true, imports: true, dishDefinitionHash: "299d9d8ebf6c2d59f68eff9b3b0f290f580acb242886c9357bdbd1a896791e1e", definitionHash: "026bc9a9395108e149c03f206b3f4d288926fd6eaa5608d561b115726ff6f112" },
+  "20261223160000": { phase: 3, count: 266, advice: true, dishes: true, imports: true, dishDefinitionHash: "299d9d8ebf6c2d59f68eff9b3b0f290f580acb242886c9357bdbd1a896791e1e", definitionHash: "1f871493ea4fe52307e8ecdbb0873e455e048573bba564f1e7b6b3aacadb7d9e" },
 }
 
 // These Worker calls run under service_role in every reviewed release.
