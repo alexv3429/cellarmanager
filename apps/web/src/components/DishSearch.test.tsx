@@ -100,3 +100,18 @@ it("does not switch the active keyboard identity when suggestions refresh", asyn
     expect(onSelect).toHaveBeenCalledWith(dishes[1])
   } finally { await act(async () => root.unmount()); target.remove(); vi.unstubAllGlobals() }
 })
+
+it("does not match query words against opaque reference identifiers", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const dishes: DishSearchOption[] = [
+    { id: "00000000-0000-4000-8000-000000000001", key: "00000000-0000-4000-8000-000000000001", name: "Roasted roots plot 15", searchTerms: [] },
+    { id: "00000000-0000-4000-8000-000000001500", key: "00000000-0000-4000-8000-000000001500", name: "Roasted roots plot 78", searchTerms: [] },
+  ]
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  try {
+    await act(async () => root.render(<DishSearch groups={[{ label: "test", dishes }]} selected={null} onSelect={vi.fn()}
+      query="roasted roots plot 15" onQueryChange={vi.fn()} disabled={false} />))
+    expect([...target.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(["Roasted roots plot 15"])
+  } finally { await act(async () => root.unmount()); vi.unstubAllGlobals() }
+})

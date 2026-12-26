@@ -48,8 +48,9 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
     if (!existing.some((item) => item.id === dish.id)) existing.push(dish)
     byLabel.set(label, existing)
   }
+  const searchableKey = (key: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key) ? undefined : key
   const options = [...byLabel.values()].map((items) => items.filter((dish) =>
-    matchesSearch([t(dish.name), dish.key, aliases[dish.key], ...dish.searchTerms].filter((value): value is string => Boolean(value)).map(normalizeDish),
+    matchesSearch([t(dish.name), searchableKey(dish.key), aliases[dish.key], ...dish.searchTerms].filter((value): value is string => Boolean(value)).map(normalizeDish),
       normalizeDish(selected ? t(selected.name) : query))))
     .filter((items) => items.length > 0)
     .map((items) => ({ dish: items[0], ambiguous: items.length > 1 }))
