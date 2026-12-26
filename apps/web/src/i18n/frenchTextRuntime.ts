@@ -282,6 +282,7 @@ export const frenchTextRuntime: Readonly<Record<string, string>> = {
   "Rosé": "Rosé",
   "Savoury character shift": "Décalage du caractère savoureux",
   "Service + aging storage": "Stockage de service et de garde",
+  "Keep one assessment bottle in service and the remaining bottles in aging storage.": "Conservez une bouteille de dégustation en service et les autres en cave de garde.",
   "Service storage": "Stockage de service",
   "Something else": "Autre chose",
   "Source review pending": "Vérification des sources en attente",
