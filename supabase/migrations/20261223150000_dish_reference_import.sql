@@ -34,6 +34,31 @@ create table private.dish_reference_import_unresolved (
  label text not null, reviewed_by uuid not null, review_basis text not null, rights_basis text not null, valid_until timestamptz,
  primary key(reference,version,language,label), foreign key(reference,version) references private.dish_reference_import_versions(reference,version)
 );
+-- Item assertions bind to exact immutable source content and never grant access to it.
+create table private.dish_reference_import_items (
+ reference text not null, version integer not null,
+ source_kind text not null check(source_kind in ('document','archive')),
+ source_ref text not null, source_digest text not null,
+ profile_index integer not null check(profile_index>=0), item_index integer not null check(item_index>=0),
+ resolution text not null check(resolution in ('precise','ambiguous')),
+ dish_id uuid references private.dish_reference_identities(id),
+ first_vintage integer, last_vintage integer, format_ml integer, wine_color text,
+ reviewed_by uuid not null, review_basis text not null, rights_basis text not null,
+ primary key(reference,version,source_kind,source_ref,profile_index,item_index),
+ foreign key(reference,version) references private.dish_reference_import_versions(reference,version),
+ check ((resolution='precise' and dish_id is not null) or (resolution='ambiguous' and dish_id is null)),
+ check(first_vintage is null or last_vintage is null or first_vintage<=last_vintage),
+ check(format_ml is null or format_ml>0),
+ check(wine_color is null or wine_color in ('red','white','rose','orange'))
+);
+-- Ownership is retained after withdrawal so an old broad automatic match is
+-- never silently revived. The mapping then becomes an unresolved tombstone.
+create table private.dish_reference_import_item_ownership (
+ source_kind text not null, source_ref text not null, profile_index integer not null, item_index integer not null,
+ primary key(source_kind,source_ref,profile_index,item_index)
+);
+revoke all on private.dish_reference_import_items, private.dish_reference_import_item_ownership
+ from public,anon,authenticated,powersync_role,service_role;
 revoke all on private.dish_reference_import_versions, private.dish_reference_import_heads,
  private.dish_reference_import_keys, private.dish_reference_import_entries, private.dish_reference_import_aliases, private.dish_reference_import_unresolved, private.dish_reference_import_profile_links
  from public,anon,authenticated,powersync_role,service_role;
@@ -247,13 +272,28 @@ begin
 end $$;
 revoke all on function private.reconcile_dish_reference_profiles() from public,anon,authenticated,powersync_role,service_role;
 
+-- Authorized operators can obtain source coordinates only from currently
+-- admitted structured items, without reading or editing private tables.
+create function public.list_reviewed_dish_source_items(p_household_id uuid) returns jsonb
+language sql stable security definer set search_path='' as $$
+ select coalesce(jsonb_agg(jsonb_build_object('source_kind',i.source_kind,'source_ref',i.source_ref,
+  'source_digest',case when i.source_kind='document' then i.source_ref else
+   (select e.document_sha256 from private.drinking_window_profile_exchanges e where e.id=i.source_ref::uuid) end,
+  'profile_index',i.profile_index,'item_index',i.item_index,'raw_key',i.raw_key,'language',i.language,
+  'first_vintage',i.first_vintage,'last_vintage',i.last_vintage,'format_ml',i.format_ml,'wine_color',i.wine_color)
+  order by i.source_kind,i.source_ref,i.profile_index,i.item_index),'[]'::jsonb)
+ from private.current_dish_items(p_household_id) i
+$$;
+revoke all on function public.list_reviewed_dish_source_items(uuid) from public,anon,authenticated,powersync_role,service_role;
+grant execute on function public.list_reviewed_dish_source_items(uuid) to service_role;
+
 -- All writes are atomic. Versions are immutable, with exact retries idempotent;
 -- rollback of a reference is expressed as a new version, never ledger rewrite.
 -- An identity_ref is an explicit reviewed cross-reference, not a text match.
 create function public.import_reviewed_dish_reference(p_manifest jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare ref text; ver integer; entry jsonb; alias jsonb; dish uuid; previous uuid; v_alias_id uuid;
- profile text; link_ref text; link_key text; existing jsonb; normalized text; lang text;
+ profile text; link_ref text; link_key text; existing jsonb; normalized text; lang text; item jsonb; source_document jsonb; source_digest text;
 begin
  if extensions.jsonb_matches_schema($schema${
   "type":"object","additionalProperties":false,"required":["format","schema_version","reference","version","entries"],
@@ -272,6 +312,16 @@ begin
        "reviewed_by":{"type":"string","format":"uuid"},"review_basis":{"type":"string","minLength":10,"maxLength":1000},
        "rights_basis":{"type":"string","minLength":10,"maxLength":1000},"valid_until":{"type":["string","null"],"format":"date-time"}}}}
     }}},
+   "items":{"type":"array","maxItems":10000,"items":{"type":"object","additionalProperties":false,
+    "required":["source_kind","source_ref","source_digest","profile_index","item_index","resolution","reviewed_by","review_basis","rights_basis"],
+    "properties":{"source_kind":{"enum":["document","archive"]},"source_ref":{"type":"string","minLength":1,"maxLength":128},
+     "source_digest":{"type":"string","pattern":"^[a-f0-9]{64}$"},"profile_index":{"type":"integer","minimum":0,"maximum":2147483647},
+     "item_index":{"type":"integer","minimum":0,"maximum":2147483647},"resolution":{"enum":["precise","ambiguous"]},
+     "identity_ref":{"type":["string","null"],"pattern":"^[a-z0-9][a-z0-9-]{0,79}/[a-z0-9][a-z0-9-]{0,79}$"},
+     "first_vintage":{"type":["integer","null"],"minimum":1000,"maximum":9999},"last_vintage":{"type":["integer","null"],"minimum":1000,"maximum":9999},
+     "format_ml":{"type":["integer","null"],"minimum":1,"maximum":100000},"wine_color":{"enum":["red","white","rose","orange",null]},
+     "reviewed_by":{"type":"string","format":"uuid"},"review_basis":{"type":"string","minLength":10,"maxLength":1000},
+     "rights_basis":{"type":"string","minLength":10,"maxLength":1000}}}},
    "unresolved":{"type":"array","maxItems":10000,"items":{"type":"object","additionalProperties":false,
     "required":["language","text","reviewed_by","review_basis","rights_basis"],
     "properties":{"language":{"enum":["en","fr"]},"text":{"type":"string","minLength":2,"maxLength":200},
@@ -340,7 +390,60 @@ begin
   if length(btrim(alias->>'text'))<2 or length(btrim(alias->>'review_basis'))<10 or length(btrim(alias->>'rights_basis'))<10 then raise exception 'Unresolved rule lacks review or reuse rights'; end if;
   insert into private.dish_reference_import_unresolved values(ref,ver,alias->>'language',btrim(alias->>'text'),(alias->>'reviewed_by')::uuid,alias->>'review_basis',alias->>'rights_basis',nullif(alias->>'valid_until','')::timestamptz);
  end loop;
+ for item in select value from jsonb_array_elements(coalesce(p_manifest->'items','[]'::jsonb)) loop
+  if length(btrim(item->>'review_basis'))<10 or length(btrim(item->>'rights_basis'))<10 then raise exception 'Item lacks review or reuse rights'; end if;
+  if item->>'resolution'='precise' and item->>'identity_ref' is null or item->>'resolution'='ambiguous' and item->>'identity_ref' is not null then
+   raise exception 'Item resolution and identity must agree'; end if;
+  if item->>'first_vintage' is not null and item->>'last_vintage' is not null and (item->>'first_vintage')::integer>(item->>'last_vintage')::integer then
+   raise exception 'Invalid item vintage bounds'; end if;
+  source_document:=null; source_digest:=null;
+  if item->>'source_kind'='document' then
+   select d.document,d.digest into source_document,source_digest from private.library_documents d where d.digest=item->>'source_ref';
+  else
+   if item->>'source_ref' !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then raise exception 'Invalid archive reference'; end if;
+   select d.document,d.document_sha256 into source_document,source_digest from private.drinking_window_profile_exchanges d where d.id=(item->>'source_ref')::uuid;
+  end if;
+  if source_document is null or source_digest is distinct from item->>'source_digest'
+   or jsonb_typeof(source_document->'pairing_profiles'->(item->>'profile_index')::integer->'pairings'->(item->>'item_index')::integer) is distinct from 'object' then
+   raise exception 'Unknown source item or mismatched content digest'; end if;
+  dish:=null;
+  if item->>'resolution'='precise' then
+   link_ref:=split_part(item->>'identity_ref','/',1); link_key:=split_part(item->>'identity_ref','/',2);
+   select k.dish_id into dish from private.dish_reference_import_keys k
+    join private.dish_reference_import_entries e on e.reference=k.reference and e.key=k.key
+    where k.reference=link_ref and k.key=link_key and ((e.reference=ref and e.version=ver) or
+     exists(select 1 from private.dish_reference_import_heads h where h.reference=e.reference and h.version=e.version));
+   if dish is null then raise exception 'Unknown current reviewed item identity'; end if;
+  end if;
+  if exists(select 1 from private.dish_reference_mappings m where m.source_kind=item->>'source_kind' and m.source_ref=item->>'source_ref'
+     and m.profile_index=(item->>'profile_index')::integer and m.item_index=(item->>'item_index')::integer)
+    and not exists(select 1 from private.dish_reference_import_item_ownership o where o.source_kind=item->>'source_kind' and o.source_ref=item->>'source_ref'
+     and o.profile_index=(item->>'profile_index')::integer and o.item_index=(item->>'item_index')::integer) then
+   raise exception 'Existing independently reviewed item requires separate management'; end if;
+  insert into private.dish_reference_import_item_ownership values(item->>'source_kind',item->>'source_ref',(item->>'profile_index')::integer,(item->>'item_index')::integer) on conflict do nothing;
+  insert into private.dish_reference_import_items values(ref,ver,item->>'source_kind',item->>'source_ref',source_digest,
+   (item->>'profile_index')::integer,(item->>'item_index')::integer,item->>'resolution',dish,
+   (item->>'first_vintage')::integer,(item->>'last_vintage')::integer,(item->>'format_ml')::integer,item->>'wine_color',
+   (item->>'reviewed_by')::uuid,item->>'review_basis',item->>'rights_basis');
+ end loop;
  insert into private.dish_reference_import_heads values(ref,ver) on conflict(reference) do update set version=excluded.version;
+ -- Conflicting independent current reviews cannot be guessed or overwritten.
+ if exists(select 1 from private.dish_reference_import_items x join private.dish_reference_import_heads h on h.reference=x.reference and h.version=x.version
+  group by x.source_kind,x.source_ref,x.profile_index,x.item_index
+  having count(distinct jsonb_build_array(x.resolution,x.dish_id,x.first_vintage,x.last_vintage,x.format_ml,x.wine_color))>1) then
+  raise exception 'Conflicting reviewed item mappings'; end if;
+ insert into private.dish_reference_mappings(source_kind,source_ref,profile_index,item_index,resolution,dish_id,first_vintage,last_vintage,format_ml,wine_color)
+ select o.source_kind,o.source_ref,o.profile_index,o.item_index,coalesce(x.resolution,'ambiguous'),x.dish_id,x.first_vintage,x.last_vintage,x.format_ml,x.wine_color
+ from private.dish_reference_import_item_ownership o left join lateral (
+  select i.* from private.dish_reference_import_items i join private.dish_reference_import_heads h on h.reference=i.reference and h.version=i.version
+  where i.source_kind=o.source_kind and i.source_ref=o.source_ref and i.profile_index=o.profile_index and i.item_index=o.item_index
+   and (i.resolution='ambiguous' or exists(select 1 from private.dish_reference_import_entries e
+     join private.dish_reference_import_heads eh on eh.reference=e.reference and eh.version=e.version where e.dish_id=i.dish_id))
+  order by i.reference limit 1
+ ) x on true
+ on conflict(source_kind,source_ref,profile_index,item_index) do update set resolution=excluded.resolution,dish_id=excluded.dish_id,
+  first_vintage=excluded.first_vintage,last_vintage=excluded.last_vintage,format_ml=excluded.format_ml,wine_color=excluded.wine_color;
+
  perform private.reconcile_dish_reference_profiles();
  -- Names remain visible only while at least one current reviewed reference
  -- authorizes them. Different languages may come from independent references.

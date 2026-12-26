@@ -16,7 +16,7 @@ const keys = (value, allowed, label) => {
 }
 export function validateDishReference(input) {
   const manifest = object(input, 'manifest')
-  keys(manifest, ['format','schema_version','reference','version','entries','unresolved'], 'manifest')
+  keys(manifest, ['format','schema_version','reference','version','entries','unresolved','items'], 'manifest')
   if (manifest.format !== 'cellarmanager.dish_reference' || manifest.schema_version !== 1) throw new Error('Unsupported dish reference format')
   if (typeof manifest.reference !== 'string' || !slug.test(manifest.reference) || !Number.isSafeInteger(manifest.version) || manifest.version < 1 || manifest.version > 2147483647) throw new Error('Invalid reference version')
   if (!Array.isArray(manifest.entries) || manifest.entries.length > 10000) throw new Error('Invalid reference entries')
@@ -57,5 +57,26 @@ export function validateDishReference(input) {
     return { language: rule.language, text: text(rule.text, 'unresolved text', 2), reviewed_by: rule.reviewed_by.toLowerCase(),
       review_basis: text(rule.review_basis, 'review basis', 10, 1000), rights_basis: text(rule.rights_basis, 'rights basis', 10, 1000), valid_until: rule.valid_until ?? null }
   })
-  return { format: manifest.format, schema_version: 1, reference: manifest.reference, version: manifest.version, entries, unresolved }
+  if (manifest.items != null && (!Array.isArray(manifest.items) || manifest.items.length > 10000)) throw new Error('Invalid item mappings')
+  const itemKeys = new Set()
+  const items = (manifest.items ?? []).map(raw => {
+    const item = object(raw, 'item mapping')
+    keys(item, ['source_kind','source_ref','source_digest','profile_index','item_index','resolution','identity_ref','first_vintage','last_vintage','format_ml','wine_color','reviewed_by','review_basis','rights_basis'], 'item mapping')
+    if (!['document','archive'].includes(item.source_kind) || typeof item.source_ref !== 'string' || (item.source_kind === 'document' ? !/^[a-f0-9]{64}$/u.test(item.source_ref) : !uuid.test(item.source_ref)) || !/^[a-f0-9]{64}$/u.test(item.source_digest ?? '')) throw new Error('Invalid source item reference')
+    if (item.source_kind === 'document' && item.source_ref !== item.source_digest) throw new Error('Document digest does not match reference')
+    if (![item.profile_index,item.item_index].every(n => Number.isInteger(n) && n >= 0 && n <= 2147483647)) throw new Error('Invalid source item index')
+    const itemKey = JSON.stringify([item.source_kind,item.source_ref,item.profile_index,item.item_index])
+    if (itemKeys.has(itemKey)) throw new Error('Duplicate source item mapping')
+    itemKeys.add(itemKey)
+    if (!['precise','ambiguous'].includes(item.resolution) || (item.resolution === 'precise' ? typeof item.identity_ref !== 'string' || !/^[a-z0-9][a-z0-9-]{0,79}\/[a-z0-9][a-z0-9-]{0,79}$/u.test(item.identity_ref) : item.identity_ref != null)) throw new Error('Invalid item resolution')
+    if (![item.first_vintage,item.last_vintage].every(n => n == null || Number.isInteger(n) && n >= 1000 && n <= 9999) || item.first_vintage != null && item.last_vintage != null && item.first_vintage > item.last_vintage) throw new Error('Invalid vintage bounds')
+    if (item.format_ml != null && (!Number.isInteger(item.format_ml) || item.format_ml < 1 || item.format_ml > 100000)) throw new Error('Invalid item format')
+    if (item.wine_color != null && !['red','white','rose','orange'].includes(item.wine_color)) throw new Error('Invalid item color')
+    if (!uuid.test(item.reviewed_by ?? '')) throw new Error('Invalid item reviewer')
+    return { source_kind:item.source_kind, source_ref:item.source_ref, source_digest:item.source_digest,
+      profile_index:item.profile_index, item_index:item.item_index, resolution:item.resolution, identity_ref:item.identity_ref ?? null,
+      first_vintage:item.first_vintage ?? null, last_vintage:item.last_vintage ?? null, format_ml:item.format_ml ?? null, wine_color:item.wine_color ?? null,
+      reviewed_by:item.reviewed_by.toLowerCase(), review_basis:text(item.review_basis,'item review basis',10,1000), rights_basis:text(item.rights_basis,'item rights basis',10,1000) }
+  })
+  return { format: manifest.format, schema_version: 1, reference: manifest.reference, version: manifest.version, entries, unresolved, ...(manifest.items == null ? {} : { items }) }
 }

@@ -247,7 +247,9 @@ select throws_ok($$select public.set_library_link(pg_temp.ref(21),null,null,'det
  '40001',null,'Reject stale changes');
 reset role;
 update public.wines set vintage=2021 where id=pg_temp.ref(21);
-select is(pg_temp.link(21)->>'status','absent','Existing trigger clears the old link and non-production prevents reattachment');
+select is(pg_temp.link(21)->>'status','unavailable','Documented non-production blocks use of the retained product link');
+select is((select wine_reference_id from public.wines where id=pg_temp.ref(21)),(pg_temp.link(22)#>>'{product,product_id}')::uuid,
+ 'A vintage edit retains the confirmed product while incompatible edition details stay unavailable');
 select is(pg_temp.link(21)#>>'{traits,sweetness}',null,'No traits retained after incompatible edit');
 -- A native FK can also predate the non-production notice.
 update public.wines set wine_reference_type='product',wine_reference_id=(pg_temp.link(22)#>>'{product,product_id}')::uuid

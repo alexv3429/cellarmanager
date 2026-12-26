@@ -36,13 +36,13 @@ dish_definitions as (
   select jsonb_build_array('constraint', c.relname, k.conname, pg_get_constraintdef(k.oid),
     k.convalidated, k.condeferrable, k.condeferred)::text as item
   from pg_constraint k join pg_class c on c.oid=k.conrelid join pg_namespace n on n.oid=c.relnamespace
-  where n.nspname='private' and c.relname in ('dish_reference_identities','dish_reference_aliases','dish_reference_mappings','dish_reference_import_versions','dish_reference_import_heads','dish_reference_import_keys','dish_reference_import_entries','dish_reference_import_aliases','dish_reference_import_unresolved','dish_reference_import_profile_links')
+  where n.nspname='private' and c.relname in ('dish_reference_identities','dish_reference_aliases','dish_reference_mappings','dish_reference_import_versions','dish_reference_import_heads','dish_reference_import_keys','dish_reference_import_entries','dish_reference_import_aliases','dish_reference_import_unresolved','dish_reference_import_profile_links','dish_reference_import_items','dish_reference_import_item_ownership')
   union all
   select jsonb_build_array('index', c.relname, i.relname, pg_get_indexdef(i.oid),
     x.indisvalid, x.indisready, x.indisunique)::text
   from pg_index x join pg_class c on c.oid=x.indrelid join pg_class i on i.oid=x.indexrelid
   join pg_namespace n on n.oid=c.relnamespace
-  where n.nspname='private' and c.relname in ('dish_reference_identities','dish_reference_aliases','dish_reference_mappings','dish_reference_import_versions','dish_reference_import_heads','dish_reference_import_keys','dish_reference_import_entries','dish_reference_import_aliases','dish_reference_import_unresolved','dish_reference_import_profile_links')
+  where n.nspname='private' and c.relname in ('dish_reference_identities','dish_reference_aliases','dish_reference_mappings','dish_reference_import_versions','dish_reference_import_heads','dish_reference_import_keys','dish_reference_import_entries','dish_reference_import_aliases','dish_reference_import_unresolved','dish_reference_import_profile_links','dish_reference_import_items','dish_reference_import_item_ownership')
 ),
 -- Check effective grants, including inherited/PUBLIC and column-only grants.
 -- Access to these private tables is reserved for security-definer routines.
@@ -55,7 +55,8 @@ dish_acl_tables as (
   where n.nspname='private' and c.relname in (
     'dish_reference_identities','dish_reference_aliases','dish_reference_mappings',
     'dish_reference_import_versions','dish_reference_import_heads','dish_reference_import_keys',
-    'dish_reference_import_entries','dish_reference_import_aliases','dish_reference_import_unresolved','dish_reference_import_profile_links')
+    'dish_reference_import_entries','dish_reference_import_aliases','dish_reference_import_unresolved','dish_reference_import_profile_links',
+    'dish_reference_import_items','dish_reference_import_item_ownership')
     and c.relkind in ('r','p')
 ),
 dish_acl_violations as (

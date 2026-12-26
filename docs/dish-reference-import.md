@@ -50,3 +50,53 @@ as an alias. Original contributions are retained without assigning a dish.
 Do not promote a household's private correction into the global reference.
 Withdrawal, scope, provenance, source rights, negative evidence and existing
 inventory permissions continue to apply independently of the shared identity.
+
+
+When a reviewed preparation assertion applies to one exact structured source
+item only, add an `items` array to the snapshot. Each item specifies
+`source_kind` (`document` or `archive`), `source_ref`, `source_digest`,
+zero-based `profile_index` and `item_index`, `resolution` (`precise` or
+`ambiguous`), reviewer UUID, review basis and rights basis. A precise item
+requires an `identity_ref` of the form `reference/key`; an ambiguous item must
+omit it. Optional `first_vintage`, `last_vintage`, `format_ml` and `wine_color`
+are reviewed restrictions, not invented facts. The source digest must match the
+exact imported content. Use a fresh version to withdraw an assertion. Independent
+matching references remain effective; conflicting current assertions are
+rejected. Withdrawing the final item assertion leaves it unresolved, preventing
+an unsupported broader automatic match. This reference never grants access to
+a document, overrides its existing restrictions, or publishes a private source.
+
+An operator with the service credential may list currently admitted structured
+items and their exact coordinates for one household using
+the same authenticated local tool:
+
+```sh
+node scripts/enrichment/import_dish_reference.mjs --list <household-uuid>
+```
+
+The result is restricted to that operator; it does not expose an ordinary-user
+classification queue. Only review coordinates and bounds that the available
+source and rights actually support.
+
+For example, the following item belongs to the manifest's `items` array. The
+hex digest is a placeholder for an actual admitted source item, and the identity
+must already be present in a current reviewed reference:
+
+```json
+{
+  "source_kind": "document",
+  "source_ref": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "source_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "profile_index": 0,
+  "item_index": 1,
+  "resolution": "precise",
+  "identity_ref": "reviewed-preparations/roasted-roots",
+  "first_vintage": 2021,
+  "last_vintage": 2022,
+  "format_ml": 750,
+  "wine_color": "white",
+  "reviewed_by": "a1111111-1111-4111-8111-111111111111",
+  "review_basis": "Reviewed exact source and preparation",
+  "rights_basis": "Reviewed structured mapping rights"
+}
+```
