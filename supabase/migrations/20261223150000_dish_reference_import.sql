@@ -303,6 +303,11 @@ begin
    select k.dish_id into dish from private.dish_reference_import_keys k where k.reference=link_ref and k.key=link_key;
    if dish is null then raise exception 'Unknown reviewed identity reference %',entry->>'identity_ref'; end if;
   elsif previous is not null then dish:=previous;
+  elsif profile is not null then
+   -- An explicitly reviewed assertion of the same stable profile can reuse
+   -- its one current identity; a similar name alone never establishes this.
+   select l.dish_id into dish from private.dish_reference_import_profile_links l where l.profile_key=profile;
+   dish:=coalesce(dish,private.enrichment_seed_uuid('dish-reference:'||ref||':'||(entry->>'key')));
   else
    -- A reviewed preparation owns its own stable ID even when a scoring
    -- profile exists. The association can then be withdrawn without

@@ -143,6 +143,13 @@ select is(public.import_reviewed_dish_reference(pg_temp.reference_manifest('synt
 select is(public.import_reviewed_dish_reference(jsonb_set(pg_temp.reference_manifest('synthetic-profile-other',1,'synthetic-profile/synthetic-greens'),
  '{entries,0,profile_key}',to_jsonb(current_setting('test.profile_key'))))->>'status','imported',
  'A second independent reference authorizes the same profile link');
+select is(public.import_reviewed_dish_reference(jsonb_set(pg_temp.reference_manifest('synthetic-profile-auto',1),
+ '{entries,0,profile_key}',to_jsonb(current_setting('test.profile_key'))))->>'status','imported',
+ 'An independently reviewed exact profile assertion reuses the established identity without an explicit cross-reference');
+reset role;
+select is((select dish_id from private.dish_reference_import_keys where reference='synthetic-profile-auto'),
+ current_setting('test.existing_dish')::uuid,'Exact reviewed profile reuse keeps the same preparation ID');
+set local role service_role;
 select is(public.import_reviewed_dish_reference(pg_temp.reference_manifest('synthetic-profile',3,null,false))->>'status','imported',
  'The first reference withdraws its profile link');
 reset role;
@@ -150,7 +157,13 @@ select is((select profile_key from private.dish_reference_identities where id=cu
  current_setting('test.profile_key'),'The independent second authorization keeps the link applicable');
 set local role service_role;
 select is(public.import_reviewed_dish_reference(pg_temp.reference_manifest('synthetic-profile-other',2,null,false))->>'status','imported',
- 'The final profile-link authorization can be withdrawn independently');
+ 'The explicitly cross-referenced authorization can be withdrawn independently');
+reset role;
+select is((select profile_key from private.dish_reference_identities where id=current_setting('test.existing_dish')::uuid),
+ current_setting('test.profile_key'),'Automatic exact-profile reuse remains independently authorized');
+set local role service_role;
+select is(public.import_reviewed_dish_reference(pg_temp.reference_manifest('synthetic-profile-auto',2,null,false))->>'status','imported',
+ 'The final automatically reused profile assertion can be withdrawn independently');
 reset role;
 select is((select profile_key from private.dish_reference_identities where id=current_setting('test.existing_dish')::uuid),null::text,
  'The preparation stops inheriting the withdrawn scoring profile');
