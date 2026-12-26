@@ -624,7 +624,8 @@ it("does not keep a cached dish profile past the UTC source-rights day", async (
     })
     await act(async () => target.querySelector<HTMLButtonElement>('[role="option"]')!.click())
     await show(false)
-    expect(input.value).toBe("Tomato pasta")
+    expect(input.value).toBe("pasta")
+    expect(target.querySelector(".dinner-match")).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(1200) })
     expect(input.value).toBe("pasta")
     expect(target.querySelector(".dinner-match")).toBeNull()
@@ -855,5 +856,310 @@ it("uses a current reviewed redirect for wine navigation and stops using it afte
     await act(async () => [...target.querySelectorAll("button")].find(button => button.textContent === "Synthetic wine link")!.click())
     expect(target.textContent).toContain("This preparation is no longer available.")
     expect(getUnscoredDishSuggestions).not.toHaveBeenCalled()
+  } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
+})
+
+it("retains only an explicitly licensed source label offline for the same wine, and clears it on a fresh search", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const wine = { id: "unknown-wine", household_id: "h", producer: "Synthetic Hill", cuvee: "Cliff", vintage: 2020,
+    format_ml: 750, color: "white", appellation: null, area: null }
+  const identity = [wine.producer, wine.cuvee, wine.vintage, wine.format_ml, wine.color, null, null, null,
+    null, null, null, null, null, null, null, null]
+  const loc = { id: "rack", cellar_id: "home", cellar_name: "Home", code: "C2", household_id: "h" }
+  const holding = { ...wine, wine_id: wine.id, id: "holding", location_id: "rack", revision: 1, quantity: 1, authoritative_quantity: 1 }
+  vi.mocked(useCellarStock).mockReturnValue({ catalog: [wine], wines: [wine], holdings: [holding],
+    locations: [loc], locationsById: new Map([[loc.id, loc]]) } as never)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(getDishReferences).mockResolvedValue([{ hasEditorial: true, id: "opaque-dish", names: { en: "Online reviewed name" },
+    aliases: [], sourceNames: [], profile: null }])
+  const start = { wall: Date.now(), monotonic: performance.now() }
+  const lease = { dishId: "opaque-dish", text: "Licensed original source label", language: "en", userId: "u", householdId: "h",
+    wineId: wine.id, wineIdentity: identity, wineEditToken: "v1", serverTime: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60000).toISOString(), startedWall: start.wall, startedMonotonic: start.monotonic,
+    durationMs: 60000, connectionEpoch: 0, authorizationGeneration: JSON.stringify(["library-v1", "pairing-v1"]) }
+  function LicensedWineLink() {
+    const { setPairingRequest } = useDinner()
+    return <button type="button" onClick={() => setPairingRequest({ dishId: "opaque-dish", wineId: wine.id, offlineLeases: [lease] })}>Licensed link</button>
+  }
+  const lib = { ...emptyLibrary, version: "library-v1", pairing_version: "pairing-v1", identity_tokens: { [wine.id]: "v1" }, receipts: [], pending: 0, limited: false,
+    retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  const show = (online: boolean) => act(async () => root.render(<LibraryContext.Provider value={lib}><MaturityScope>
+    <DinnerProvider householdId="h" userId="u"><PairingView householdId="h" userId="u" active isOnline={online}
+      canManageInventory={false} onOpenWine={vi.fn()} /><LicensedWineLink /></DinnerProvider>
+  </MaturityScope></LibraryContext.Provider>))
+  try {
+    await show(true)
+    await act(async () => Array.from(target.querySelectorAll("button")).find((button) => button.textContent === "Licensed link")!.click())
+    expect(target.querySelector<HTMLInputElement>('[role="combobox"]')?.value).toBe("Online reviewed name")
+    await show(false)
+    const input = target.querySelector<HTMLInputElement>('[role="combobox"]')!
+    expect(input.value).toBe("Licensed original source label")
+    expect(target.textContent).not.toContain("Synthetic documented reason")
+    vi.mocked(useCellarStock).mockReturnValue({ catalog: [{ ...wine, vintage: 2021 }], wines: [wine], holdings: [holding],
+      locations: [loc], locationsById: new Map([[loc.id, loc]]) } as never)
+    await show(false)
+    expect(input.value).not.toBe("Licensed original source label")
+    vi.mocked(useCellarStock).mockReturnValue({ catalog: [wine], wines: [wine], holdings: [holding],
+      locations: [loc], locationsById: new Map([[loc.id, loc]]) } as never)
+    await show(false)
+    expect(input.value).not.toBe("Licensed original source label")
+    await show(true)
+    await act(async () => Array.from(target.querySelectorAll("button")).find((button) => button.textContent === "Licensed link")!.click())
+    await show(false)
+    expect(input.value).toBe("Licensed original source label")
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "fresh search"); input.dispatchEvent(new Event("input", { bubbles: true })) })
+    expect(input.value).toBe("fresh search")
+    await show(true)
+    await show(false)
+    expect(input.value).not.toBe("Licensed original source label")
+  } finally {
+    await act(async () => root.unmount())
+    vi.resetAllMocks(); vi.unstubAllGlobals()
+  }
+})
+
+it("does not infer offline rights for a wine-origin link from an offline-allowed generic dish profile", async () => {
+  vi.clearAllMocks()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const wine = { id: "unknown-wine", household_id: "h", producer: "Synthetic Hill", cuvee: "Cliff", vintage: 2020,
+    format_ml: 750, color: "white", appellation: null, area: null }
+  const proof = [wine.producer, wine.cuvee, wine.vintage, wine.format_ml, wine.color, null, null, null,
+    null, null, null, null, null, null, null, null]
+  const loc = { id: "rack", cellar_id: "home", cellar_name: "Home", code: "C2", household_id: "h" }
+  const holding = { ...wine, wine_id: wine.id, id: "holding", location_id: "rack", revision: 1, quantity: 1, authoritative_quantity: 1 }
+  vi.mocked(useCellarStock).mockReturnValue({ catalog: [wine], wines: [wine], holdings: [holding],
+    locations: [loc], locationsById: new Map([[loc.id, loc]]) } as never)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(getDishReferences).mockResolvedValue([{ hasEditorial: true, id: "opaque-dish", names: { en: "Restricted origin name" },
+    aliases: [], sourceNames: [], profile: dish }])
+  vi.mocked(getDinnerPairings).mockResolvedValue({ dish, status: "not-assessed", totalCount: 0,
+    assessedCandidates: 0, bestRejected: null, preferredColors: [], preferredStyle: null,
+    stockWines: 1, suggestions: [], unavailableProfiles: 1, originGeneration: "g1" } as unknown as Result)
+  vi.mocked(getDishOriginExplanation).mockResolvedValue({ reason: "profile-incomplete", generation: "g1", wineIdentity: proof, wineEditToken: "v1" })
+  const lib = { ...emptyLibrary, identity_tokens: { [wine.id]: "v1" }, receipts: [], pending: 0, limited: false,
+    retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  const show = (online: boolean, authorized = true) => act(async () => root.render(<LibraryContext.Provider value={{ ...lib, authorizationCurrent: authorized }}><MaturityScope>
+    <DinnerProvider householdId="h" userId="u"><PairingView householdId="h" userId="u" active isOnline={online}
+      canManageInventory={false} onOpenWine={vi.fn()} /><SyntheticWineLink /></DinnerProvider>
+  </MaturityScope></LibraryContext.Provider>))
+  try {
+    await show(true)
+    await act(async () => Array.from(target.querySelectorAll("button")).find((button) => button.textContent === "Synthetic wine link")!.click())
+    const input = target.querySelector<HTMLInputElement>('[role="combobox"]')!
+    expect(input.value).toBe("Restricted origin name")
+    await show(true, false)
+    expect(input.value).toBe("")
+    await show(true)
+    await act(async () => Array.from(target.querySelectorAll("button")).find((button) => button.textContent === "Synthetic wine link")!.click())
+    expect(input.value).toBe("Restricted origin name")
+    await show(false)
+    expect(input.value).toBe("")
+    expect(target.textContent).not.toContain("Restricted origin name")
+    expect(target.querySelector(".dinner-match")).toBeNull()
+    await act(async () => { input.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "tomato"); input.dispatchEvent(new Event("input", { bubbles: true })) })
+    await show(true)
+    expect(input.value).toBe("tomato")
+    await show(false)
+    expect(input.value).toBe("tomato")
+    await act(async () => target.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    expect(input.value).toBe("tomato")
+  } finally {
+    await act(async () => root.unmount())
+    vi.resetAllMocks(); vi.unstubAllGlobals()
+  }
+})
+
+it("permanently discards a wine-origin lease when source authorization changes", async () => {
+  vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const wine = { id: "unknown-wine", household_id: "h", producer: "Synthetic Hill", cuvee: "Cliff", vintage: 2020,
+    format_ml: 750, color: "white", appellation: null, area: null }
+  const identity = [wine.producer, wine.cuvee, wine.vintage, wine.format_ml, wine.color, null, null, null,
+    null, null, null, null, null, null, null, null]
+  const loc = { id: "rack", cellar_id: "home", cellar_name: "Home", code: "C2", household_id: "h" }
+  const holding = { ...wine, wine_id: wine.id, id: "holding", location_id: "rack", revision: 1, quantity: 1, authoritative_quantity: 1 }
+  vi.mocked(useCellarStock).mockReturnValue({ catalog: [wine], wines: [wine], holdings: [holding],
+    locations: [loc], locationsById: new Map([[loc.id, loc]]) } as never)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(getDishReferences).mockResolvedValue([{ hasEditorial: true, id: "opaque-dish", names: { en: "Shared preparation" },
+    aliases: [], sourceNames: [], profile: null }])
+  const lease = { dishId: "opaque-dish", text: "Withdrawn source label", language: "en", userId: "u", householdId: "h",
+    wineId: wine.id, wineIdentity: identity, wineEditToken: "v1", serverTime: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60000).toISOString(), startedWall: Date.now(), startedMonotonic: performance.now(),
+    durationMs: 60000, connectionEpoch: 0, authorizationGeneration: JSON.stringify(["library-v1", "pairing-v1"]) }
+  function LicensedWineLink() {
+    const { setPairingRequest } = useDinner()
+    return <button type="button" onClick={() => setPairingRequest({ dishId: "opaque-dish", wineId: wine.id, offlineLeases: [lease] })}>Licensed link</button>
+  }
+  const lib = { ...emptyLibrary, version: "library-v1", identity_tokens: { [wine.id]: "v1" }, receipts: [], pending: 0, limited: false,
+    retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+  const target = document.createElement("div"); const root = createRoot(target)
+  const show = (online: boolean, version: string) => act(async () => root.render(<LibraryContext.Provider value={{ ...lib, pairing_version: version }}><MaturityScope>
+    <DinnerProvider householdId="h" userId="u"><PairingView householdId="h" userId="u" active isOnline={online}
+      canManageInventory={false} onOpenWine={vi.fn()} /><LicensedWineLink /></DinnerProvider>
+  </MaturityScope></LibraryContext.Provider>))
+  try {
+    await show(true, "pairing-v1")
+    await act(async () => Array.from(target.querySelectorAll("button")).find((button) => button.textContent === "Licensed link")!.click())
+    await show(false, "pairing-v1")
+    const input = target.querySelector<HTMLInputElement>('[role="combobox"]')!
+    expect(input.value).toBe("Withdrawn source label")
+    await show(true, "pairing-v2")
+    await show(false, "pairing-v2")
+    expect(input.value).not.toBe("Withdrawn source label")
+    await show(false, "pairing-v1")
+    expect(input.value).not.toBe("Withdrawn source label")
+  } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
+})
+
+it("purges documentary details offline without discarding independently authorized calculated cards", async () => {
+  vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  const response = ranked("Patio", 3)
+  response.suggestions[0] = { ...response.suggestions[0], scoreLabel: "Conflicting pairing evidence",
+    structuredPairing: { polarity: "conflict", evidence: [{ strength: "avoid", reason: "Restricted source rationale", sources: ["Restricted source"] }] },
+    editorialPairing: [{ text: "Restricted source passage", language: "en", scope: "product", published: false, sources: ["Restricted source"] }],
+    libraryStructure: { scope: "product", published: false, sourceProfiles: ["Restricted source"], conflictingFields: [] } }
+  response.suggestions[2] = { ...response.suggestions[2], offlineAllowed: false }
+  vi.mocked(getDinnerPairings).mockResolvedValue(response)
+  vi.mocked(useCellarStock).mockReturnValue({ holdings, wines: holdings.map((row) => ({ ...row, id: row.wine_id })),
+    locations, locationsById: new Map(locations.map((location) => [location.id, location])) } as never)
+  const target = document.createElement("div"); const root = createRoot(target)
+  const show = (online: boolean) => act(async () => root.render(<MaturityScope><DinnerProvider householdId="h" userId="u">
+    <PairingView householdId="h" userId="u" active isOnline={online} canManageInventory={false} onOpenWine={vi.fn()} />
+  </DinnerProvider></MaturityScope>))
+  try {
+    await show(true)
+    await act(async () => target.querySelector<HTMLInputElement>('[role="combobox"]')!.focus())
+    await act(async () => target.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    expect(target.textContent).toContain("Restricted source rationale")
+    await show(false)
+    expect(target.querySelector(".dinner-match")).toBeTruthy()
+    expect(target.querySelector("#meal-wine-Patio0")).toBeNull()
+    expect(target.querySelector("#meal-wine-Patio2")).toBeNull()
+    expect(target.querySelector("#meal-wine-Patio1")).toBeTruthy()
+    expect(target.textContent).not.toContain("Restricted source")
+    expect(target.textContent).not.toContain("Conflicting pairing evidence")
+    expect(target.textContent).toContain("Reason")
+  } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
+})
+
+it.each(["pending", "mismatched"])('withholds offline scores when their editorial warning comparison is %s', async (condition) => {
+  vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(getDishReferences).mockResolvedValue([{ hasEditorial: true, id: "reviewed-dish", names: { en: "Reviewed dish" },
+    aliases: [], sourceNames: [], profile: dish }])
+  vi.mocked(getDinnerPairings).mockResolvedValue(ranked("Patio", 3))
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof getUnscoredDishSuggestions>>>()
+  const editorial = { generation: condition === "mismatched" ? "other-generation" : "g1", totalCount: 0,
+    originReason: null, warnings: [], suggestions: [] }
+  vi.mocked(getUnscoredDishSuggestions).mockReturnValue(condition === "pending" ? pending.promise : Promise.resolve(editorial))
+  vi.mocked(useCellarStock).mockReturnValue({ holdings, wines: holdings.map((row) => ({ ...row, id: row.wine_id })),
+    locations, locationsById: new Map(locations.map((location) => [location.id, location])) } as never)
+  const target = document.createElement("div"); const root = createRoot(target)
+  const show = (online: boolean) => act(async () => root.render(<MaturityScope><DinnerProvider householdId="h" userId="u">
+    <PairingView householdId="h" userId="u" active isOnline={online} canManageInventory={false} onOpenWine={vi.fn()} />
+  </DinnerProvider></MaturityScope>))
+  try {
+    await show(true)
+    await act(async () => target.querySelector<HTMLInputElement>('[role="combobox"]')!.focus())
+    await act(async () => target.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    expect(getDinnerPairings).toHaveBeenCalled()
+    expect(target.querySelector(".dinner-match")).toBeNull()
+    await show(false)
+    expect(target.querySelector(".dinner-match")).toBeNull()
+    if (condition === "pending") await act(async () => pending.resolve(editorial))
+    expect(target.querySelector(".dinner-match")).toBeNull()
+  } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
+})
+
+it("retains only independently authorized offline cards after a matching editorial warning check", async () => {
+  vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
+  vi.mocked(getDishReferences).mockResolvedValue([{ hasEditorial: true, id: "reviewed-dish", names: { en: "Reviewed dish" },
+    aliases: [], sourceNames: [], profile: dish }])
+  const response = ranked("Patio", 3)
+  response.suggestions[0] = { ...response.suggestions[0], offlineAllowed: false,
+    structuredPairing: { polarity: "avoid", evidence: [{ strength: "avoid", reason: "Restricted warning", sources: ["Restricted source"] }] } }
+  vi.mocked(getDinnerPairings).mockResolvedValue(response)
+  vi.mocked(getUnscoredDishSuggestions).mockResolvedValue({ generation: "g1", totalCount: 0, originReason: null,
+    warnings: [{ wineId: "Patio2" } as never], suggestions: [] })
+  vi.mocked(useCellarStock).mockReturnValue({ holdings, wines: holdings.map((row) => ({ ...row, id: row.wine_id })),
+    locations, locationsById: new Map(locations.map((location) => [location.id, location])) } as never)
+  const target = document.createElement("div"); const root = createRoot(target)
+  const show = (online: boolean) => act(async () => root.render(<MaturityScope><DinnerProvider householdId="h" userId="u">
+    <PairingView householdId="h" userId="u" active isOnline={online} canManageInventory={false} onOpenWine={vi.fn()} />
+  </DinnerProvider></MaturityScope>))
+  try {
+    await show(true)
+    await act(async () => target.querySelector<HTMLInputElement>('[role="combobox"]')!.focus())
+    await act(async () => target.querySelector<HTMLButtonElement>('[role="option"]')!.click())
+    expect(target.querySelectorAll(".dinner-match")).toHaveLength(3)
+    await show(false)
+    expect(target.querySelector("#meal-wine-Patio0")).toBeNull()
+    expect(target.querySelector("#meal-wine-Patio2")).toBeNull()
+    expect(target.querySelector("#meal-wine-Patio1")).toBeTruthy()
+    expect(target.querySelector(".dinner-more")).toBeNull()
+    expect(target.textContent).not.toContain("Restricted warning")
+  } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
+})
+
+it("purges unlicensed profile descriptions on authorization loss and refreshes them on recovery", async () => {
+  vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const restricted = { ...dish, key: "restricted-model", name: "Restricted model", description: "Restricted model description", offlineAllowed: false }
+  vi.mocked(getPairingDishProfiles).mockResolvedValue([dish, restricted])
+  vi.mocked(useCellarStock).mockReturnValue({ holdings, wines: holdings.map((row) => ({ ...row, id: row.wine_id })),
+    locations, locationsById: new Map(locations.map((location) => [location.id, location])) } as never)
+  const lib = { ...emptyLibrary, version: "library-v1", receipts: [], pending: 0, limited: false,
+    retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+  const target = document.createElement("div"); const root = createRoot(target)
+  const show = (authorized: boolean) => act(async () => root.render(<LibraryContext.Provider value={{ ...lib, authorizationCurrent: authorized }}>
+    <MaturityScope><DinnerProvider householdId="h" userId="u"><PairingView householdId="h" userId="u" active isOnline
+      canManageInventory={false} onOpenWine={vi.fn()} /></DinnerProvider></MaturityScope></LibraryContext.Provider>))
+  try {
+    await show(true)
+    const input = target.querySelector<HTMLInputElement>('[role="combobox"]')!
+    await act(async () => input.focus())
+    expect(target.textContent).toContain("Restricted model")
+    await show(false)
+    expect(target.textContent).not.toContain("Restricted model")
+    expect(target.textContent).toContain("Tomato pasta")
+    await show(true)
+    expect(getPairingDishProfiles).toHaveBeenCalledTimes(2)
+    expect(target.textContent).toContain("Restricted model")
+  } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
+})
+
+it("discards a late unlicensed profile response after online authorization loss", async () => {
+  vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const old = Promise.withResolvers<Awaited<ReturnType<typeof getPairingDishProfiles>>>()
+  const fresh = Promise.withResolvers<Awaited<ReturnType<typeof getPairingDishProfiles>>>()
+  vi.mocked(getPairingDishProfiles).mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+  vi.mocked(useCellarStock).mockReturnValue({ holdings, wines: holdings.map((row) => ({ ...row, id: row.wine_id })),
+    locations, locationsById: new Map(locations.map((location) => [location.id, location])) } as never)
+  const accessed = vi.fn(() => false)
+  const restricted = { ...dish, key: "restricted-late", name: "Late restricted model", get offlineAllowed() { return accessed() } }
+  const lib = { ...emptyLibrary, version: "library-v1", receipts: [], pending: 0, limited: false,
+    retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
+  const target = document.createElement("div"); const root = createRoot(target)
+  const show = (authorized: boolean) => act(async () => root.render(<LibraryContext.Provider value={{ ...lib, authorizationCurrent: authorized }}>
+    <MaturityScope><DinnerProvider householdId="h" userId="u"><PairingView householdId="h" userId="u" active isOnline
+      canManageInventory={false} onOpenWine={vi.fn()} /></DinnerProvider></MaturityScope></LibraryContext.Provider>))
+  try {
+    await show(true)
+    expect(getPairingDishProfiles).toHaveBeenCalledTimes(1)
+    await show(false)
+    await act(async () => old.resolve([restricted]))
+    expect(accessed).not.toHaveBeenCalled()
+    await show(true)
+    expect(getPairingDishProfiles).toHaveBeenCalledTimes(2)
+    await act(async () => fresh.resolve([dish]))
+    await act(async () => target.querySelector<HTMLInputElement>('[role="combobox"]')!.focus())
+    expect(target.textContent).toContain("Tomato pasta")
+    expect(target.textContent).not.toContain("Late restricted model")
   } finally { await act(async () => root.unmount()); vi.resetAllMocks(); vi.unstubAllGlobals() }
 })

@@ -1,3 +1,5 @@
+import { withoutDocumentaryEvidence } from '../data/offlinePairing'
+import { offlineDishLeaseCurrent, type OfflineDishLease } from '../data/offlineDishLease'
 import { matchesDisplayedWine } from "../data/wineIdentityGuard"
 import type { WineCatalogEntry } from "../data/wineCatalog"
 import {
@@ -5,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useMemo,
+  useRef,
   useState,
 } from "react"
 
@@ -297,20 +300,73 @@ export function PairingView({
   const { cached, beginRead, remember, forget, rejectRead, shared } = useMaturitySnapshot(householdId, userId)
   const [expanded, setExpanded] = useState<{ scope: string[]; limit: number } | null>(null)
   const limit = expanded?.scope === cellarIds ? expanded.limit : 3
+  const [offlineLeases, setOfflineLeases] = useState<OfflineDishLease[]>([])
+  const [, recheckOfflineLease] = useState(0)
   const [submitted, setSubmitted] = useState<{
     dish: string; attributes: PairingAttributes; colors: string[]; style: PairingStyle | null
   } | null>(null)
   const [response, setResponse] = useState<{
     key: string
+    scoreKey: string
+    requiresEditorial: boolean
     value: PairingResult & { totalCount: number }
     ticket: number
   } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const verifiedEditorial = useRef<{ scoreKey: string; generation: string; warnedWines: string[] } | null>(null)
   const [connection, setConnection] = useState({ online: isOnline, epoch: 0 })
   if (connection.online !== isOnline) {
     setConnection({ online: isOnline, epoch: connection.epoch + (isOnline ? 1 : 0) })
   }
-  const profileRequest = JSON.stringify([userId, householdId, connection.epoch, attempt, pairingVersion, date])
+  useEffect(() => {
+    if (!offlineLeases.length) return
+    const scope = { userId, householdId, wineId: originWineId,
+      wine: stock.catalog?.find((row) => row.id === originWineId) as WineCatalogEntry | undefined,
+      sessionToken: originWineId ? library.identity_tokens?.[originWineId] : undefined, connectionEpoch: connection.epoch,
+      authorizationGeneration: library.version ? pairingVersion : "" }
+    if (isOnline && (library.authorizationCurrent === false || library.limited)) {
+      setOfflineLeases([])
+      return
+    }
+    const valid = (lease: OfflineDishLease) => selectedReferenceId === lease.dishId && offlineDishLeaseCurrent(lease, scope)
+    if ((!isOnline || stock.catalog) && offlineLeases.some((lease) => !valid(lease))) {
+      setOfflineLeases((current) => current.filter(valid))
+      return
+    }
+    if (isOnline) return
+    const recheck = () => {
+      setOfflineLeases((current) => {
+        const retained = current.filter(valid)
+        return retained.length === current.length ? current : retained
+      })
+      recheckOfflineLease((value) => value + 1)
+    }
+    const timer = window.setInterval(recheck, 1000)
+    const remaining = Math.max(0, Math.min(...offlineLeases.map((lease) => lease.durationMs -
+      Math.max(Date.now() - lease.startedWall, performance.now() - lease.startedMonotonic))))
+    const deadline = window.setTimeout(recheck, remaining)
+    window.addEventListener("focus", recheck)
+    document.addEventListener("visibilitychange", recheck)
+    return () => { window.clearInterval(timer); window.clearTimeout(deadline); window.removeEventListener("focus", recheck); document.removeEventListener("visibilitychange", recheck) }
+  }, [offlineLeases, isOnline, connection.epoch, library.authorizationCurrent, library.limited, library.identity_tokens,
+    userId, householdId, originWineId, selectedReferenceId, stock.catalog, pairingVersion, library.version])
+  // An unprocessed wine navigation must not carry a pre-disconnection grant
+  // through a later authorization refresh.
+  useEffect(() => {
+    if (!evidenceAvailable && pairingRequest?.offlineLeases?.length) {
+      setPairingRequest({ dishId: pairingRequest.dishId, wineId: pairingRequest.wineId })
+    }
+  }, [evidenceAvailable, pairingRequest, setPairingRequest])
+  const currentlyLicensed = !isOnline ? offlineLeases.filter((lease) => selectedReferenceId === lease.dishId && offlineDishLeaseCurrent(lease, {
+    userId, householdId, wineId: originWineId, wine: stock.catalog?.find((row) => row.id === originWineId) as WineCatalogEntry | undefined,
+    sessionToken: originWineId ? library.identity_tokens?.[originWineId] : undefined, connectionEpoch: connection.epoch,
+    authorizationGeneration: library.version ? pairingVersion : "",
+  })) : []
+  const currentOfflineLease = currentlyLicensed.find((lease) => lease.language === language) ?? currentlyLicensed[0] ?? null
+  // A generally offline-licensed dish profile does not itself license the
+  // household-specific relationship that led from a wine to that dish.
+  const originUnavailableOffline = !evidenceAvailable && !!originWineId && !currentOfflineLease
+  const profileRequest = JSON.stringify([userId, householdId, connection.epoch, attempt, pairingVersion, date, evidenceSession.epoch])
   const [loaded, setLoaded] = useState<string | null>(null)
   const [failedLoad, setFailedLoad] = useState<string | null>(null)
   const isLoading = isOnline && loaded !== profileRequest && failedLoad !== profileRequest
@@ -349,10 +405,17 @@ export function PairingView({
   const referencesReady = !evidenceAvailable || referencesLoaded === referenceRequest
   const keyReference = currentReference ?? (!evidenceAvailable ? references.find((item) =>
     !item.hasEditorial && (selectedReferenceId ? item.id === selectedReferenceId : item.profile?.key === selectedDishKey)) : undefined)
-  const key = JSON.stringify([userId, householdId, cellarIds, submitted, date, revision, stockVersion, limit, attempt, connection.epoch, pairingVersion, evidenceSession.epoch, originWineId, referencesReady, keyReference?.id, keyReference?.hasEditorial])
-  const rankedResponse = active && !pairingRequest && referencesReady && scopeAvailable && referenceMatchesSubmitted && response?.key === key && (evidenceAvailable ||
-    (response.value.suggestions.length > 0 && response.value.suggestions.every(suggestion => suggestion.offlineAllowed === true)))
-    ? response.value : null
+  const scoreKey = JSON.stringify([userId, householdId, cellarIds, submitted, date, revision, stockVersion, limit, attempt, connection.epoch, pairingVersion, evidenceSession.epoch, originWineId, referencesReady])
+  const key = JSON.stringify([scoreKey, keyReference?.id, keyReference?.hasEditorial])
+  const editorialProof = verifiedEditorial.current
+  const offlineComparisonVerified = !response?.requiresEditorial || (editorialProof?.scoreKey === scoreKey &&
+    editorialProof.generation === response.value.originGeneration)
+  const warnedWines = new Set(editorialProof?.scoreKey === scoreKey ? editorialProof.warnedWines : [])
+  const responseValue = response && (evidenceAvailable || offlineComparisonVerified)
+    ? (evidenceAvailable ? response.value : withoutDocumentaryEvidence(response.value, warnedWines)) : null
+  const responseMatches = response?.key === key || (!evidenceAvailable && response?.scoreKey === scoreKey)
+  const rankedResponse = active && !pairingRequest && !originUnavailableOffline && referencesReady && scopeAvailable && referenceMatchesSubmitted && responseMatches && responseValue &&
+    (evidenceAvailable || responseValue.suggestions.length > 0) ? responseValue : null
   const failed = failedSearch === key
   const unscoredKey = JSON.stringify([userId, householdId, editorialReference?.id, cellarIds, preferredColors,
     date, revision, stockVersion, limit, attempt, connection.epoch, pairingVersion, evidenceSession.epoch, originWineId])
@@ -362,6 +425,29 @@ export function PairingView({
   const generationMismatch = Boolean(paired && rankedResponse && editorialResponse &&
     rankedResponse.originGeneration !== editorialResponse.generation)
   const pairReady = !paired || Boolean(rankedResponse && editorialResponse && !generationMismatch)
+  useEffect(() => {
+    if (evidenceAvailable && paired && rankedResponse && editorialResponse && !generationMismatch && rankedResponse.originGeneration) {
+      verifiedEditorial.current = { scoreKey, generation: rankedResponse.originGeneration,
+        warnedWines: editorialResponse.warnings.map((warning) => warning.wineId) }
+    }
+  }, [evidenceAvailable, paired, rankedResponse, editorialResponse, generationMismatch, scoreKey])
+  useEffect(() => {
+    if (evidenceAvailable) return
+    setDishes((current) => current.filter((dish) => dish.offlineAllowed === true))
+    setReferences((current) => current.filter((reference) => !reference.hasEditorial && reference.profile?.offlineAllowed === true)
+      .map((reference) => ({ ...reference, names: {}, aliases: [], sourceNames: [] })))
+    setReferencesLoaded(null)
+    setUnscoredResponse(null)
+    setOriginResponse(null)
+    const proof = verifiedEditorial.current
+    verifiedEditorial.current = null
+    setResponse((current) => {
+      if (!current) return null
+      if (current.requiresEditorial && (proof?.scoreKey !== current.scoreKey || proof.generation !== current.value.originGeneration)) return null
+      const value = withoutDocumentaryEvidence(current.value, new Set(proof?.scoreKey === current.scoreKey ? proof.warnedWines : []))
+      return value.suggestions.length ? { ...current, requiresEditorial: false, value } : null
+    })
+  }, [evidenceAvailable, householdId, userId])
   const result = pairReady ? rankedResponse : null
   const unscored = pairReady ? editorialResponse : null
   const candidate = result?.bestRejected
@@ -456,7 +542,7 @@ export function PairingView({
           forget(mismatched.map(wine => wine.wineId), ticket)
           throw new Error("Incomplete or mismatched pairing results")
         }
-        setResponse({ key, value, ticket })
+        setResponse({ key, scoreKey, requiresEditorial: Boolean(editorialReference?.profile), value, ticket })
         setFailedSearch(null)
       }).catch((failure) => {
         if (cancelled) return
@@ -472,8 +558,8 @@ export function PairingView({
   }, [result, response, key])
 
   const selectedDish = useMemo(
-    () => visibleDishes.find((dish) => dish.key === selectedDishKey) ?? null,
-    [visibleDishes, selectedDishKey],
+    () => originUnavailableOffline ? null : visibleDishes.find((dish) => dish.key === selectedDishKey) ?? null,
+    [visibleDishes, selectedDishKey, originUnavailableOffline],
   )
   const groupedDishes = useMemo(() => {
     const referenceByProfile = new Map(visibleReferences.flatMap((reference) => reference.profile ? [[reference.profile.key, reference] as const] : []))
@@ -503,12 +589,18 @@ export function PairingView({
       ...(editorial.length ? [{ dishes: editorial, label: "Documented dishes" }] : []),
       ...(advancedGroup ? [advancedGroup] : [])]
   }, [visibleDishes, visibleReferences, language])
-  const selectedOption = groupedDishes.flatMap((group) => group.dishes).find((option) =>
+  const leasedSelection = currentOfflineLease
+    ? { id: currentOfflineLease.dishId, key: currentOfflineLease.dishId, name: currentOfflineLease.text, searchTerms: [], literal: true } : null
+  const matchedOption = originUnavailableOffline ? null : leasedSelection ?? groupedDishes.flatMap((group) => group.dishes).find((option) =>
     selectedReferenceId && evidenceAvailable ? option.id === currentReference?.id : option.key === selectedDishKey) ?? null
+  // Words entered in a fresh search are the user's own input, not a retained
+  // source label or a wine-origin relationship.
+  const selectedOption = !evidenceAvailable && !originWineId && dishQuery.trim() && matchedOption
+    ? { ...matchedOption, name: dishQuery, literal: true } : matchedOption
 
 
   useEffect(() => {
-    if (!isOnline) return
+    if (!evidenceAvailable) return
     let cancelled = false
     const ticket = beginRead()
     void getPairingDishProfiles(householdId).then((profiles) => {
@@ -524,7 +616,7 @@ export function PairingView({
       }
     })
     return () => { cancelled = true }
-  }, [householdId, isOnline, profileRequest, beginRead, rejectRead])
+  }, [householdId, evidenceAvailable, profileRequest, beginRead, rejectRead])
 
   useEffect(() => {
     if (!evidenceAvailable) return
@@ -585,6 +677,7 @@ export function PairingView({
     } else {
       const profile = reference.profile && visibleDishes.find((dish) => dish.key === reference.profile?.key)
       setSelectedReferenceId(reference.id)
+      setOfflineLeases((pairingRequest.offlineLeases ?? []).map((lease) => ({ ...lease, connectionEpoch: connection.epoch })))
       setDishQuery("")
       setSelectedDishKey(profile?.key ?? "")
       setOriginWineId(pairingRequest.wineId)
@@ -609,6 +702,7 @@ export function PairingView({
     preferredColors, preferredStyle, selectedDishKey, selectedReferenceId, filtersTouched, setPairingRequest, t])
 
   function chooseOption(option: DishSearchOption | null) {
+    setOfflineLeases([])
     setOriginWineId(null)
     const reference = option ? visibleReferences.find((item) => item.id === option.id) : null
     setSelectedReferenceId(reference?.id ?? null)
@@ -833,7 +927,8 @@ export function PairingView({
       {
         <form className="pairing-builder dinner-builder" onSubmit={(event) => void findPairings(event)}>
           <DishSearch groups={groupedDishes} selected={selectedOption} onSelect={chooseOption} disabled={saving}
-            query={dishQuery} onQueryChange={setDishQuery} incomplete={!evidenceAvailable || referencesLoaded !== referenceRequest || loaded !== profileRequest} />
+            query={dishQuery} onQueryChange={(value) => { setDishQuery(value); if (originWineId) chooseOption(null) }}
+            incomplete={!evidenceAvailable || referencesLoaded !== referenceRequest || loaded !== profileRequest} />
           {selectedDish && dishAttributes &&
           <details className="dinner-preferences" key={selectedDish.key}
             open={selectedDish.key === "custom-dish" ? true : undefined}>
@@ -1165,7 +1260,7 @@ export function PairingView({
           ) : null}
         </section>
       ) : null}
-      {isOnline && hasMoreCards && <button className="dinner-more" type="button"
+      {evidenceAvailable && hasMoreCards && <button className="dinner-more" type="button"
         onClick={() => setExpanded({ scope: cellarIds, limit: limit + 3 })}>{t("Show more wines")}</button>}
     </main>
   )

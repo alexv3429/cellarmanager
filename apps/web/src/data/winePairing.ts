@@ -1,3 +1,4 @@
+import type { OfflineDishLabel } from './offlineDishLease'
 import { parseMaturityOverview, type MaturityOverviewItem } from "./wineMaturity"
 
 export const PAIRING_ATTRIBUTE_KEYS = [
@@ -73,6 +74,7 @@ export interface DishReference {
 }
 
 export interface WineDishReference {
+  offlineLabels: OfflineDishLabel[]
   wineIdentity?: unknown
   wineEditToken?: string
   id: string | null
@@ -586,7 +588,18 @@ export async function getWineDishReferences(wineId: string, rpcClient?: RpcClien
     const item = record(entry, "wine dish reference")
     const pairing = parseStructuredPairing(item)
     if (!pairing) throw new Error("Invalid pairing response: wine dish evidence")
-    return { id: item.id == null ? null : text(item.id, "dish id"), names: dishNames(item.names),
+    const offlineLabels: OfflineDishLabel[] = []
+    if (Array.isArray(item.offline_labels)) for (const raw of item.offline_labels) {
+      try {
+        const licensed = record(raw, "offline label")
+        offlineLabels.push({ text: text(licensed.text, "offline label text"), language: text(licensed.language, "offline label language"),
+          userId: text(licensed.user_id, "offline label user"), householdId: text(licensed.household_id, "offline label household"),
+          wineId: text(licensed.wine_id, "offline label wine"), wineIdentity: licensed.wine_identity,
+          wineEditToken: text(licensed.wine_edit_token, "offline label token"), serverTime: text(licensed.server_time, "offline label server time"),
+          expiresAt: text(licensed.expires_at, "offline label expiry") })
+      } catch { /* An invalid entitlement never authorizes offline display. */ }
+    }
+    return { id: item.id == null ? null : text(item.id, "dish id"), names: dishNames(item.names), offlineLabels,
       wineIdentity: item.wine_identity, wineEditToken: item.wine_edit_token == null ? undefined : text(item.wine_edit_token, "wine edit token"),
       sourceNames: localizedLabels(item.source_names), profileKey: item.profile_key == null ? null : text(item.profile_key, "dish profile"), pairing }
   })

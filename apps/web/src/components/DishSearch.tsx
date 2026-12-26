@@ -22,6 +22,7 @@ export interface DishSearchOption {
   key: string
   name: string
   searchTerms: string[]
+  literal?: boolean
 }
 
 export function DishSearch({ groups, selected, onSelect, disabled, query, onQueryChange, incomplete }: {
@@ -35,6 +36,8 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
 }) {
   const { t } = useLanguage()
   const id = useId()
+  // Licensed source labels are exact text, never application translation keys.
+  const displayName = (dish: DishSearchOption) => dish.literal ? dish.name : t(dish.name)
   const [expanded, setExpanded] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
   const normalizeDish = (value: string) => value.replace(/œ/gi, "oe")
@@ -43,15 +46,15 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
   // but do not ask people to choose between visually identical options.
   const byLabel = new Map<string, DishSearchOption[]>()
   for (const dish of groups.flatMap(({ dishes }) => dishes)) {
-    const label = normalizeSearchText(normalizeDish(t(dish.name)))
+    const label = normalizeSearchText(normalizeDish(displayName(dish)))
     const existing = byLabel.get(label) ?? []
     if (!existing.some((item) => item.id === dish.id)) existing.push(dish)
     byLabel.set(label, existing)
   }
   const searchableKey = (key: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key) ? undefined : key
   const options = [...byLabel.values()].map((items) => items.filter((dish) =>
-    matchesSearch([t(dish.name), searchableKey(dish.key), aliases[dish.key], ...dish.searchTerms].filter((value): value is string => Boolean(value)).map(normalizeDish),
-      normalizeDish(selected ? t(selected.name) : query))))
+    matchesSearch([displayName(dish), searchableKey(dish.key), aliases[dish.key], ...dish.searchTerms].filter((value): value is string => Boolean(value)).map(normalizeDish),
+      normalizeDish(selected ? displayName(selected) : query))))
     .filter((items) => items.length > 0)
     .map((items) => ({ dish: items[0], ambiguous: items.length > 1 }))
   const index = options.findIndex((option) => !option.ambiguous && option.dish.id === activeId)
@@ -67,7 +70,7 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
       aria-expanded={expanded} aria-autocomplete="list" aria-controls={id + "-options"}
       aria-activedescendant={index >= 0 ? id + "-" + index : undefined}
       placeholder={t("Search a dish, e.g. pasta…")}
-      value={selected ? t(selected.name) : query}
+      value={selected ? displayName(selected) : query}
       onFocus={(event) => {
         if (selected) event.currentTarget.select()
         setExpanded(true)
@@ -112,7 +115,7 @@ export function DishSearch({ groups, selected, onSelect, disabled, query, onQuer
         onClick={() => {
           choose(dish)
           document.getElementById(id)?.blur()
-        }}>{t(dish.name)}{ambiguous && <> — {t("Several preparations share this name")}</>}</button>)}
+        }}>{displayName(dish)}{ambiguous && <> — {t("Several preparations share this name")}</>}</button>)}
     </div>
     {query.trim() && !selected && options.length > 1 && <small role="status">{t("Choose a preparation.")}</small>}
     {query.trim() && !options.length && !incomplete && <small role="status">{t("No known dish. Try another ingredient.")}</small>}

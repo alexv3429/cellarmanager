@@ -115,3 +115,14 @@ it("does not match query words against opaque reference identifiers", async () =
     expect([...target.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(["Roasted roots plot 15"])
   } finally { await act(async () => root.unmount()); vi.unstubAllGlobals() }
 })
+
+it("does not translate an exact licensed source label that resembles an application message", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const target = document.createElement("div"); const root = createRoot(target)
+  try {
+    await act(async () => root.render(<LanguageContext.Provider value={{ language: "fr", preference: "fr", setSavedPreference: vi.fn(),
+      t: (key, values) => translate("fr", key, values) }}><DishSearch groups={[]} selected={{ id: "source", key: "source", name: "Red", searchTerms: [], literal: true }}
+      onSelect={vi.fn()} query="" onQueryChange={vi.fn()} disabled={false} /></LanguageContext.Provider>))
+    expect(target.querySelector<HTMLInputElement>("input")?.value).toBe("Red")
+  } finally { await act(async () => root.unmount()); vi.unstubAllGlobals() }
+})

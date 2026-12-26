@@ -1,3 +1,4 @@
+import type { OfflineDishLease } from '../data/offlineDishLease'
 import { createContext, useContext, useMemo, useState, type SetStateAction } from "react"
 import { initialBrowse } from "../data/inventoryBrowsing"
 
@@ -23,7 +24,7 @@ export function useSessionChoices() {
   const [returnId, setReturnId] = useState<string | null>(null)
   const [openings, setOpenings] = useState<Opening[]>([])
   const [lastOpening, setLastOpening] = useState<Opening | null>(null)
-  const [pairingRequest, setPairingRequest] = useState<{ dishId: string; wineId: string } | null>(null)
+  const [pairingRequest, setPairingRequest] = useState<{ dishId: string; wineId: string; offlineLeases?: OfflineDishLease[] } | null>(null)
   return useMemo(() => ({
     cellarIds, setCellarIds: (ids: string[]) => {
       setLastOpening(null)

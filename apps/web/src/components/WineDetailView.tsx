@@ -1,3 +1,4 @@
+import { bindOfflineDishLeases } from '../data/offlineDishLease'
 import { matchesDisplayedWine } from "../data/wineIdentityGuard"
 import { placementStockUnsettled } from "../data/placementFreshness"
 import { getWineDishReferences, type WineDishReference } from "../data/winePairing"
@@ -200,7 +201,7 @@ export function WineDetailView({
   const [isEditing, setIsEditing] = useState(false)
   const [identityRevision, setIdentityRevision] = useState(0)
 
-  const [dishSnapshot, setDishSnapshot] = useState<{ key: string; items: WineDishReference[] } | null>(null)
+  const [dishSnapshot, setDishSnapshot] = useState<{ key: string; items: WineDishReference[]; started: { wall: number; monotonic: number } } | null>(null)
   const [dishConnection, setDishConnection] = useState({ online: isOnline, epoch: 0 })
   if (dishConnection.online !== isOnline) {
     setDishConnection({ online: isOnline, epoch: dishConnection.epoch + (isOnline ? 1 : 0) })
@@ -214,10 +215,17 @@ export function WineDetailView({
     canCurateSharedReference, libraryVersion, evidenceSession.epoch])
   const dishKey = JSON.stringify([knowledgeKey, library.pairing_version, library.identity_tokens?.[wineId], dishConnection.epoch, evidenceAvailable, evidenceSession.epoch])
   useEffect(() => {
+    if (!evidenceAvailable) {
+      setDishSnapshot(null)
+      setKnowledgeSnapshot(null)
+    }
+  }, [evidenceAvailable, householdId, userId, wineId])
+  useEffect(() => {
     if (!evidenceAvailable || maturityKey == null || !onOpenPairing) return
     let cancelled = false
+    const started = { wall: Date.now(), monotonic: performance.now() }
     void getWineDishReferences(wineId).then((items) => {
-      if (!cancelled) setDishSnapshot({ key: dishKey, items })
+      if (!cancelled) setDishSnapshot({ key: dishKey, items, started })
     }).catch(() => { if (!cancelled) setDishSnapshot(null) })
     return () => { cancelled = true }
   }, [wineId, evidenceAvailable, maturityKey, dishKey, onOpenPairing])
@@ -671,7 +679,10 @@ export function WineDetailView({
           if (!name) return null
           return <li key={item.id ?? index}>
             {item.id && onOpenPairing ? <button type="button" onClick={() => {
-              setPairingRequest({ dishId: item.id!, wineId })
+              const offlineLeases = dishSnapshot ? bindOfflineDishLeases(item.offlineLabels, item.id!,
+                { userId, householdId, wineId, wine, sessionToken: library.identity_tokens?.[wineId] }, dishSnapshot.started, dishConnection.epoch,
+                library.version ? JSON.stringify([library.version, library.pairing_version]) : "") : []
+              setPairingRequest({ dishId: item.id!, wineId, offlineLeases })
               onOpenPairing()
             }}>{name}</button> : <span>{name}</span>}
             {item.pairing.polarity === "avoid" || item.pairing.polarity === "conflict" ?

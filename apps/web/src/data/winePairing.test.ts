@@ -240,3 +240,19 @@ it("validates unscored stock before presenting a documented suggestion", async (
     await expect(getUnscoredDishSuggestions("h", "dish", ["home"], [], null, 3, { rpc })).rejects.toThrow("unscored stock")
   }
 })
+
+it('accepts only a well-formed optional offline source-label entitlement', async () => {
+  const { getWineDishReferences } = await import('./winePairing')
+  const base = { id: 'dish', names: {}, source_names: [], profile_key: null, polarity: 'positive',
+    evidence: [{ strength: 'strong', reason: 'Synthetic evidence', sources: [{ name: 'Source' }] }] }
+  const licensed = { text: 'Licensed source label', language: 'en', user_id: 'user', household_id: 'home', wine_id: 'wine',
+    wine_identity: [], wine_edit_token: 'v1', server_time: '2026-01-01T10:00:00Z', expires_at: '2026-01-01T10:30:00Z' }
+  const rpc = vi.fn().mockResolvedValue({ data: [{ ...base, offline_labels: [licensed, { ...licensed, language: 'fr', text: 'Préparation autorisée' }] },
+    { ...base, offline_labels: [{ ...licensed, user_id: null }] }, base], error: null })
+  const rows = await getWineDishReferences('wine', { rpc })
+  expect(rows[0].offlineLabels[0]).toEqual({ text: licensed.text, language: 'en', userId: 'user', householdId: 'home', wineId: 'wine',
+    wineIdentity: [], wineEditToken: 'v1', serverTime: licensed.server_time, expiresAt: licensed.expires_at })
+  expect(rows[0].offlineLabels[1]).toEqual(expect.objectContaining({ language: 'fr', text: 'Préparation autorisée' }))
+  expect(rows[1].offlineLabels).toEqual([])
+  expect(rows[2].offlineLabels).toEqual([])
+})
