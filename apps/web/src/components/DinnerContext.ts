@@ -23,6 +23,7 @@ export function useSessionChoices() {
   const [returnId, setReturnId] = useState<string | null>(null)
   const [openings, setOpenings] = useState<Opening[]>([])
   const [lastOpening, setLastOpening] = useState<Opening | null>(null)
+  const [pairingRequest, setPairingRequest] = useState<{ dishId: string; wineId: string } | null>(null)
   return useMemo(() => ({
     cellarIds, setCellarIds: (ids: string[]) => {
       setLastOpening(null)
@@ -34,8 +35,8 @@ export function useSessionChoices() {
       setLastOpening(null)
       setBrowse(next)
     },
-    openings, setOpenings, lastOpening, setLastOpening, returnId, setReturnId,
-  }), [cellarIds, openings, lastOpening, browse, returnId])
+    openings, setOpenings, lastOpening, setLastOpening, returnId, setReturnId, pairingRequest, setPairingRequest,
+  }), [cellarIds, openings, lastOpening, browse, returnId, pairingRequest])
 }
 
 export const Dinner = createContext<ReturnType<typeof useSessionChoices> | null>(null)

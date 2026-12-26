@@ -192,3 +192,51 @@ it("rejects malformed server payloads", () => {
     }),
   ).toThrow(/dish acidity/u)
 })
+
+it("retains opaque shared dish identities and authorized structured evidence", async () => {
+  const { getDishReferences, getWineDishReferences } = await import("./winePairing")
+  const rpc = vi.fn().mockResolvedValueOnce({ data: [{ id: "dish-opaque", names: { fr: "Racines rôties", en: "Roasted roots" },
+    aliases: [{ language: "en", text: "Oven roots" }], source_names: [], has_editorial: true, has_reference: true, redirect_ids: ["prior-dish"], profile: null }], error: null })
+    .mockResolvedValueOnce({ data: [{ id: "dish-opaque", names: { fr: "Racines rôties" },
+      source_names: [{ language: "en", text: "Roasted roots" }], profile_key: null, polarity: "avoid",
+      evidence: [{ strength: "avoid", reason: "Synthetic reason", sources: [{ name: "Synthetic source" }] }] }], error: null })
+  const [dishReference] = await getDishReferences("household", { rpc })
+  const [wineReference] = await getWineDishReferences("wine", { rpc })
+  expect(dishReference.hasEditorial).toBe(true)
+  expect(dishReference.hasReference).toBe(true)
+  expect(dishReference.redirectIds).toEqual(["prior-dish"])
+  expect(dishReference.id).toBe(wineReference.id)
+  expect(dishReference.aliases[0].text).toBe("Oven roots")
+  expect(wineReference.pairing).toEqual({ polarity: "avoid", evidence: [
+    { strength: "avoid", reason: "Synthetic reason", sources: ["Synthetic source"] },
+  ] })
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual(["get_pairing_dish_references", "get_wine_dish_references"])
+})
+
+it("validates unscored stock before presenting a documented suggestion", async () => {
+  const { getUnscoredDishSuggestions } = await import("./winePairing")
+  const row = { wine_id: "wine", producer: "Synthetic estate", cuvee: "Cliff", vintage: 2020, color: "white",
+    format_ml: 750, appellation: null, area: null, quantity: 1, quantity_elsewhere: 2, score: null,
+    locations: [{ cellar: "Home", cellar_id: "home", location: "A1", location_id: "position", quantity: 1, revision: 3 }],
+    maturity: null, evidence: [{ strength: "strong", reason: "Synthetic reason", sources: [{ name: "Synthetic source" }] }] }
+  const response = { status: "unscored", score: null, suggestions: [row], warnings: [], total_count: 1, origin_reason: null, advice_generation: "g1" }
+  const rpc = vi.fn().mockResolvedValue({ data: response, error: null })
+  const result = await getUnscoredDishSuggestions("h", "dish", ["home"], [], null, 3, { rpc })
+  expect(result.suggestions[0]).toEqual(expect.objectContaining({ wineId: "wine", quantity: 1, quantityElsewhere: 2 }))
+  const wrongCellar = { ...row, locations: [{ ...row.locations[0], cellar_id: "outside" }] }
+  rpc.mockResolvedValue({ data: { ...response, suggestions: [wrongCellar] }, error: null })
+  await expect(getUnscoredDishSuggestions("h", "dish", ["home"], [], null, 3, { rpc })).rejects.toThrow("unscored stock")
+  const warning = { wine_id: "other", producer: "Synthetic estate", cuvee: "Other", polarity: "avoid", maturity: null,
+    evidence: [{ strength: "avoid", reason: "Synthetic reason", sources: [{ name: "Synthetic source" }] }] }
+  for (const invalid of [
+    { ...response, suggestions: [{ ...row, locations: [row.locations[0], row.locations[0]], quantity: 2 }] },
+    { ...response, suggestions: [{ ...row, locations: [{ ...row.locations[0], revision: undefined }] }] },
+    { ...response, suggestions: [{ ...row, locations: [{ ...row.locations[0], quantity: -1 }, { ...row.locations[0], location_id: "another", quantity: 2 }] }] },
+    { ...response, suggestions: [{ ...row, quantity_elsewhere: -1 }] },
+    { ...response, warnings: [{ ...warning, wine_id: "wine" }] },
+    { ...response, warnings: [warning, warning] },
+  ]) {
+    rpc.mockResolvedValue({ data: invalid, error: null })
+    await expect(getUnscoredDishSuggestions("h", "dish", ["home"], [], null, 3, { rpc })).rejects.toThrow("unscored stock")
+  }
+})

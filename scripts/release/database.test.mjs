@@ -17,7 +17,8 @@ const phase3 = databaseRequirements([...files.slice(0, 249),
 const advice = databaseRequirements(files.slice(0, 263))
 const dishes = databaseRequirements(files.slice(0, 264))
 const beforeLineage = databaseRequirements(files.slice(0, 265))
-const imports = databaseRequirements(files)
+const imports = databaseRequirements(files.slice(0, 266))
+const placement = databaseRequirements(files)
 
 test("Supabase shell and agent responses require exactly one catalog row", () => {
   const row = syntheticDatabase(phase2)
@@ -37,7 +38,7 @@ test("a single metadata query reads no application rows or application RPCs", ()
 })
 
 test("compatible cuts pass, both historical mismatches fail", () => {
-  for (const cut of [phase0, phase1, phase2, phase3, advice, dishes, imports]) {
+  for (const cut of [phase0, phase1, phase2, phase3, advice, dishes, imports, placement]) {
     assert.deepEqual(databaseIssues(syntheticDatabase(cut), cut), [])
   }
   assert.match(databaseIssues(syntheticDatabase(phase0), phase2).join(" "), /library_session/)
@@ -51,7 +52,7 @@ test("matching ledger length cannot conceal a missing ID, replaced RPC or stale 
   const actual = syntheticDatabase(phase2)
   actual.migrations[55] = actual.migrations[54]
   assert.match(databaseIssues(actual, phase2).join(" "), /position 56/)
-  for (const phase of [phase2, phase3, advice, dishes, imports]) {
+  for (const phase of [phase2, phase3, advice, dishes, imports, placement]) {
     // Includes both legacy ADD overloads, stopped uploads and contextual ADD.
     const expected = syntheticDatabase(phase)
     for (const [index, signature] of expected.routines.entries()) {
@@ -72,7 +73,7 @@ test("dish identity constraints and indexes must match the reviewed release", ()
 })
 
 test("private dish reference ACL checks reject inherited, table and column privileges", () => {
-  for (const cut of [dishes, imports]) {
+  for (const cut of [dishes, imports, placement]) {
     const actual = syntheticDatabase(cut)
     assert.deepEqual(databaseIssues(actual, cut), [])
     for (const role of actual.dishReferenceAcl.roles) {
@@ -91,7 +92,7 @@ test("private dish reference ACL checks reject inherited, table and column privi
 })
 
 test("Worker access is required independently of member RPCs and the definition hash", () => {
-  for (const cut of [phase0, phase1, phase2, phase3, imports]) {
+  for (const cut of [phase0, phase1, phase2, phase3, imports, placement]) {
     const actual = syntheticDatabase(cut)
     assert.ok(actual.workerRoutines.includes("claim_capture_cleanup(integer)"))
     assert.ok(actual.workerRoutines.includes("claim_enrichment_research_cases(text, integer, integer)"))
@@ -114,6 +115,8 @@ test("the reviewed reference importer is service-only and required by the new cu
   assert.ok(!actual.routines.includes(signature))
   assert.match(databaseIssues({ ...actual, workerRoutines: actual.workerRoutines.filter(x => x !== signature) }, imports).join(" "), /import_reviewed_dish_reference/)
   assert.match(databaseIssues(syntheticDatabase(dishes), imports).join(" "), /Migration mismatch/)
+  assert.match(databaseIssues(syntheticDatabase(imports), placement).join(" "), /Migration mismatch/)
+  assert.match(databaseIssues({ ...syntheticDatabase(placement), definitionHash: imports.definitionHash }, placement).join(" "), /definitions/)
 })
 
 test("item reference operations require service access and restricted private tables", () => {
