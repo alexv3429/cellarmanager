@@ -61,7 +61,7 @@ export function validateDishReference(input) {
   const itemKeys = new Set()
   const items = (manifest.items ?? []).map(raw => {
     const item = object(raw, 'item mapping')
-    keys(item, ['source_kind','source_ref','source_digest','profile_index','item_index','resolution','identity_ref','first_vintage','last_vintage','format_ml','wine_color','reviewed_by','review_basis','rights_basis'], 'item mapping')
+    keys(item, ['source_kind','source_ref','source_digest','profile_index','item_index','resolution','identity_ref','first_vintage','last_vintage','format_ml','wine_color','reviewed_by','review_basis','rights_basis','offline'], 'item mapping')
     if (!['document','archive'].includes(item.source_kind) || typeof item.source_ref !== 'string' || (item.source_kind === 'document' ? !/^[a-f0-9]{64}$/u.test(item.source_ref) : !uuid.test(item.source_ref)) || !/^[a-f0-9]{64}$/u.test(item.source_digest ?? '')) throw new Error('Invalid source item reference')
     if (item.source_kind === 'document' && item.source_ref !== item.source_digest) throw new Error('Document digest does not match reference')
     if (![item.profile_index,item.item_index].every(n => Number.isInteger(n) && n >= 0 && n <= 2147483647)) throw new Error('Invalid source item index')
@@ -73,10 +73,23 @@ export function validateDishReference(input) {
     if (item.format_ml != null && (!Number.isInteger(item.format_ml) || item.format_ml < 1 || item.format_ml > 100000)) throw new Error('Invalid item format')
     if (item.wine_color != null && !['red','white','rose','orange'].includes(item.wine_color)) throw new Error('Invalid item color')
     if (!uuid.test(item.reviewed_by ?? '')) throw new Error('Invalid item reviewer')
+    let offline
+    if (item.offline != null) {
+      const grant = object(item.offline, 'offline rights')
+      keys(grant, ['language','text','valid_until','label_basis','relationship_basis','audience'], 'offline rights')
+      if (item.resolution !== 'precise' || !['en','fr'].includes(grant.language)) throw new Error('Offline rights require a precise item and language')
+      if (typeof grant.valid_until !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u.test(grant.valid_until) || !Number.isFinite(Date.parse(grant.valid_until)) || new Date(grant.valid_until).toISOString().replace('.000Z','Z') !== grant.valid_until) throw new Error('Invalid offline rights expiry')
+      const audience = object(grant.audience, 'offline audience')
+      keys(audience, ['scope','household_id'], 'offline audience')
+      if (!['household','all-authorized-households'].includes(audience.scope) || (audience.scope === 'household' ? !uuid.test(audience.household_id ?? '') : audience.household_id != null)) throw new Error('Invalid offline audience')
+      offline = { language:grant.language, text:text(grant.text,'offline source label',2), valid_until:grant.valid_until,
+        label_basis:text(grant.label_basis,'offline label basis',10,1000), relationship_basis:text(grant.relationship_basis,'offline relationship basis',10,1000),
+        audience:audience.scope === 'household' ? {scope:'household',household_id:audience.household_id.toLowerCase()} : {scope:'all-authorized-households'} }
+    }
     return { source_kind:item.source_kind, source_ref:item.source_ref, source_digest:item.source_digest,
       profile_index:item.profile_index, item_index:item.item_index, resolution:item.resolution, identity_ref:item.identity_ref ?? null,
       first_vintage:item.first_vintage ?? null, last_vintage:item.last_vintage ?? null, format_ml:item.format_ml ?? null, wine_color:item.wine_color ?? null,
-      reviewed_by:item.reviewed_by.toLowerCase(), review_basis:text(item.review_basis,'item review basis',10,1000), rights_basis:text(item.rights_basis,'item rights basis',10,1000) }
+      reviewed_by:item.reviewed_by.toLowerCase(), review_basis:text(item.review_basis,'item review basis',10,1000), rights_basis:text(item.rights_basis,'item rights basis',10,1000), ...(offline ? {offline} : {}) }
   })
   return { format: manifest.format, schema_version: 1, reference: manifest.reference, version: manifest.version, entries, unresolved, ...(manifest.items == null ? {} : { items }) }
 }

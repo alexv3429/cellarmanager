@@ -100,3 +100,30 @@ must already be present in a current reviewed reference:
   "rights_basis": "Reviewed structured mapping rights"
 }
 ```
+
+Offline use requires a distinct opt-in on the exact source item. Ordinary
+online display or reuse permission is insufficient. After independent legal and
+editorial review, add an `offline` object to the item, for example:
+
+```json
+{
+  "language": "en",
+  "text": "roasted roots",
+  "valid_until": "2030-01-01T00:00:00Z",
+  "label_basis": "Explicit license permits offline display of this exact label",
+  "relationship_basis": "Explicit license permits offline display of this wine relationship",
+  "audience": { "scope": "household", "household_id": "b1111111-1111-4111-8111-111111111111" }
+}
+```
+
+The language and text must exactly match the source item; no translation is
+inferred. The license must expressly cover the source item’s whole reviewed
+product and edition scope. `audience` is either one exact household ID or
+`{ "scope": "all-authorized-households" }`, used only when the reviewed
+license explicitly permits every independently authorized household. Each independently licensed source item contributes its own language and
+lease; no translation is inferred, and unlicensed sources contribute no label.
+The license ends at the supplied finite expiry, and each server response is
+additionally bounded by applicable source rights and a one-hour maximum lease. Withdrawing the license or source stops issuing new leases.
+Devices that are already offline cannot learn of a remote withdrawal until
+reconnection or the lease expires. No raw document, source rationale or other
+unlicensed label is authorized for offline retention by this opt-in.

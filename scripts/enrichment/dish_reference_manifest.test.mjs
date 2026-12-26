@@ -95,3 +95,19 @@ test('lists authorized item coordinates through the operator RPC', async () => {
   assert.equal(result[0].item_index,1)
   await assert.rejects(listDishSourceItems('invalid', {url:'http://localhost:54321',serviceKey:'secret'}),/household/)
 })
+
+test('requires independent bounded offline label and relationship rights', () => {
+  const input = reference()
+  const digest = 'a'.repeat(64)
+  const item = { source_kind:'document', source_ref:digest, source_digest:digest, profile_index:0, item_index:0,
+    resolution:'precise', identity_ref:'synthetic-culinary/roasted-roots', reviewed_by:reviewed.reviewed_by,
+    review_basis:reviewed.review_basis, rights_basis:reviewed.rights_basis,
+    offline:{language:'en',text:'roasted roots',valid_until:'2030-01-01T00:00:00Z',label_basis:'Explicit offline label display',relationship_basis:'Explicit offline wine relationship',audience:{scope:'household',household_id:'b1111111-1111-4111-8111-111111111111'}} }
+  input.items=[item]
+  assert.deepEqual(validateDishReference(input).items[0].offline,item.offline)
+  assert.throws(() => validateDishReference({...input,items:[{...item,offline:{...item.offline,relationship_basis:'unknown'}}]}),/relationship basis/)
+  assert.throws(() => validateDishReference({...input,items:[{...item,offline:{...item.offline,valid_until:'never'}}]}),/expiry/)
+  assert.throws(() => validateDishReference({...input,items:[{...item,resolution:'ambiguous',identity_ref:null}]}),/precise/)
+  assert.throws(() => validateDishReference({...input,items:[{...item,offline:{...item.offline,audience:{scope:'household'}}}]}),/audience/)
+  assert.equal(validateDishReference({...input,items:[{...item,offline:{...item.offline,audience:{scope:'all-authorized-households'}}}]}).items[0].offline.audience.scope,'all-authorized-households')
+})

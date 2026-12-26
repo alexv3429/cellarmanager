@@ -17,6 +17,7 @@ const phase3 = databaseRequirements([...files.slice(0, 249),
 const advice = databaseRequirements(files.slice(0, 263))
 const dishes = databaseRequirements(files.slice(0, 264))
 const beforeLineage = databaseRequirements(files.slice(0, 265))
+const beforeOffline = databaseRequirements(files.slice(0, 266))
 const imports = databaseRequirements(files)
 
 test("Supabase shell and agent responses require exactly one catalog row", () => {
@@ -138,6 +139,13 @@ test("the confirmed lineage trigger is required even with an otherwise compatibl
   const stale = { ...syntheticDatabase(imports), definitionHash: beforeLineage.definitionHash }
   assert.match(databaseIssues(stale, imports).join(" "), /Database definitions or privileges differ/)
   assert.match(databaseIssues(syntheticDatabase(beforeLineage), imports).join(" "), /Migration mismatch/)
+})
+
+test("offline source entitlements require the reviewed reader and importer definitions", () => {
+  assert.deepEqual(databaseIssues(syntheticDatabase(imports), imports), [])
+  const stale = { ...syntheticDatabase(imports), definitionHash: beforeOffline.definitionHash }
+  assert.match(databaseIssues(stale, imports).join(" "), /Database definitions or privileges differ/)
+  assert.match(databaseIssues(syntheticDatabase(beforeOffline), imports).join(" "), /Migration mismatch/)
 })
 
 test("required extensions must be installed with the reviewed schema and version", () => {
