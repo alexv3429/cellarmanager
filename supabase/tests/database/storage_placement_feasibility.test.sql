@@ -31,6 +31,18 @@ select isnt((select private.maturity_enrichment_input_fingerprint(w) from public
  current_setting('test.empty_fingerprint'),'A destination format edit invalidates stored placement');
 update public.locations set allowed_formats_ml=array[750] where id='ef100000-0000-4000-8000-000000000041';
 select is(private.hierarchical_storage_recommendation('ef100000-0000-4000-8000-000000000020','ready')#>>'{move,possible}','true','A compatible location with room is feasible');
+-- An unrelated location must not requeue every wine when effective capacity
+-- is unchanged, including another unlimited location of the same purpose.
+update public.locations set hard_capacity=null where id='ef100000-0000-4000-8000-000000000041';
+select set_config('test.unlimited_fingerprint',(select private.maturity_enrichment_input_fingerprint(w) from public.wines w where id='ef100000-0000-4000-8000-000000000020'),true);
+insert into public.locations(id,household_id,cellar_id,code,storage_purpose) values
+ ('ef100000-0000-4000-8000-000000000042','ef100000-0000-4000-8000-000000000010','ef100000-0000-4000-8000-000000000030','X','service');
+select is((select private.maturity_enrichment_input_fingerprint(w) from public.wines w where id='ef100000-0000-4000-8000-000000000020'),
+ current_setting('test.unlimited_fingerprint'),'Another unlimited compatible position does not change effective capacity');
+update public.locations set storage_purpose='overflow' where id='ef100000-0000-4000-8000-000000000042';
+select is((select private.maturity_enrichment_input_fingerprint(w) from public.wines w where id='ef100000-0000-4000-8000-000000000020'),
+ current_setting('test.unlimited_fingerprint'),'An unrelated overflow location does not invalidate placement');
+update public.locations set hard_capacity=1 where id='ef100000-0000-4000-8000-000000000041';
 insert into public.devices(id,household_id,user_id,name) values
  ('ef100000-0000-4000-8000-000000000060','ef100000-0000-4000-8000-000000000010','ef100000-0000-4000-8000-000000000001','Synthetic device');
 set local request.jwt.claim.sub='ef100000-0000-4000-8000-000000000001';

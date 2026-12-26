@@ -51,7 +51,8 @@ begin
 end
 $patch$;
 -- Stored placement decisions must expire when any possible destination's
--- capacity, format restrictions or physical occupancy changes.
+-- effective compatible capacity or physical occupancy changes. Extra
+-- locations that cannot change feasibility do not invalidate existing advice.
 do $fingerprint$
 declare original text; copied text;
 begin
@@ -68,11 +69,14 @@ create or replace function private.maturity_enrichment_input_fingerprint(p_wine 
 returns text language sql stable security definer set search_path='' as $$
  select encode(extensions.digest(convert_to(jsonb_build_array(
   private.maturity_preplacement_input_fingerprint(p_wine),
-  (select jsonb_agg(jsonb_build_array(l.id,l.storage_purpose,l.is_active,c.is_active,
-    l.hard_capacity,l.allowed_formats_ml,coalesce(occupied.quantity,0)) order by l.id)
-   from public.locations l join public.cellars c on c.id=l.cellar_id and c.household_id=l.household_id
-   left join lateral (select coalesce(sum(h.quantity),0) quantity from public.holdings h where h.location_id=l.id) occupied on true
-   where l.household_id=p_wine.household_id))::text,'UTF8'),'sha256'),'hex')
+  (select jsonb_agg(jsonb_build_array(kind.purpose,
+    (select case when bool_or(l.hard_capacity is null) then to_jsonb('unlimited'::text)
+       else to_jsonb(coalesce(sum(greatest(0,l.hard_capacity-coalesce(occupied.quantity,0))),0)) end
+     from public.locations l join public.cellars c on c.id=l.cellar_id and c.household_id=l.household_id
+     left join lateral (select coalesce(sum(h.quantity),0) quantity from public.holdings h where h.location_id=l.id) occupied on true
+     where l.household_id=p_wine.household_id and l.is_active and c.is_active and l.storage_purpose=kind.purpose
+       and (l.allowed_formats_ml is null or p_wine.format_ml=any(l.allowed_formats_ml)))) order by kind.purpose)
+   from (values ('aging'::text),('service'::text)) kind(purpose)))::text,'UTF8'),'sha256'),'hex')
 $$;
 insert into public.enrichment_demands(household_id,wine_id,capability,input_fingerprint)
 select distinct w.household_id,w.id,'maturity',private.maturity_enrichment_input_fingerprint(w)
