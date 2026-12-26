@@ -31,9 +31,9 @@ invalidation even when another document happens to support the same claim.
 The optional origin-aware dinner endpoint computes rank and suitability in the
 same filtered candidate set and ordering as the existing endpoint. It never
 promotes the origin into the first page. The pre-existing endpoint remains
-available to installed clients. The release contract requires migration 264,
-the exact local schema fingerprint and the additional member RPCs; it rejects
-a frontend candidate against the preceding backend.
+available to installed clients. The release preflight checks the candidate's
+required migrations, effective schema fingerprint, member RPCs and private
+reference permissions; it rejects a frontend with incompatible backend dependencies.
 
 ## Verification
 
@@ -50,20 +50,19 @@ A future authorized release must follow the existing release procedure and
 coordinate updates of installed clients before allowing incompatible Phase 3
 operations. Neither this change nor a merge authorizes production promotion.
 
-No alias or source-item mapping is seeded by this migration. An installation
-without previously reviewed mappings keeps its documentary items separate and
-unscored until a verified association exists. The schema provides the reviewed
-mapping boundary but does not yet provide an operational way to create those
-reviews; equal labels must not be silently promoted into common identities.
+Active reviewed scoring profiles bootstrap stable preparation identities. A
+versioned operator import supplies separately reviewed bilingual names, aliases,
+source-item mappings and optional narrower wine applicability. Existing
+admitted structured contributions are reconciled without resubmission. Equal
+labels alone do not prove semantic identity; unresolved or conflicting matches
+remain separate. The operational format and rights requirements are documented
+in [Reviewed dish reference imports](dish-reference-import.md).
 
-A populated-upgrade rehearsal that installs an already active synthetic shared
-knowledge version exposes an existing limitation of the SQL test harness: the
-full suite fails in 11 older test files. The same 11 files fail with the same
-reported cases on the stabilized main baseline and on the upgraded schema;
-several tests explicitly expect an empty or unpublished knowledge catalog.
-This comparison does not establish a passing full suite on that populated
-fixture. The new source and recommendation regression tests must still pass in
-their isolated transactions.
+The full SQL suite passes on both clean installations and a representative
+populated Phase 3 upgrade. Fixture-dependent legacy tests were isolated from
+unrelated existing knowledge without removing their business assertions. The
+upgrade checks compare synthetic inventory, reservations, movements, personal
+data and authorized knowledge before and after the migration and test suite.
 
 Reviewed grape-composition suggestions are also checked against their current
 source policy before the legacy fact-suggestion RPC returns them. The facts
