@@ -25,6 +25,7 @@ where id in (select e.source_policy_id from public.enrichment_profile_evidence l
  where l.profile_id=(select profile_id from chosen_profile) and l.evidence_role='supports');
 
 select set_config('test.profile_key',(select dish_key from chosen_profile),true);
+select set_config('test.source_key','roasted_roots',true);
 create function pg_temp.dish_doc() returns jsonb language sql stable as $$select jsonb_set($doc$
 {"format":"cellarmanager.producer_research","schema_version":"1.2.0","dataset_version":"1.0.1","generated_on":"2025-01-02","language":"en","status":"draft_for_curator_review","scope":"producer_independent_of_any_household",
  "producer":{"id":"maker","name":"Synthetic Hill Estate","aliases":[],"country":"France","region":"Synthetic Valley","source_ids":["root"]},
@@ -37,7 +38,7 @@ create function pg_temp.dish_doc() returns jsonb language sql stable as $$select
   {"id":"one","title":"First opinion","url":"https://example.invalid/synthetic-dish/one","type":"editorial","checked_on":"2025-01-01","reuse":{"status":"rights_not_reviewed","store_raw_content":false,"pointer_candidate_only":true,"normalized_claim_publication":"requires_curator_and_rights_review"}},
   {"id":"two","title":"Second opinion","url":"https://example.invalid/synthetic-dish/two","type":"editorial","checked_on":"2025-01-01","reuse":{"status":"rights_not_reviewed","store_raw_content":false,"pointer_candidate_only":true,"normalized_claim_publication":"requires_curator_and_rights_review"}}],
  "import_policy":{"canonical_source_of_truth":"cellarmanager_postgresql","review_required":true,"no_direct_household_inventory_write":true,"no_direct_production_publication":true,"release_existence":"never_generate_releases_by_cartesian_product_of_cuvees_and_vintages","unknown_dates":"omit_dates_entirely_rather_than_synthesize_when_uncorroborated"}}
-$doc$::jsonb,'{pairing_profiles,0,pairings,0,dish_key}',to_jsonb(current_setting('test.profile_key')))$$;
+$doc$::jsonb,'{pairing_profiles,0,pairings,0,dish_key}',to_jsonb(current_setting('test.source_key')))$$;
 grant execute on function pg_temp.dish_doc() to authenticated;
 set local request.jwt.claim.sub='bbd30000-0000-4000-8000-000000000001'; set local role authenticated;
 select is(public.deposit_library_document('bbd30000-0000-4000-8000-000000000010','synthetic.json',pg_temp.dish_doc())->>'status',
@@ -47,7 +48,7 @@ select is((select count(*) from private.current_document_dish_items('bbd30000-00
 do $$begin perform private.allow_library_document(pg_temp.dish_doc(),'bbd30000-0000-4000-8000-000000000010',array['identity','fact'],
  '{"root":"https://example.invalid/synthetic-dish/root","one":"https://example.invalid/synthetic-dish/one"}'::jsonb,'Synthetic independent permission'); end$$;
 select is((select count(*) from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000010')),1::bigint,'Only individually authorized structured items are visible');
-select is((select strength from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000010') where raw_key=current_setting('test.profile_key')),
+select is((select strength from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000010') where raw_key=current_setting('test.source_key')),
  'strong','An explicit positive contribution retains its polarity');
 select is((select count(*) from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000011')),0::bigint,'Another household cannot discover an unshared contribution');
 
@@ -100,21 +101,21 @@ do $$declare result jsonb; begin
   where id=(result#>>'{suggestions,0,projection_id}')::uuid),true);
 end$$;
 reset role;
-create function pg_temp.scored_reference(ver integer) returns jsonb language sql stable as $$
+create function pg_temp.synthetic_reference(ver integer) returns jsonb language sql stable as $$
  select jsonb_build_object('format','cellarmanager.dish_reference','schema_version',1,'reference','synthetic-scored-flow','version',ver,
-  'entries',jsonb_build_array(jsonb_build_object('key','reviewed-preparation','profile_key',(select dish_key from chosen_profile),
-   'names',jsonb_build_object('en',(select dish_name from chosen_profile)),
+  'entries',jsonb_build_array(jsonb_build_object('key','reviewed-preparation',
+   'names',jsonb_build_object('en','Roasted roots','fr','Racines rôties'),
    'reviewed_by','a1111111-1111-4111-8111-111111111111','review_basis','Independently reviewed preparation',
    'rights_basis','Shared display and reuse authorized',
-   'aliases',jsonb_build_array(jsonb_build_object('language','en','text',replace((select dish_key from chosen_profile),'-',' '),
+   'aliases',jsonb_build_array(jsonb_build_object('language','en','text','roasted roots',
     'reviewed_by','a1111111-1111-4111-8111-111111111111','review_basis','Verified preparation equivalence',
     'rights_basis','Shared display and reuse authorized')))))
 $$;
 grant select on chosen_profile to service_role;
 
 set local role service_role;
-select is(public.import_reviewed_dish_reference(pg_temp.scored_reference(1))->>'status','imported',
- 'D3 a reviewed reference links a preparation without direct private mapping writes');
+select is(public.import_reviewed_dish_reference(pg_temp.synthetic_reference(1))->>'status','imported',
+ 'A reviewed synthetic preparation is imported without direct private mapping writes');
 reset role;
 select set_config('test.d3_id',(select dish_id::text from private.dish_reference_import_keys where reference='synthetic-scored-flow'),true);
 
@@ -157,7 +158,7 @@ insert into public.holdings(household_id,wine_id,location_id,quantity) values
  ('bbd30000-0000-4000-8000-000000000010','bbd30000-0000-4000-8000-000000000021','bbd30000-0000-4000-8000-000000000050',1);
 create function pg_temp.offline_manifest(ref text,ver integer) returns jsonb language sql stable as $$
  select jsonb_set(pg_temp.item_manifest(ref,ver,true),'{items,0,offline}',jsonb_build_object(
-  'language','en','text',replace(current_setting('test.profile_key'),'_',' '),
+  'language','en','text',replace(current_setting('test.source_key'),'_',' '),
   'valid_until',to_char((statement_timestamp()+interval '2 hours') at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
   'label_basis','Synthetic license expressly allows offline display of this exact label',
   'relationship_basis','Synthetic license expressly allows offline display of this wine relationship',
@@ -185,7 +186,7 @@ select is(public.import_reviewed_dish_reference(pg_temp.offline_manifest('scope-
 reset role;
 set local role authenticated;
 select set_config('test.offline_label',(select (x->'offline_labels'->0)::text from jsonb_array_elements(public.get_wine_dish_references('bbd30000-0000-4000-8000-000000000021')) x where x->>'id'=current_setting('test.d3_id')),true);
-select is(current_setting('test.offline_label')::jsonb->>'text',replace(current_setting('test.profile_key'),'_',' '),'Only the exact licensed source label can be retained');
+select is(current_setting('test.offline_label')::jsonb->>'text',replace(current_setting('test.source_key'),'_',' '),'Only the exact licensed source label can be retained');
 select is(current_setting('test.offline_label')::jsonb->>'language','en','The retained label keeps its source language');
 select is(current_setting('test.offline_label')::jsonb->>'user_id','bbd30000-0000-4000-8000-000000000001','The lease is bound to the authenticated user');
 select is(current_setting('test.offline_label')::jsonb->>'household_id','bbd30000-0000-4000-8000-000000000010','The lease is bound to the household');
@@ -299,7 +300,7 @@ select is((select count(*) from jsonb_array_elements(public.get_wine_dish_refere
 reset role;
 set local role service_role;
 select is(public.import_reviewed_dish_reference(pg_temp.item_manifest('scope-beta',1,true))->>'status','imported','A second independent reference can support the identical mapping');
-select is(public.import_reviewed_dish_reference(jsonb_set(pg_temp.scored_reference(2),'{entries}','[]'::jsonb))->>'status','imported','The identity reference may itself be withdrawn');
+select is(public.import_reviewed_dish_reference(jsonb_set(pg_temp.synthetic_reference(2),'{entries}','[]'::jsonb))->>'status','imported','The identity reference may itself be withdrawn');
 reset role;
 select is((select dish_id from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000010')),null::uuid,'An item does not retain an independently withdrawn identity');
 set local role authenticated;
@@ -307,7 +308,7 @@ select is((select count(*) from jsonb_array_elements(public.get_wine_dish_refere
  'Withdrawing the reviewed identity invalidates its offline relationship');
 reset role;
 set local role service_role;
-select is(public.import_reviewed_dish_reference(pg_temp.scored_reference(3))->>'status','imported','The same reviewed identity may be reauthorized');
+select is(public.import_reviewed_dish_reference(pg_temp.synthetic_reference(3))->>'status','imported','The same reviewed identity may be reauthorized');
 reset role;
 select is((select dish_id::text from private.current_document_dish_items('bbd30000-0000-4000-8000-000000000010')),current_setting('test.d3_id'),'Reauthorization restores the original stable identity');
 set local role service_role;
