@@ -5,12 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { getHouseholdMaturityOverview, type MaturityOverviewItem } from "../data/wineMaturity"
 import { translate } from "../i18n/messages"
 import { MaturityBadge, MaturityScope } from "./MaturityBadge"
+import { LibraryContext, emptyLibrary } from "./useLibrary"
 import { maturityLabel, useMaturityOverview, useMaturityRevision, useMaturitySnapshot } from "./useMaturity"
 
 vi.mock("../data/wineMaturity", () => ({ getHouseholdMaturityOverview: vi.fn() }))
 
 const decision = {
-  wineId: "cinder", asOfDate: "2030-01-03", asOfYear: 2030, state: "ready", effectiveSource: "reviewed_reference",
+  offlineAllowed: true, wineId: "cinder", asOfDate: "2030-01-03", asOfYear: 2030, state: "ready", effectiveSource: "reviewed_reference",
   firstTrialYear: 2027, bestStartYear: 2029, bestEndYear: 2033, drinkByYear: 2039,
 } as MaturityOverviewItem
 const load = vi.mocked(getHouseholdMaturityOverview)
@@ -81,6 +82,15 @@ describe("one maturity label", () => {
     expect(load).toHaveBeenCalledTimes(1)
   })
 
+  it("withholds a dated result offline when the source has no offline permission", async () => {
+    load.mockResolvedValue([{ ...decision, offlineAllowed: false }])
+    await render(true)
+    expect(container.textContent).toContain("At its best")
+    await render(false)
+    expect(container.textContent).toContain("Guidance pending")
+    expect(container.querySelector("time")).toBeNull()
+  })
+
   it("ignores an older response after a household switch and forgets failures on revoked access", async () => {
     let finish!: (value: MaturityOverviewItem[]) => void
     load.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
@@ -98,6 +108,22 @@ describe("one maturity label", () => {
     expect(container.querySelector("time")).toBeNull()
   })
 
+  it("withdraws the previous decision at a UTC date change while the new read is pending", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2030-01-03T23:59:00Z"))
+    let next!: (value: MaturityOverviewItem[]) => void
+    load.mockResolvedValueOnce([decision]).mockReturnValue(new Promise((resolve) => { next = resolve }))
+    try {
+      await render(true)
+      expect(container.textContent).toContain("At its best")
+      vi.setSystemTime(new Date("2030-01-04T00:01:00Z"))
+      await act(async () => window.dispatchEvent(new Event("focus")))
+      expect(container.textContent).not.toContain("At its best")
+      await act(async () => next([{ ...decision, asOfDate: "2030-01-04", state: "assess-now" }]))
+      expect(container.textContent).toContain("Past estimated optimum")
+    } finally { vi.useRealTimers() }
+  })
+
   it("refreshes for personal or household changes without recursively refreshing on reads", async () => {
     load.mockResolvedValueOnce([decision]).mockResolvedValueOnce([{ ...decision, state: "assess" }])
     await render(true)
@@ -106,4 +132,17 @@ describe("one maturity label", () => {
     expect(container.querySelector("button")?.textContent).toBe("1")
     expect(load).toHaveBeenCalledTimes(2)
   })
+})
+
+it("withholds source-dependent maturity during an authorization outage and dates allowed offline advice", async () => {
+  const library = { ...emptyLibrary, authorizationCurrent: false, limited: true, receipts: [], pending: 0,
+    retrying: true, failed: false, deposit: async () => {}, refresh: () => {} }
+  await act(async () => root.render(<LibraryContext.Provider value={library}>
+    <MaturityBadge item={{ ...decision, offlineAllowed: false }} isOnline />
+  </LibraryContext.Provider>))
+  expect(container.textContent).toContain("Guidance pending")
+  await act(async () => root.render(<LibraryContext.Provider value={library}>
+    <MaturityBadge item={decision} isOnline />
+  </LibraryContext.Provider>))
+  expect(container.querySelector("time")?.dateTime).toBe(decision.asOfDate)
 })

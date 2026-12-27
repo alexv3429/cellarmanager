@@ -244,6 +244,19 @@ function parseGrapeComposition(
   })
 }
 
+// Historical researched claims can contain names directly, and newer
+// reviewed claims may omit a percentage. Normalize only suggestion inputs;
+// persisted household wine facts retain their stricter representation.
+function parseSuggestedGrapes(value: unknown): WineGrapeComposition[] {
+  const entries = jsonArray(value, "Grape composition")
+  return parseGrapeComposition(entries.map((entry) => {
+    if (typeof entry === "string") return { name: entry, percentage: null }
+    if (typeof entry === "object" && entry !== null && !Array.isArray(entry) &&
+      !("percentage" in entry)) return { ...entry, percentage: null }
+    return entry
+  }))
+}
+
 function parseCertifications(value: unknown): string[] {
   return jsonArray(value, "Certifications").map(
     (entry, index) => {
@@ -422,7 +435,7 @@ export function parseWineFactSuggestions(
               values.vineyard,
               "Suggested vineyard",
             ),
-            grapeComposition: parseGrapeComposition(
+            grapeComposition: parseSuggestedGrapes(
               values.grape_composition,
             ),
             grapeNote: optionalText(

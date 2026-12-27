@@ -48,7 +48,7 @@ $$;
 select throws_ok($$select pg_temp.accredit(array['identity'])$$,'22023',null,
   'No automatic use when the identity requires per-item review');
 select lives_ok($$select pg_temp.accredit(array['fact'])$$,'One scoped rule before any files exist');
-select is((select count(*) from private.library_document_grants),0::bigint,'No prior content decision');
+select is((select count(*) from private.library_document_grants where household_id=pg_temp.r(10)),0::bigint,'No prior content decision for this household');
 
 create function pg_temp.sheet(n int) returns jsonb language sql immutable as $$
   select '{"format":"cellarmanager.producer_research","schema_version":"1.2.0","dataset_version":"1.0.0","generated_on":"2024-06-11","language":"fr",

@@ -37,24 +37,33 @@ select ok(
     'Only the service role can activate hierarchical knowledge'
 );
 
-select is(
-    public.install_hierarchical_maturity_knowledge() ->> 'status',
-    'active',
-    'Reviewed v3 knowledge publishes atomically and explicitly'
+-- Reinstallation must preserve an already published successor instead of
+-- attempting to reactivate an immutable superseded release.
+create temporary table hierarchy_install_baseline as
+select (select status from public.enrichment_knowledge_versions
+        where id = private.enrichment_seed_uuid('knowledge:maturity-v3')) as v3_status,
+       (select id from public.enrichment_knowledge_versions where status = 'active') as active_id;
+create temporary table hierarchy_install_result as
+select public.install_hierarchical_maturity_knowledge() as result;
+
+select ok(
+    (select result ->> 'status' = coalesce(baseline.v3_status, 'active')
+            and (baseline.v3_status is null or (result ->> 'already_installed')::boolean)
+     from hierarchy_install_result, hierarchy_install_baseline baseline),
+    'Reviewed v3 publishes on first installation and is idempotent on upgrades'
 );
 
-select results_eq(
-    $test$
-        select version_number, status, model_key
-        from public.enrichment_knowledge_versions
-        order by version_number
-    $test$,
-    $expected$
-        values
-            (2::integer, 'superseded'::text, 'curated-inference'::text),
-            (3::integer, 'active'::text, 'hierarchical-maturity'::text)
-    $expected$,
-    'v3 supersedes the cloned v2 coverage without mutating it'
+select ok(
+    (select status = 'superseded' and model_key = 'curated-inference'
+     from public.enrichment_knowledge_versions where version_number = 2)
+    and (select status = coalesce(baseline.v3_status, 'active')
+                and model_key = 'hierarchical-maturity'
+         from public.enrichment_knowledge_versions, hierarchy_install_baseline baseline
+         where version_number = 3)
+    and (select baseline.v3_status is null or baseline.active_id =
+         (select id from public.enrichment_knowledge_versions where status = 'active')
+         from hierarchy_install_baseline baseline),
+    'v3 retains v2 history and cannot displace an existing active successor'
 );
 
 select is(

@@ -12,6 +12,7 @@ import {
   type WineGrapeDraft,
 } from "../data/wineFacts"
 import { Notice } from "./Notice"
+import { useLibrary } from "./useLibrary"
 import { useLanguage } from "../i18n/useLanguage"
 import { formatLocalizedNumber } from "../i18n/formatting"
 import type { WineKnowledgeItem } from "../data/wineLibraryKnowledge"
@@ -47,6 +48,14 @@ export function WineFactsPanel({
   wine,
 }: WineFactsPanelProps) {
   const { language, t } = useLanguage()
+  const library = useLibrary()
+  const sourceAllowed = isOnline && library.authorizationCurrent !== false && !library.limited
+  const [sourceSession, setSourceSession] = useState({ allowed: sourceAllowed, epoch: 0 })
+  if (sourceSession.allowed !== sourceAllowed) {
+    setSourceSession({ allowed: sourceAllowed, epoch: sourceSession.epoch + (sourceAllowed ? 1 : 0) })
+  }
+  const sourceScope = JSON.stringify([wine, library.version, library.pairing_version])
+  const sourceKey = JSON.stringify([sourceScope, sourceSession.epoch])
   const parsed = (() => {
     try {
       return { facts: parseWineFacts(wine), error: null }
@@ -75,8 +84,12 @@ export function WineFactsPanel({
   const [certifications, setCertifications] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const [suggestions, setSuggestions] =
-    useState<WineFactSuggestions | null>(null)
+  const [suggestionSnapshot, setSuggestionSnapshot] =
+    useState<{ key: string; value: WineFactSuggestions } | null>(null)
+  const suggestions = sourceAllowed && suggestionSnapshot?.key === sourceKey ? suggestionSnapshot.value : null
+  const [seeded, setSeeded] = useState<{ scope: string; payload: string } | null>(null)
+  const seededCurrent = seeded === null || (sourceAllowed && seeded.scope === sourceScope &&
+    suggestions !== null && seeded.payload === JSON.stringify(suggestions))
   const [suggestionError, setSuggestionError] =
     useState<string | null>(null)
 
@@ -88,10 +101,10 @@ export function WineFactsPanel({
   }, [wine.id])
 
   useEffect(() => {
-    setSuggestions(null)
+    setSuggestionSnapshot(null)
     setSuggestionError(null)
 
-    if (!isOnline || !canManageCellar) {
+    if (!sourceAllowed || !canManageCellar) {
       return
     }
 
@@ -100,7 +113,7 @@ export function WineFactsPanel({
     void getWineFactSuggestions(wine.id)
       .then((nextSuggestions) => {
         if (!cancelled) {
-          setSuggestions(nextSuggestions)
+          setSuggestionSnapshot({ key: sourceKey, value: nextSuggestions })
         }
       })
       .catch((caughtError: unknown) => {
@@ -116,7 +129,7 @@ export function WineFactsPanel({
     return () => {
       cancelled = true
     }
-  }, [canManageCellar, isOnline, wine.id, wine.wine_reference_id])
+  }, [canManageCellar, sourceAllowed, sourceKey, wine.id])
 
   function startEditing(fillMissingSuggestions = false) {
     if (!canManageCellar || !parsed.facts) {
@@ -128,6 +141,7 @@ export function WineFactsPanel({
         ? suggestions.values
         : null
 
+    setSeeded(fillMissingSuggestions && suggested ? { scope: sourceScope, payload: JSON.stringify(suggestions) } : null)
     setCountry(parsed.facts.country ?? suggested?.country ?? "")
     setRegion(parsed.facts.region ?? suggested?.region ?? "")
     setClassification(
@@ -188,7 +202,7 @@ export function WineFactsPanel({
 
   async function saveFacts(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!canManageCellar) return
+    if (!canManageCellar || !seededCurrent) return
     setError(null)
     setMessage(null)
 
@@ -226,8 +240,8 @@ export function WineFactsPanel({
   }
 
   const facts = parsed.facts
-  const grapeKnowledge = referenceKnowledge.filter((item) => item.category === "Grape" ||
-    (item.category === "grapes" && (item.scope === "product" || item.scope === "release")))
+  const grapeKnowledge = referenceKnowledge.filter((item) => sourceAllowed && (item.category === "Grape" ||
+    (item.category === "grapes" && (item.scope === "product" || item.scope === "release"))))
   const grapeScopeRank = { release: 0, product: 1, producer: 2, appellation: 3, region: 4 }
   const bestGrapeRank = Math.min(...grapeKnowledge.map((item) => grapeScopeRank[item.scope]))
   const referenceGrapes = grapeKnowledge.filter((item) => grapeScopeRank[item.scope] === bestGrapeRank)
@@ -356,7 +370,11 @@ export function WineFactsPanel({
         </aside>
       ) : null}
 
-      {canManageCellar && isEditing ? (
+      {canManageCellar && isEditing && !seededCurrent && <Notice role="status" tone="warning">
+        {t("Documentary authorization needs to be refreshed.")}
+        <button type="button" onClick={() => startEditing(false)}>{t("Edit facts")}</button>
+      </Notice>}
+      {canManageCellar && isEditing && seededCurrent ? (
         <form
           className="wine-facts__form"
           onSubmit={(event) => void saveFacts(event)}
@@ -601,7 +619,7 @@ export function WineFactsPanel({
           <small>{t("Add only what you know; missing values stay unknown rather than being guessed.")}</small>
         </div>
       ) : null}
-      {knowledge}
+      {sourceAllowed ? knowledge : null}
     </section>
   )
 }

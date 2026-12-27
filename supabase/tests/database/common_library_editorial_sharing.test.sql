@@ -104,9 +104,13 @@ end $$;
 insert into public.wine_enrichment_projections(id,household_id,wine_id,knowledge_version_id,projection_type,
  context_key,method,specificity,confidence,input_fingerprint,recommendation)
  select 'fb991100-0000-4000-8000-000000000026','fb991100-0000-4000-8000-000000000011',
- 'fb991100-0000-4000-8000-000000000013',v.id,'pairing','wine-profile','curated-inference','region',0.8,repeat('a',64),
+ 'fb991100-0000-4000-8000-000000000013',v.id,'pairing','wine-profile','curated-inference','region',0.8,(select private.wine_enrichment_input_fingerprint(w) from public.wines w where w.id='fb991100-0000-4000-8000-000000000013'),
  '{"wine_color":"red","traits":{"body":2,"acidity":1,"tannin":2,"sweetness":1,"alcohol":2,"freshness":2,"savory":2,"concentration":2},"warnings":[]}'::jsonb
  from public.enrichment_knowledge_versions v where v.status='active';
+-- Synthetic profile has independent reviewed place provenance.
+insert into private.pairing_profile_sources(projection_id,source_kind,source_signature)
+ select p.id,'place',private.pairing_place_signature((select w from public.wines w where w.id=p.wine_id)) from public.wine_enrichment_projections p where p.id='fb991100-0000-4000-8000-000000000026' and p.projection_type='pairing' and p.context_key='wine-profile'
+ on conflict(projection_id) do nothing;
 insert into private.common_library_cuvee_structure_imports(exchange_id,item_index,revision_id,imported_by)
  values(current_setting('test.producer_exchange')::uuid,0,current_setting('test.structure_revision')::uuid,
  'fb991100-0000-4000-8000-000000000001');
@@ -249,15 +253,15 @@ select is(public.get_wine_personal_guidance('fb991100-0000-4000-8000-00000000001
  'Serve fresh.','The existing guidance reader includes the shared editorial service advice');
 select is(public.get_wine_personal_guidance('fb991100-0000-4000-8000-000000000012')#>>'{editorial_guidance,pairing,0,text}',
  'Try with mushrooms.','The existing guidance reader includes the shared editorial pairing advice');
-select public.set_wine_maturity_override('fb991100-0000-4000-8000-000000000012',2026,2030,2040,2041,null,'Synthetic personal dates');
+select public.set_wine_maturity_override_checked('fb991100-0000-4000-8000-000000000012', public.get_wine_maturity('fb991100-0000-4000-8000-000000000012')->>'wine_identity_token',2026,2030,2040,2041,null,'Synthetic personal dates');
 select is(public.get_wine_maturity('fb991100-0000-4000-8000-000000000012')->>'effective_source','manual',
  'Personal dates keep priority over shared editorial estimates');
-select public.set_wine_maturity_override('fb991100-0000-4000-8000-000000000012',2026,2030,2040,2041,'aging','Synthetic preference');
+select public.set_wine_maturity_override_checked('fb991100-0000-4000-8000-000000000012', public.get_wine_maturity('fb991100-0000-4000-8000-000000000012')->>'wine_identity_token',2026,2030,2040,2041,'aging','Synthetic preference');
 select is(public.get_wine_maturity('fb991100-0000-4000-8000-000000000012')#>>'{override,storage_purpose}','aging',
  'An explicit personal placement preference remains unchanged');
 select is(public.get_wine_maturity('fb991100-0000-4000-8000-000000000012')->'effective_storage',null,
  'Computed placement does not replace an explicit personal placement preference');
-select public.clear_wine_maturity_override('fb991100-0000-4000-8000-000000000012');
+select public.clear_wine_maturity_override_checked('fb991100-0000-4000-8000-000000000012', public.get_wine_maturity('fb991100-0000-4000-8000-000000000012')->>'wine_identity_token');
 reset role;
 update public.drinking_window_reference_rows set best_end_year=2039 where id='fb991100-0000-4000-8000-000000000031';
 select is(private.common_library_editorial_window_for_wine('fb991100-0000-4000-8000-000000000012'),null,

@@ -61,9 +61,15 @@ select ok(
     'Curators review through browser RPCs while only the trusted service publishes'
 );
 
-select is(
-    public.install_hierarchical_maturity_knowledge() ->> 'status',
-    'active',
+create temporary table review_knowledge_install as
+select public.install_hierarchical_maturity_knowledge() as result;
+
+select ok(
+    (select result ->> 'status' from review_knowledge_install) =
+        (select status from public.enrichment_knowledge_versions
+         where id = private.enrichment_seed_uuid('knowledge:maturity-v3'))
+    and exists (select 1 from public.enrichment_knowledge_versions
+                where status = 'active' and content_sha256 ~ '^[0-9a-f]{64}$'),
     'The test starts from an active reviewed immutable library'
 );
 

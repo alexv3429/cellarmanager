@@ -1,0 +1,28 @@
+{
+  "format": "cellarmanager.dish_reference",
+  "schema_version": 1,
+  "reference": "synthetic-preparations",
+  "version": 1,
+  "entries": [
+    {
+      "key": "oven-leaves",
+      "profile_key": null,
+      "identity_ref": null,
+      "names": { "en": "Oven-baked leaves", "fr": "Feuilles au four" },
+      "reviewed_by": "a1111111-1111-4111-8111-111111111111",
+      "review_basis": "A reviewer verified this specific preparation",
+      "rights_basis": "Synthetic reference permits shared display and reuse",
+      "aliases": [
+        {
+          "language": "en",
+          "text": "oven leaves",
+          "reviewed_by": "a1111111-1111-4111-8111-111111111111",
+          "review_basis": "The two terms describe the same preparation",
+          "rights_basis": "Synthetic reference permits shared display and reuse",
+          "valid_until": null
+        }
+      ]
+    }
+  ],
+  "unresolved": []
+}

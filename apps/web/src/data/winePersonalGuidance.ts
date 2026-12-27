@@ -74,6 +74,9 @@ export interface WineServingOverride {
 }
 
 export interface WinePersonalGuidance {
+  wineIdentityToken?: string
+  wineEditToken?: string
+  wineIdentity?: unknown
   observations: WineObservation[]
   editorialGuidance?: {
     service: SharedGuidance[]
@@ -111,6 +114,7 @@ export interface SaveWineObservationInput {
 }
 
 export interface SaveWineServingOverrideInput {
+  identityToken?: string
   aerationMaxMinutes: number
   aerationMinMinutes: number
   method: WineServingMethod
@@ -375,6 +379,9 @@ export function parseWinePersonalGuidance(value: unknown): WinePersonalGuidance 
       sources: Array.isArray(row.sources) ? row.sources.map((entry) => text(record(entry, "shared source").name, "shared source name")) : [] }
   })
   return {
+    wineIdentity: item.wine_identity,
+    wineEditToken: item.wine_edit_token === undefined ? undefined : text(item.wine_edit_token, "wine edit token"),
+    wineIdentityToken: item.wine_identity_token === undefined ? undefined : text(item.wine_identity_token, "wine identity token"),
     ...(editorial ? { editorialGuidance: { service: advice(editorial.service), pairing: advice(editorial.pairing) } } : {}),
     observations: array(item.observations, "observations").map(
       parseObservation,
@@ -426,7 +433,7 @@ async function rpcResult(
       retryDelay === undefined ||
       !isFutureJwtTimingError(error.message)
     ) {
-      throw new Error(error.message)
+      throw new Error(error.message, { cause: error })
     }
 
     await wait(retryDelay)
@@ -487,8 +494,9 @@ export function saveWineServingOverride(
   rpcClient?: RpcClient,
 ): Promise<WinePersonalGuidance> {
   return rpcResult(
-    "set_wine_serving_override",
+    input.identityToken ? "set_wine_serving_override_checked" : "set_wine_serving_override",
     {
+      ...(input.identityToken ? { p_identity_token: input.identityToken } : {}),
       p_aeration_max_minutes: input.aerationMaxMinutes,
       p_aeration_min_minutes: input.aerationMinMinutes,
       p_method: input.method,
@@ -504,10 +512,11 @@ export function saveWineServingOverride(
 export function clearWineServingOverride(
   wineId: string,
   rpcClient?: RpcClient,
+  identityToken?: string,
 ): Promise<WinePersonalGuidance> {
   return rpcResult(
-    "clear_wine_serving_override",
-    { p_wine_id: wineId },
+    identityToken ? "clear_wine_serving_override_checked" : "clear_wine_serving_override",
+    { p_wine_id: wineId, ...(identityToken ? { p_identity_token: identityToken } : {}) },
     rpcClient,
   )
 }

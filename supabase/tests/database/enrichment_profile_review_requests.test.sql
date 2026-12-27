@@ -86,9 +86,15 @@ select ok(
     'Browser roles cannot bypass the reviewed RPC boundary'
 );
 
-select is(
-    public.install_hierarchical_maturity_knowledge() ->> 'status',
-    'active',
+create temporary table review_knowledge_install as
+select public.install_hierarchical_maturity_knowledge() as result;
+
+select ok(
+    (select result ->> 'status' from review_knowledge_install) =
+        (select status from public.enrichment_knowledge_versions
+         where id = private.enrichment_seed_uuid('knowledge:maturity-v3'))
+    and exists (select 1 from public.enrichment_knowledge_versions
+                where status = 'active' and content_sha256 ~ '^[0-9a-f]{64}$'),
     'The test uses an active immutable shared-library version'
 );
 
@@ -136,7 +142,7 @@ select
     'curated-inference',
     'regional-style',
     0.78,
-    repeat(projection.fingerprint_character, 64),
+    (select private.maturity_enrichment_input_fingerprint(w) from public.wines w where w.id=projection.wine_id),
     jsonb_build_object(
         'state', 'ready',
         'contributions', jsonb_build_array(jsonb_build_object(
@@ -179,9 +185,17 @@ cross join (
         ('00000000-0000-4000-8000-00000000c101'::uuid),
         ('00000000-0000-4000-8000-00000000c102'::uuid)
 ) projection(id);
+-- This fixture fabricates projections and explicitly binds the selected place.
+update private.maturity_projection_inputs i set source_place_id=pp.place_id,
+ place_fingerprint=private.place_ancestry_fingerprint(pp.place_id)
+from public.enrichment_place_profiles pp,review_subject subject
+where pp.profile_id=subject.profile_id and i.projection_id in
+ ('00000000-0000-4000-8000-00000000c101','00000000-0000-4000-8000-00000000c102');
 
 select is(
-    (select count(*) from public.wine_enrichment_projection_profiles),
+    (select count(*) from public.wine_enrichment_projection_profiles
+     where projection_id in ('00000000-0000-4000-8000-00000000c101',
+                             '00000000-0000-4000-8000-00000000c102')),
     2::bigint,
     'Both private wines currently rely on the same canonical profile'
 );

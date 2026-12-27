@@ -77,6 +77,10 @@ it("parses in-stock suggestions and their locations", () => {
         projection_id: "projection-1",
         quantity: 2,
         reasons: ["Its acidity can stand up to the dish."],
+        structured_pairing: { polarity: "conflict", evidence: [
+          { strength: "strong", reason: "Synthetic positive.", sources: [{ name: "One" }] },
+          { strength: "avoid", reason: "Synthetic caution.", sources: [{ name: "Two" }] },
+        ] },
         editorial_pairing: [{ scope: "producer", language: "fr", text: "Avec des champignons." }],
         library_structure: { scope: "product", status: "editorial_estimate", source_profiles: ["Domaine Test"] },
         score_label: "Strong match",
@@ -91,6 +95,10 @@ it("parses in-stock suggestions and their locations", () => {
     expect.objectContaining({
       projectionId: "projection-1",
       quantity: 2,
+      structuredPairing: { polarity: "conflict", evidence: [
+        { strength: "strong", reason: "Synthetic positive.", sources: ["One"] },
+        { strength: "avoid", reason: "Synthetic caution.", sources: ["Two"] },
+      ] },
       editorialPairing: [{ scope: "producer", language: "fr", text: "Avec des champignons.", published: false, sources: [] }],
       libraryStructure: { scope: "product", published: false, sourceProfiles: ["Domaine Test"], conflictingFields: [] },
       locations: [

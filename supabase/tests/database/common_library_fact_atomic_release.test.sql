@@ -60,6 +60,38 @@ select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-0
  '["Synthetic grape"]'::jsonb,'The existing household reader still returns the historical reviewed claim');
 select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
  'https://example.invalid/cuvee','The existing reader retains the historical source');
+-- Both source selection and source display respect current, independent rights.
+reset role;
+insert into public.enrichment_sources(id,source_key,source_name,source_kind)
+ values('fa750000-0000-4000-8000-000000000027','synthetic-independent-fact-source','Independent synthetic source','producer');
+insert into public.enrichment_source_policies(id,source_id,policy_version,effective_from,status,terms_checked_on,evidence_url,
+ display_right,normalized_storage_right,raw_payload_storage_right,offline_sync_right,retention_right,cross_household_reuse_right)
+ values('fa750000-0000-4000-8000-000000000028','fa750000-0000-4000-8000-000000000027',1,current_date,'reviewed',current_date,
+ 'https://example.invalid/independent-terms','allowed','allowed','prohibited','prohibited','allowed','allowed');
+insert into public.enrichment_evidence(id,source_id,source_policy_id,source_record_url,content_mode,claim_type,scope_level,product_id,
+ review_status,reviewed_by,reviewed_at) values('fa750000-0000-4000-8000-000000000029','fa750000-0000-4000-8000-000000000027',
+ 'fa750000-0000-4000-8000-000000000028','https://example.invalid/independent','pointer-only','cuvee-site','product',
+ 'fa750000-0000-4000-8000-000000000020','reviewed','fa750000-0000-4000-8000-000000000002',now());
+insert into public.enrichment_researched_fact_claim_evidence(claim_id,evidence_id)
+ values('fa750000-0000-4000-8000-000000000025','fa750000-0000-4000-8000-000000000029');
+update public.enrichment_source_policies set display_right='prohibited' where id='fa750000-0000-4000-8000-000000000005';
+set local role authenticated;
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'values'->'grape_composition',
+ '["Synthetic grape"]'::jsonb,'An independently authorized source preserves the researched fact');
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
+ 'https://example.invalid/independent','A withdrawn source is not included in attribution');
+select is(jsonb_array_length(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'),1,
+ 'Only currently permitted source links remain');
+reset role;
+update public.enrichment_source_policies set cross_household_reuse_right='prohibited' where id='fa750000-0000-4000-8000-000000000028';
+set local role authenticated;
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->>'status',
+ 'unavailable','The claim disappears when no independent support remains authorized');
+reset role;
+update public.enrichment_source_policies set display_right='allowed' where id='fa750000-0000-4000-8000-000000000005';
+set local role authenticated;
+select is(public.get_researched_wine_fact_suggestions('fa750000-0000-4000-8000-000000000022')->'sources'->0->>'url',
+ 'https://example.invalid/cuvee','Restoring one permission restores just that source');
 select is(jsonb_array_length(public.get_published_common_library_facts('product','fa750000-0000-4000-8000-000000000020',50,0)->'items'),
  0,'A legacy claim is not automatically exposed as an approved common library fact');
 set local request.jwt.claim.sub='fa750000-0000-4000-8000-000000000001';

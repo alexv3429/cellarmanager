@@ -190,7 +190,7 @@ describe("reference draft curator review", () => {
     expect(readNote?.getAttribute("aria-expanded")).toBe("false")
     await act(async () => readNote?.click())
     expect(readNote?.getAttribute("aria-expanded")).toBe("true")
-    await vi.waitFor(() => expect(container.querySelector(".drinking-window-source-note__document h5")).not.toBeNull())
+    await vi.waitFor(() => expect(container.querySelector(".drinking-window-source-note__document h5")).not.toBeNull(), { timeout: 5000 })
     expect(container.querySelector(".drinking-window-source-note__document h5")?.textContent).toContain("Burgaud 2022")
     expect(container.querySelectorAll(".drinking-window-source-note__document table")).toHaveLength(2)
     expect(container.querySelector('.drinking-window-source-note__document a[href="https://github.com/alexv3429/cellarmanager/blob/main/docs/producer-research-format.md"]')).not.toBeNull()

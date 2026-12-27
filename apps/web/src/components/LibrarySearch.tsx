@@ -43,19 +43,24 @@ export function LibrarySearch({ householdId, vintage, color, formatMl, select, b
   householdId: string; select?: (wine: LibraryWine) => void; busy?: boolean
 }) {
   const { t } = useLanguage()
-  const { version } = useLibrary()
+  const { version, online, authorizationCurrent, limited, refresh } = useLibrary()
+  const available = online !== false && authorizationCurrent !== false && !limited
+  const [rightsSession, setRightsSession] = useState({ available, epoch: 0 })
+  if (rightsSession.available !== available) {
+    setRightsSession({ available, epoch: rightsSession.epoch + (available ? 1 : 0) })
+  }
   const [query, setQuery] = useState("")
   const [found, setFound] = useState<{ key: string; page: DirectoryPage } | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, retry] = useState(0)
   const [offset, setOffset] = useState(0)
   const text = query.trim()
-  const key = JSON.stringify([householdId, vintage, text, version])
-  const page = found?.key === key ? found.page : null
+  const key = JSON.stringify([householdId, vintage, text, version, available, rightsSession.epoch])
+  const page = available && found?.key === key ? found.page : null
   const start = page && offset === page.items.length && !page.complete ? offset : 0
   const prior = start ? page?.version : undefined
   useEffect(() => {
-    if (text.length < 2 || (page && !start)) return
+    if (!available || text.length < 2 || (page && !start)) return
     let cancelled = false
     const timer = window.setTimeout(() => {
       void searchLibrary(householdId, text, vintage, start, prior).then(next => {
@@ -65,7 +70,7 @@ export function LibrarySearch({ householdId, vintage, color, formatMl, select, b
       }).catch(() => { if (!cancelled) setFailed(true) })
     }, 140)
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [text, householdId, vintage, key, page, prior, start, attempt])
+  }, [available, text, householdId, vintage, key, page, prior, start, attempt])
 
   return <section className="library-search">
     <input type="search" aria-label={t("Search the library")} maxLength={120}
@@ -73,7 +78,8 @@ export function LibrarySearch({ householdId, vintage, color, formatMl, select, b
         setQuery(event.target.value); setOffset(0); setFound(null); setFailed(false)
       }} />
     {text.length >= 2 && <div role="status">
-      {failed ? <button type="button" onClick={() => { setOffset(0); setFound(null); setFailed(false); retry(n => n + 1) }}>
+      {!available ? <button type="button" onClick={refresh}>{t("Documentary authorization needs to be refreshed.")}</button>
+        : failed ? <button type="button" onClick={() => { setOffset(0); setFound(null); setFailed(false); retry(n => n + 1) }}>
         {t("Incomplete search. Search again.")}</button>
         : !page ? t("Searching…") : !page.items.length && !page.places.length && page.complete ? t("No matching reference") : null}
     </div>}

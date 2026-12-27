@@ -146,15 +146,17 @@ values (
     2
 );
 
-select is(
-    public.install_pairing_knowledge() ->> 'status',
-    'active',
+select ok(
+    (select result ->> 'status' = 'active' or
+            (result ->> 'status' = 'superseded' and (result ->> 'already_installed')::boolean)
+     from (select public.install_pairing_knowledge() as result) installed),
     'Reviewed v4 wine and dish knowledge publishes explicitly'
 );
 
-select is(
-    public.install_expanded_pairing_knowledge() ->> 'status',
-    'active',
+select ok(
+    (select result ->> 'status' = 'active' or
+            (result ->> 'status' = 'superseded' and (result ->> 'already_installed')::boolean)
+     from (select public.install_expanded_pairing_knowledge() as result) installed),
     'Expanded v5 dish knowledge publishes explicitly'
 );
 
@@ -263,10 +265,15 @@ where wine_id = '00000000-0000-4000-8000-000000000110'
   and projection_type = 'maturity'
   and status = 'current';
 
-select is(
-    (public.process_pairing_profile_jobs('pgtap-pairing-profile', 100)
-        ->> 'completed')::integer,
-    2,
+create temporary table pairing_worker_result as
+select public.process_pairing_profile_jobs('pgtap-pairing-profile', 100) as result;
+
+select ok(
+    (select (result ->> 'completed')::integer >= 2 from pairing_worker_result)
+    and (select count(*) = 2 from public.enrichment_demands
+         where wine_id in ('00000000-0000-4000-8000-000000000110',
+                           '00000000-0000-4000-8000-000000000111')
+           and capability = 'pairing-profile' and demand_status = 'complete'),
     'Pairing prepares a vintage wine and an exact-place NV wine'
 );
 

@@ -6,6 +6,7 @@ import { getHouseholdMaturityOverview, getWineMaturity, setWineMaturityOverride,
 import { MaturityScope } from "./MaturityBadge"
 import { WineDetailView } from "./WineDetailView"
 import { MemberCellarView } from "./MemberCellarView"
+import { LibraryContext, emptyLibrary } from "./useLibrary"
 
 const env = vi.hoisted(() => ({
   wine: {
@@ -51,11 +52,13 @@ const oldWindow = (year - 1) + "–" + (year + 2)
 const newWindow = (year + 3) + "–" + (year + 7)
 function advice(changed: boolean): WineMaturity {
   const row = {
-    wineId: "w1", asOfDate, asOfYear: year, effectiveSource: "model_estimate", state: changed ? "hold" : "ready",
+    wineIdentity: [env.wine.producer, env.wine.cuvee, env.wine.vintage, env.wine.format_ml, env.wine.color, env.wine.sweetness_category, env.wine.appellation, env.wine.area, null, null, null, null, null, null, null, null], wineEditToken: "session",
+    offlineAllowed: true, wineId: "w1", asOfDate, asOfYear: year, effectiveSource: "model_estimate", state: changed ? "hold" : "ready",
     firstTrialYear: changed ? year + 2 : year - 2, bestStartYear: changed ? year + 3 : year - 1,
     bestEndYear: changed ? year + 7 : year + 2,
   } as MaturityOverviewItem
-  return { wineId: "w1", effectiveSource: row.effectiveSource, effectiveMaturity: row,
+  return { wineIdentityToken: "override", wineEditToken: "session", wineIdentity: [env.wine.producer, env.wine.cuvee, env.wine.vintage, env.wine.format_ml, env.wine.color, env.wine.sweetness_category, env.wine.appellation, env.wine.area, null, null, null, null, null, null, null, null],
+    wineId: "w1", effectiveSource: row.effectiveSource, effectiveMaturity: row,
     assessmentReason: null, calibration: null, demandStatus: null, feedback: null, override: null, projection: null }
 }
 
@@ -78,12 +81,12 @@ afterEach(async () => {
 })
 
 async function show(online: boolean, route = "detail") {
-  await act(async () => root.render(<MaturityScope>
+  await act(async () => root.render(<LibraryContext.Provider value={{ ...emptyLibrary, identity_tokens: { w1: "session" }, receipts: [], pending: 0, limited: false, retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }}><MaturityScope>
     {route === "cellar" && <MemberCellarView householdId="h" userId="u" isOnline={online} onOpenWine={vi.fn()} />}
     {route === "detail" && <WineDetailView key="h:owner:w1" householdId="h" wineId="w1" userId="u"
       isOnline={online} canManageCellar deviceRegistration={{ deviceIdByHousehold: { h: "d" } } as never}
       onBack={() => undefined} onOpenMergedWine={() => undefined} returnView="inventory" />}
-  </MaturityScope>))
+  </MaturityScope></LibraryContext.Provider>))
 }
 
 function read() {

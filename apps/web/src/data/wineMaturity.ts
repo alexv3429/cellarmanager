@@ -20,6 +20,9 @@ export type MaturityAssessmentReason =
   | "unsupported-place-profile"
 
 export interface MaturityOverviewItem {
+  offlineAllowed?: boolean
+  wineIdentity?: unknown
+  wineEditToken?: string
   asOfDate?: string
   asOfYear?: number
   decisionVersion?: string
@@ -217,6 +220,9 @@ export interface WineMaturityCalibration extends MemberMaturityCalibration {
 }
 
 export interface WineMaturity {
+  wineIdentityToken?: string
+  wineEditToken?: string
+  wineIdentity?: unknown
   effectiveMaturity?: MaturityOverviewItem
   assessmentReason: MaturityAssessmentReason | null
   calibration: WineMaturityCalibration | null
@@ -641,6 +647,9 @@ export function parseMaturityOverview(value: unknown): MaturityOverviewItem[] {
     const item = record(rawItem, "overview item")
     const dated = item.as_of_date !== undefined || item.as_of_year !== undefined
     const row: MaturityOverviewItem = {
+      offlineAllowed: item.offline_allowed === true,
+      wineIdentity: item.wine_identity,
+      wineEditToken: item.wine_edit_token === undefined ? undefined : text(item.wine_edit_token, "wine edit token"),
       asOfDate: dated ? decisionDate(item.as_of_date) : undefined,
       asOfYear: dated ? integer(item.as_of_year, "decision year") : undefined,
       decisionVersion: item.decision_version === undefined ? undefined : text(item.decision_version, "decision version"),
@@ -836,6 +845,9 @@ export function parseWineMaturity(value: unknown): WineMaturity {
   }
   return {
     effectiveMaturity,
+    wineIdentity: item.wine_identity,
+    wineEditToken: item.wine_edit_token === undefined ? undefined : text(item.wine_edit_token, "wine edit token"),
+    wineIdentityToken: item.wine_identity_token === undefined ? undefined : text(item.wine_identity_token, "wine identity token"),
     assessmentReason: optionalAssessmentReason(item.assessment_reason),
     calibration,
     demandStatus: optionalText(item.demand_status, "demand status"),
@@ -1064,6 +1076,7 @@ export async function setWineMaturityOverride(
   storagePurpose: LocationStoragePurpose | null,
   note: string,
   rpcClient?: RpcClient,
+  identityToken?: string,
 ): Promise<WineMaturity> {
   if (
     years.firstTrialYear > years.bestStartYear ||
@@ -1075,8 +1088,9 @@ export async function setWineMaturityOverride(
 
   return parseWineMaturity(
     await rpcResult(
-      "set_wine_maturity_override",
+      identityToken ? "set_wine_maturity_override_checked" : "set_wine_maturity_override",
       {
+        ...(identityToken ? { p_identity_token: identityToken } : {}),
         p_best_end_year: years.bestEndYear,
         p_best_start_year: years.bestStartYear,
         p_drink_by_year: years.drinkByYear,
@@ -1106,11 +1120,12 @@ export async function supportsThreeMilestoneManualOverrides(
 export async function clearWineMaturityOverride(
   wineId: string,
   rpcClient?: RpcClient,
+  identityToken?: string,
 ): Promise<WineMaturity> {
   return parseWineMaturity(
     await rpcResult(
-      "clear_wine_maturity_override",
-      { p_wine_id: wineId },
+      identityToken ? "clear_wine_maturity_override_checked" : "clear_wine_maturity_override",
+      { p_wine_id: wineId, ...(identityToken ? { p_identity_token: identityToken } : {}) },
       rpcClient,
     ),
   )

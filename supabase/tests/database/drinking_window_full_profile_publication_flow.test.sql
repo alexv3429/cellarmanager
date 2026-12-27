@@ -61,7 +61,7 @@ insert into public.wine_enrichment_projections
   confidence,input_fingerprint,recommendation)
 values ('fa620000-0000-4000-8000-000000000003','fa620000-0000-4000-8000-000000000010',
  'fa620000-0000-4000-8000-000000000015','maturity','curated-inference','regional-style',0.5,
- repeat('a',64),'{"schema_version":1,"state":"ready","urgency":"ready","first_trial_year":2023,
+ (select private.maturity_enrichment_input_fingerprint(w) from public.wines w where w.id='fa620000-0000-4000-8000-000000000010'),'{"schema_version":1,"state":"ready","urgency":"ready","first_trial_year":2023,
  "best_start_year":2024,"best_end_year":2030,"drink_by_year":2032,"warnings":[],"reasons":[]}'::jsonb);
 insert into public.enrichment_curator_eligibilities
     (user_id, display_name, profile_scopes, rationale, granted_by)
@@ -110,8 +110,8 @@ $$, true);
 set local role authenticated;
 set local request.jwt.claim.sub = 'fa620000-0000-4000-8000-000000000001';
 select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000010')
-    ->> 'effective_source','model_estimate',
-    'Before publication, the old model remains explicitly labelled');
+    ->> 'effective_source','unavailable',
+    'An old model without a supporting profile is withheld before publication');
 select set_config('app.profile_flow_import',
     (public.import_drinking_window_profile_exchange(
         current_setting('app.profile_flow_document')::jsonb)->>'id'), true);
@@ -526,7 +526,7 @@ select is(public.get_wine_maturity('fa620000-0000-4000-8000-000000000014')
 select throws_ok($test$
   select public.get_wine_maturity('fa620000-0000-4000-8000-000000000010')
 $test$, '42501', null, 'A household member cannot read another household wine');
-select is(public.set_wine_maturity_override('fa620000-0000-4000-8000-000000000011',
+select is(public.set_wine_maturity_override_checked('fa620000-0000-4000-8000-000000000011', public.get_wine_maturity('fa620000-0000-4000-8000-000000000011')->>'wine_identity_token',
  2029,2031,2042,null,null,'Synthetic private dates')->>'effective_source','manual',
  'The second household can keep its own explicit dates');
 

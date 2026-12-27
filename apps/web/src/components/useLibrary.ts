@@ -5,10 +5,17 @@ import type { WineTraits } from "../data/wineAppearance"
 export type LibraryState = {
   version: string
   wines: Record<string, { version: string; product_id: string; traits: WineTraits }>
+  maturity_versions?: Record<string, string>
+  pairing_version?: string
+  source_deadline?: string
+  server_time?: string
+  identity_tokens?: Record<string, string>
 }
-export const emptyLibrary: LibraryState = { version: "", wines: {} }
+export const emptyLibrary: LibraryState = { version: "", wines: {}, maturity_versions: {} }
 export const LibraryContext = createContext<LibraryState & {
   receipts: Receipt[]
+  online?: boolean
+  authorizationCurrent?: boolean
   pending: number
   limited: boolean
   retrying: boolean

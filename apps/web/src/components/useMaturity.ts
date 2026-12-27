@@ -3,6 +3,7 @@ import {
   type Dispatch, type SetStateAction,
 } from "react"
 import type { WineCatalogEntry } from "../data/wineCatalog"
+import { matchesDisplayedWine } from "../data/wineIdentityGuard"
 import { ownedQuantity, type ProjectedHolding } from "../data/inventoryProjection"
 import { useLibrary } from "./useLibrary"
 
@@ -25,7 +26,7 @@ export const SnapshotContext = createContext<{
   beginRead: () => number
   invalidate: () => void
   observe: (identity: string, wines: ReadonlyMap<string, string | null>) => void
-  forgetWines: (identity: string, ids: string[]) => void
+  forgetWines: (identity: string, ids: string[], ticket?: number) => void
   save: Dispatch<SetStateAction<Snapshot | null>>
 } | null>(null)
 
@@ -57,7 +58,7 @@ export function useMaturityWines(
   isOnline?: boolean,
 ) {
   const { observe, forgetWines } = useContext(SnapshotContext) ?? {}
-  const { wines: evidence } = useLibrary()
+  const { wines: evidence, maturity_versions: adviceVersions, identity_tokens: identityTokens } = useLibrary()
   const identity = JSON.stringify([userId, householdId])
   const inputs = useMemo(() => {
     const keys = new Map<string, string | null>()
@@ -67,32 +68,32 @@ export function useMaturityWines(
       bottles.set(wine.id, wine)
       keys.set(wine.id, JSON.stringify([...bottleInputs(wine), wine.classification, wine.wine_reference_type,
         wine.wine_reference_id, wine.country, wine.vineyard, wine.grape_composition,
-        wine.alcohol_percent, wine.merged_into_wine_id, evidence[wine.id]?.version]))
+        wine.alcohol_percent, wine.merged_into_wine_id, evidence[wine.id]?.version, adviceVersions?.[wine.id], identityTokens?.[wine.id]]))
     }
     // PowerSync may publish the two queries in either order. Do not attach
     // advice to a mixed version of a bottle while they are converging.
     for (const row of holdings ?? []) {
       if (row.authoritative_quantity <= 0 && ownedQuantity(row) <= 0) continue
       const catalog = bottles.get(row.wine_id)
-      if (!catalog) keys.set(row.wine_id, JSON.stringify([...bottleInputs(row), evidence[row.wine_id]?.version]))
+      if (!catalog) keys.set(row.wine_id, JSON.stringify([...bottleInputs(row), evidence[row.wine_id]?.version, adviceVersions?.[row.wine_id]]))
       else {
         const values = bottleInputs(catalog)
         if (bottleInputs(row).some((value, i) => (value ?? null) !== (values[i] ?? null))) keys.set(row.wine_id, null)
       }
     }
     return keys
-  }, [wines, holdings, isLoading, evidence])
+  }, [wines, holdings, isLoading, evidence, adviceVersions, identityTokens])
   useLayoutEffect(() => { observe?.(identity, inputs) }, [observe, identity, inputs])
   // Keep the dated offline advice until reconnecting. While the library and
   // the fresh reads are in flight, it must not appear as a current decision.
   const previousOnline = useRef(isOnline)
   useLayoutEffect(() => {
     if (isOnline && previousOnline.current === false) {
-      const linked = [...inputs.keys()].filter((id) => evidence[id])
+      const linked = [...inputs.keys()].filter((id) => evidence[id] || adviceVersions?.[id])
       if (linked.length) forgetWines?.(identity, linked)
     }
     previousOnline.current = isOnline
-  }, [isOnline, identity, inputs, evidence, forgetWines])
+  }, [isOnline, identity, inputs, evidence, adviceVersions, forgetWines])
   return { inputs, forgetWine: (id: string) => forgetWines?.(identity, [id]) }
 }
 
@@ -100,7 +101,7 @@ export function emptySnapshot(identity: string, barrier: number): Snapshot {
   return { identity, rows: new Map(), reads: new Map(), barrier, lastRead: barrier }
 }
 
-function accessDenied(error: unknown) {
+export function accessDenied(error: unknown) {
   const reason = error instanceof Error && error.cause ? error.cause : error
   const code = typeof reason === "object" && reason && "code" in reason ? reason.code : undefined
   if (["42501", "28000", "PGRST301", "PGRST302", "PGRST303", "401", "403"].includes(String(code))) return true
@@ -113,6 +114,8 @@ export function useMaturitySnapshot(householdId: string, userId?: string) {
   const scope = useContext(SnapshotContext)
   const identity = JSON.stringify([userId, householdId])
   const save = scope?.save
+  const forgetWines = scope?.forgetWines
+  const forget = useCallback((ids: string[], ticket?: number) => forgetWines?.(identity, ids, ticket), [forgetWines, identity])
   const beginRead = scope?.beginRead ?? standalone
   // The SQL decision date cannot order two requests made on the same day.
   // Stamp at dispatch, then merge by wine, so a large late page cannot undo
@@ -152,6 +155,7 @@ export function useMaturitySnapshot(householdId: string, userId?: string) {
     beginRead,
     remember,
     rememberWine,
+    forget,
     rejectRead,
     invalidate: scope?.invalidate ?? standalone,
   }
@@ -165,12 +169,19 @@ function today() {
 export function useMaturityDate() {
   const [date, setDate] = useState(today)
   useEffect(() => {
-    const update = () => setDate(today())
-    const timer = window.setInterval(update, 60_000)
+    let timer: number
+    const update = () => {
+      setDate(today())
+      window.clearTimeout(timer)
+      const now = new Date()
+      const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)
+      timer = window.setTimeout(update, Math.max(1, next - now.getTime() + 1))
+    }
+    update()
     window.addEventListener("focus", update)
     document.addEventListener("visibilitychange", update)
     return () => {
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
       window.removeEventListener("focus", update)
       document.removeEventListener("visibilitychange", update)
     }
@@ -182,15 +193,20 @@ export function useMaturityOverview(
   householdId: string, isOnline: boolean, userId?: string, stock: InventoryInputs = {},
 ) {
   const { inputs } = useMaturityWines(householdId, userId, stock, isOnline)
+  const library = useLibrary()
+  const { identity_tokens: identityTokens } = library
+  const sourcesCurrent = isOnline && library.authorizationCurrent !== false && !library.limited
+  const currentInputs = useRef({ wines: stock.wines, identityTokens })
+  currentInputs.current = { wines: stock.wines, identityTokens }
   const version = useMemo(() => stock.isLoading || [...inputs.values()].includes(null)
     ? null : JSON.stringify([...inputs]), [inputs, stock.isLoading])
-  const { cached, shared, remember, beginRead, rejectRead } = useMaturitySnapshot(householdId, userId)
+  const { cached, shared, remember, forget, beginRead, rejectRead } = useMaturitySnapshot(householdId, userId)
   const [revision, setRevision] = useState(0)
   const refresh = useCallback(() => setRevision((value) => value + 1), [])
   const date = useMaturityDate()
   const settings = useMaturityRevision()
-  const request = useMemo(() => ({ householdId, userId, isOnline, revision, date, settings, version }),
-    [householdId, userId, isOnline, revision, date, settings, version])
+  const request = useMemo(() => ({ householdId, userId, isOnline: sourcesCurrent, revision, date, settings, version }),
+    [householdId, userId, sourcesCurrent, revision, date, settings, version])
   const [resolved, setResolved] = useState<{
     request: typeof request
     rows: Map<string, MaturityOverviewItem> | null
@@ -202,37 +218,47 @@ export function useMaturityOverview(
     const ticket = beginRead()
     void getHouseholdMaturityOverview(request.householdId).then((items) => {
       if (cancelled) return
-      const rows = new Map(items.map((item) => [item.wineId, item]))
+      const { wines, identityTokens: tokens } = currentInputs.current
+      const local = new Map((wines ?? []).map(wine => [wine.id, wine]))
+      const verified = wines ? items.filter(item => {
+        const wine = local.get(item.wineId)
+        return wine && matchesDisplayedWine(wine as WineCatalogEntry, item.wineIdentity, item.wineEditToken, tokens?.[item.wineId])
+      }) : items
+      const safeIds = new Set(verified.map(item => item.wineId))
+      const mismatched = items.filter(item => !safeIds.has(item.wineId)).map(item => item.wineId)
+      if (mismatched.length) forget(mismatched, ticket)
+      const rows = new Map(verified.map((item) => [item.wineId, item]))
       setResolved({ request, rows })
-      remember(items, ticket)
+      remember(verified, ticket)
     }).catch((error: unknown) => {
       if (cancelled) return
       rejectRead(error, ticket)
       setResolved({ request, rows: null })
     })
     return () => { cancelled = true }
-  }, [request, remember, beginRead, rejectRead])
+  }, [request, remember, forget, beginRead, rejectRead])
 
   const current = resolved?.request === request ? resolved : null
   const rows = current?.rows
   const visible = useMemo(() => {
-    if (!isOnline || !current) return cached
+    if (!sourcesCurrent) return new Map([...cached].filter(([, item]) => item.offlineAllowed === true))
+    if (!current) return cached
     if (!rows) return empty
     if (!shared) return rows
     // Undated legacy SQL responses are usable online only.
     const result = new Map(cached)
     for (const [id, row] of rows) if (!row.asOfDate && !result.has(id)) result.set(id, row)
     return result
-  }, [cached, isOnline, current, rows, shared])
+  }, [cached, sourcesCurrent, current, rows, shared])
   return {
     maturityByWineId: visible,
-    loading: isOnline && current === null && !visible.size,
-    error: isOnline && current?.rows === null,
+    loading: sourcesCurrent && current === null && !visible.size,
+    error: sourcesCurrent && current?.rows === null,
     refresh,
   }
 }
 
-export type Decision = Pick<MaturityOverviewItem, "asOfDate" | "asOfYear" | "effectiveSource" |
+export type Decision = Pick<MaturityOverviewItem, "offlineAllowed" | "asOfDate" | "asOfYear" | "effectiveSource" |
   "state" | "firstTrialYear" | "bestStartYear" | "bestEndYear" | "windowConflict" | "optimumOnly">
 
 export function maturityLabel(item: Decision | undefined | null, dinner = false) {
