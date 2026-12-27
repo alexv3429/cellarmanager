@@ -56,10 +56,10 @@ select is(private.common_library_editorial_storage('fb992200-0000-4000-8000-0000
  'false','Mixed stock also satisfies service');
 select is(private.common_library_editorial_storage('fb992200-0000-4000-8000-000000000013',2100,2101,2110)#>>'{move,needed}',
  'true','Stock solely in service can still be recommended for ageing');
-update public.locations set is_active=false where id='fb992200-0000-4000-8000-000000000033';
+update public.locations set is_active=false where id in ('fb992200-0000-4000-8000-000000000031','fb992200-0000-4000-8000-000000000033');
 select is(private.common_library_editorial_storage('fb992200-0000-4000-8000-000000000013',2100,2101,2110)#>>'{move,needed}',
  'false','No move is recommended without an active compatible destination');
-update public.locations set is_active=true where id='fb992200-0000-4000-8000-000000000033';
+update public.locations set is_active=true where id in ('fb992200-0000-4000-8000-000000000031','fb992200-0000-4000-8000-000000000033');
 set local role authenticated;
 select set_config('test.exchange',(public.import_knowledge_library_document('test/corrected-producer.json','json',
  $json${"format":"cellarmanager.producer_research","schema_version":"1.1.0","dataset_version":"1.0.0",

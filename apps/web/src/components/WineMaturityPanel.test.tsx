@@ -154,6 +154,18 @@ describe("wine maturity manual window", () => {
     expect(container.querySelector(".wine-maturity__storage")?.textContent?.match(/Move 1 bottle to aging storage\./g)).toHaveLength(1)
   })
 
+  it("renders the split service and aging instruction in French", async () => {
+    const reviewed = maturity(null, false)
+    reviewed.projection = { maturity: null, storage: { purpose: "split-service-and-aging",
+      message: "Keep one assessment bottle in service and the remaining bottles in aging storage.",
+      move: { needed: false, possible: true, message: "" } } } as never
+    vi.mocked(getWineMaturity).mockResolvedValue(reviewed)
+    await act(async () => root.render(<LanguageContext.Provider value={{ language: "fr", preference: "fr", setSavedPreference: () => {},
+      t: (key, values) => translate("fr", key, values) }}><WineMaturityPanel householdId="household-1" isOnline wineId="wine-1" /></LanguageContext.Provider>))
+    expect(container.querySelector(".wine-maturity__storage")?.textContent)
+      .toContain("Conservez une bouteille de dégustation en service et les autres en cave de garde.")
+  })
+
   it("shows three required milestones without inventing a fourth date", async () => {
     vi.mocked(getWineMaturity).mockResolvedValue(maturity(null, false))
     await act(async () => root.render(<LibraryContext.Provider value={testLibrary}><WineMaturityPanel displayedWine={shownWine} canManageCellar householdId="household-1" isOnline wineId="wine-1" /></LibraryContext.Provider>))
@@ -454,6 +466,25 @@ describe("same dated decision on the wine and its placement", () => {
     expect(getWineMaturity).toHaveBeenCalledTimes(2)
     expect(placement()).toBeNull()
     expect(summary()?.textContent).toContain("At its best")
+  })
+
+  it("hides unsettled placement and ignores an older response after destination constraints change", async () => {
+    const earlier = withPlacement()
+    const delayed = Promise.withResolvers<WineMaturity>()
+    const message = "Check available locations, space and bottle format before moving."
+    const blocked = { ...withPlacement(), effectiveStorage: { ...withPlacement().effectiveStorage!, message,
+      move: { needed: false, possible: false, quantity: 1, toPurpose: "service", message } } }
+    vi.mocked(getWineMaturity).mockResolvedValueOnce(earlier).mockReturnValueOnce(delayed.promise).mockResolvedValueOnce(blocked)
+    const props = { userId: "member", householdId: "household-1", isOnline: true, wineId: "wine-1", bottleCount: 2 }
+    await act(async () => root.render(<WineMaturityPanel {...props} stockVersion="before" />))
+    expect(container.querySelector(".wine-maturity__storage")?.textContent).toContain("Synthetic placement")
+    await act(async () => root.render(<WineMaturityPanel {...props} stockVersion="pending" stockPending />))
+    expect(container.querySelector(".wine-maturity__storage")).toBeNull()
+    await act(async () => root.render(<WineMaturityPanel {...props} stockVersion="after" />))
+    expect(container.querySelector(".wine-maturity__storage")?.textContent).toContain(message)
+    await act(async () => delayed.resolve(earlier))
+    expect(container.querySelector(".wine-maturity__storage")?.textContent).toContain(message)
+    expect(container.querySelector(".wine-maturity__storage")?.textContent).not.toContain("Synthetic placement")
   })
 
   it("keeps an explicit cellar placement when no movement is suggested", async () => {

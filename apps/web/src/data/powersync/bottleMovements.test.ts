@@ -12,6 +12,7 @@ import { ownedQuantity, physicalQuantity } from "../inventoryProjection"
 import { livePairings } from "../livePairings"
 import type { PairingSuggestion } from "../winePairing"
 import { matchesReviewedInventoryRequest } from "../inventoryRecovery"
+import { placementStockUnsettled } from "../placementFreshness"
 
 // Use the production SQL, queue, projection, receipt handling and connector.
 // Only the PowerSync transaction adapter and remote RPC are simulated.
@@ -531,6 +532,8 @@ describe("sealed bottles in a local snapshot", () => {
       expect(read().holdings.map((row) => [row.location_id, row.quantity]).sort()).toEqual([["east", 5], ["west", 2]])
     }
     verify()
+    expect(placementStockUnsettled(read())).toBe(true)
+    expect(placementStockUnsettled(read("lime"))).toBe(false) // A different wine's placement must use the household snapshot.
     restart()
     verify()
     const { upload, complete } = uploader([move, exit])
@@ -556,10 +559,11 @@ describe("sealed bottles in a local snapshot", () => {
       verify()
       db.exec("update holdings set quantity=2,revision=23 where id='b'")
     }
-    if (receiptFirst) { receipts(); verify(); balances() }
-    else { balances(); verify(); receipts() }
+    if (receiptFirst) { receipts(); verify(); expect(placementStockUnsettled(read())).toBe(true); balances() }
+    else { balances(); verify(); expect(placementStockUnsettled(read())).toBe(true); receipts() }
     verify()
     expect(read().pendingOperations).toEqual([])
+    expect(placementStockUnsettled(read())).toBe(false)
   })
 
   it.each([false, true])("retains a provisional origin and every exact dependency, refusal = %s", async (refuse) => {

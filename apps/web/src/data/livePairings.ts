@@ -5,15 +5,15 @@ import type { PairingSuggestion } from "./winePairing"
 // SQL determines eligibility and rank across the complete selected stock.
 // The live local view can only REMOVE positions from that decision. Never
 // substitute another cellar or position for an out-of-date suggestion.
-export function livePairings(
-  suggestions: PairingSuggestion[],
+export function livePairings<T extends Pick<PairingSuggestion, "wineId" | "producer" | "cuvee" | "vintage" | "color" | "formatMl" | "appellation" | "area" | "locations">>(
+  suggestions: T[],
   stock: ProjectedHolding[],
   locations: ReadonlyMap<string, InventoryBrowseLocation>,
   cellarIds: string[],
 ) {
   const available = new Map<string, Map<string, ProjectedHolding>>()
   for (const holding of stock) {
-    if (holding.quantity < 1 || holding.recheck_required) continue
+    if (holding.quantity < 1 || holding.authoritative_quantity < holding.quantity || holding.recheck_required) continue
     const positions = available.get(holding.wine_id) ?? new Map<string, ProjectedHolding>()
     positions.set(holding.location_id, holding)
     available.set(holding.wine_id, positions)

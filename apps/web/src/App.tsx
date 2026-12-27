@@ -444,6 +444,7 @@ function ReadyAuthenticatedApp({
           isOnline={isOnline}
           onBack={leaveWineDetail}
           onOpenMergedWine={replaceWineDetail}
+          onOpenPairing={() => changeView("pairing")}
           returnView={wineDetailReturnView}
           userId={userId}
           wineId={route.wineId}

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   getHouseholdMaturityOverview, getWineMaturity, setWineMaturityOverride, type MaturityOverviewItem, type WineMaturity,
 } from "../data/wineMaturity"
-import { getDinnerPairings, getPairingDishProfiles } from "../data/winePairing"
+import { getDinnerPairings, getDishReferences, getPairingDishProfiles } from "../data/winePairing"
 import { LibraryProvider } from "./LibraryProvider"
 import { LibraryContext, emptyLibrary } from "./useLibrary"
 import { MaturityBadge, MaturityScope, WineMaturitySummary } from "./MaturityBadge"
@@ -20,7 +20,7 @@ vi.mock("./useCellarStock", () => ({ useCellarStock: vi.fn() }))
 vi.mock("../data/powersync/inventoryOperations", () => ({ queueRemove: vi.fn() }))
 vi.mock("../data/winePairing", async (original) => ({
   ...await original<typeof import("../data/winePairing")>(),
-  getPairingDishProfiles: vi.fn(), getDinnerPairings: vi.fn(),
+  getPairingDishProfiles: vi.fn(), getDinnerPairings: vi.fn(), getDishReferences: vi.fn(),
 }))
 vi.mock("../data/wineMaturity", async (original) => ({
   ...await original<typeof import("../data/wineMaturity")>(),
@@ -76,6 +76,7 @@ beforeEach(() => {
       revision: 1, quantity: 1, authoritative_quantity: 1 }],
     locations: [place], locationsById: new Map([[place.id, place]]),
   } as ReturnType<typeof useCellarStock>)
+  vi.mocked(getDishReferences).mockResolvedValue([])
   vi.mocked(getPairingDishProfiles).mockResolvedValue([dish])
   vi.mocked(getDinnerPairings).mockResolvedValue(pairing)
   vi.mocked(getHouseholdMaturityOverview).mockResolvedValue([young])
