@@ -7,7 +7,7 @@ import { useMemo, useState } from "react"
 
 import { matchesSearch } from "../data/searchFilters"
 import { formatWineVolume } from "../data/wineCatalog"
-import { MaturityBadge } from "./MaturityBadge"
+import { MaturityAccessNotice, MaturityBadge } from "./MaturityBadge"
 import { useMaturityOverview } from "./useMaturity"
 import { CellarPicker } from "./CellarPicker"
 import { useDinner } from "./DinnerContext"
@@ -107,6 +107,7 @@ export function MemberCellarView({ userId, householdId, isOnline, onOpenWine }: 
         </label>
       </section>
       {error ? <Notice role="alert" tone="error">{t("Unable to load cellar data:")}{t(" ")}{String(error)}</Notice> : null}
+      <MaturityAccessNotice />
       {!isOnline || adviceError ? <Notice tone="warning">{!isOnline ? t("Offline: showing synchronized cellar data. Reconnect for drinking advice.") : t("Drinking advice is temporarily unavailable. Wine details and stock remain available.")}</Notice> : null}
       <p role="status">{error ? t("Unable to read stock.") : isLoading ? t("Loading cellar…") : t("{value1} wine{value2} · {value3} bottles", { value1: formatLocalizedNumber(visible.length, language), value2: String(visible.length === 1 ? "" : "s"), value3: formatLocalizedNumber(visible.reduce((total, item) => total + item.quantity, 0), language) })}</p>
       {!error && !isLoading && !visible.length ? <p>{t("No wines match these filters.")}</p> : null}

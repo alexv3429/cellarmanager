@@ -369,7 +369,7 @@ export function PairingView({
   const profileRequest = JSON.stringify([userId, householdId, connection.epoch, attempt, pairingVersion, date, evidenceSession.epoch])
   const [loaded, setLoaded] = useState<string | null>(null)
   const [failedLoad, setFailedLoad] = useState<string | null>(null)
-  const isLoading = isOnline && loaded !== profileRequest && failedLoad !== profileRequest
+  const isLoading = evidenceAvailable && loaded !== profileRequest && failedLoad !== profileRequest
   const visibleDishes = loaded === profileRequest ? (evidenceAvailable ? dishes : dishes.filter(dish => dish.offlineAllowed === true)) : []
   const referenceRequest = JSON.stringify([profileRequest, evidenceAvailable, evidenceSession.epoch])
   const visibleReferences = evidenceAvailable && referencesLoaded === referenceRequest ? references : []
@@ -910,17 +910,20 @@ export function PairingView({
         </Notice>
       ) : null}
 
-      {isOnline && !evidenceAvailable && <Notice role="status" tone="warning">
-        {t("Documentary authorization needs to be refreshed.")}
-        <button type="button" onClick={library.refresh}>{t("Retry")}</button>
-      </Notice>}
-      {isOnline && (failed || failedLoad === profileRequest || referencesFailed === referenceRequest) &&
+      {isOnline && !evidenceAvailable && (library.limited ? (
+        <Notice role="status" tone="warning">
+          {t("Pairing temporarily unavailable. Retrying automatically.")}
+          <button type="button" onClick={library.refresh}>{t("Retry")}</button>
+          <details><summary>{t("Details")}</summary>{t("Documentary authorization needs to be refreshed.")}</details>
+        </Notice>
+      ) : <Notice role="status">{t("Checking access…")}</Notice>)}
+      {evidenceAvailable && (failed || failedLoad === profileRequest || referencesFailed === referenceRequest) &&
         <Notice role="alert" tone="error">
           {failed ? t("Unable to compare these bottles. Please try again.") : referencesFailed === referenceRequest ? t("Unable to load documented dishes.") : t("Unable to load pairing dishes")}
           <button type="button" onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</button>
         </Notice>}
 
-      {!isLoading && isOnline && failedLoad !== profileRequest && !error && visibleDishes.length === 0 ? (
+      {!isLoading && evidenceAvailable && failedLoad !== profileRequest && !error && visibleDishes.length === 0 ? (
         <Notice tone="warning">{t("Dish profiles are temporarily unavailable.")}</Notice>
       ) : null}
 

@@ -1,5 +1,21 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-28 — Incident 001: restore Phase 3 advice availability
+
+Migration 269 replaces full decision evaluation on session refresh with
+change tokens. It preserves the deployed session RPC and eight-second budget;
+apply before the new client. Authorized, identity-checked maturity pages can
+appear during retrieval; only a complete consistent snapshot is cached.
+Receipt or outbox failures retry separately from access renewal. A denial
+still clears access, and a missed authorization deadline withholds restricted
+advice. No change to inventory sync, scoring rules or publication.
+
+Regression evidence: `library_session_availability.test.sql` exercises 900
+wines, 1,400 bottles, 1,000 positions and 2,500 projections with the ordinary
+context cache populated. The fixture and meal writes roll back. Browser timings
+and limitations are recorded in the PR; local contention can affect first
+paint and full-household ranking. Not a production release authorization.
+
 ## 2026-12-22 — Phase 3 stabilization
 
 Maturity worker tests now verify the exact seeded outcomes while allowing

@@ -57,6 +57,18 @@ export function MaturityScope({ children }: { children: ReactNode }) {
   return <SnapshotContext.Provider value={value}>{children}</SnapshotContext.Provider>
 }
 
+// One explanation per list, not a technical warning on every bottle.
+export function MaturityAccessNotice() {
+  const { t } = useLanguage()
+  const { online, limited, refresh } = useLibrary()
+  if (!online || !limited) return null
+  return <details>
+    <summary>{t("Maturity guidance is temporarily unavailable.")} {t("Details")}</summary>
+    {t("Documentary authorization needs to be refreshed.")} {t("Retrying automatically")}
+    <button type="button" onClick={refresh}>{t("Retry")}</button>
+  </details>
+}
+
 // The details panel owns the RPC. The header observes the same decision,
 // including while the panel is collapsed or the phone is disconnected.
 export function WineMaturitySummary({ householdId, userId, wineId, isOnline }: {
@@ -88,13 +100,16 @@ export function MaturityBadge({ item, isOnline = true, loading, error, dinner }:
   const { language, t } = useLanguage()
   const library = useLibrary()
   const sourcesCurrent = isOnline && library.authorizationCurrent !== false && !library.limited
-  const row = loading || error || (!sourcesCurrent && (!item?.asOfDate || item.offlineAllowed !== true)) ? undefined : item
+  const row = error || (!sourcesCurrent && (!item?.asOfDate || item.offlineAllowed !== true)) ? undefined : item
   const state = row?.state ?? (row ? "unknown" : "pending")
-  const label = t(maturityLabel(row, dinner))
+  const label = t(row ? maturityLabel(row, dinner)
+    : error || library.limited ? "Guidance unavailable"
+    : loading || (isOnline && library.authorizationCurrent === false) ? "Loading guidance…"
+    : isOnline ? "Window unknown" : "Guidance pending")
   const source = maturitySourceLabel(row?.effectiveSource)
   const description = row?.state || row?.optimumOnly
     ? [source ? t(source) : "", row.firstTrialYear, `${row.bestStartYear}–${row.bestEndYear}`].filter(Boolean).join(" · ")
-    : undefined
+    : library.limited ? t("Documentary authorization needs to be refreshed.") : undefined
   return <span className={`maturity-dot maturity-dot--${state}`} title={description}
     data-source={row?.effectiveSource} data-as-of={row?.asOfDate}>
     {label}

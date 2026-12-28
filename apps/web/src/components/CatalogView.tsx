@@ -32,7 +32,7 @@ import {
   updateWineCatalog,
 } from "../data/wineCatalogMutations"
 import { maturityAssessmentReasonLabel, type MaturityState } from "../data/wineMaturity"
-import { MaturityBadge } from "./MaturityBadge"
+import { MaturityAccessNotice, MaturityBadge } from "./MaturityBadge"
 import { useMaturityOverview } from "./useMaturity"
 import { useCellarStock } from "./useCellarStock"
 import {
@@ -1040,6 +1040,7 @@ export function CatalogView({
         >{t("Clear filters")}</button>
       </section> : null}
 
+      <MaturityAccessNotice />
       {maturityError ? (
         <Notice role="alert" tone="warning">{t("Maturity guidance is temporarily unavailable.")}
           <button type="button" onClick={refresh}>{t("Retry")}</button>
@@ -1322,7 +1323,7 @@ export function CatalogView({
                   ) : (
                     <div className="catalog-wine-cuvee">
                       <span>{wine.cuvee}</span>
-                      <MaturityBadge item={maturity} isOnline={isOnline} />
+                      <MaturityBadge item={maturity} isOnline={isOnline} loading={maturityLoading} error={maturityError} />
                       {maturity?.assessmentReason ? <small>
                         {t(maturityAssessmentReasonLabel(maturity.assessmentReason))}
                       </small> : null}

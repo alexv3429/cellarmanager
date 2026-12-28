@@ -7,7 +7,7 @@ import { formatLocalizedNumber } from "../i18n/formatting"
 import { useLanguage } from "../i18n/useLanguage"
 import { CellarPicker } from "./CellarPicker"
 import { useDinner } from "./DinnerContext"
-import { MaturityBadge } from "./MaturityBadge"
+import { MaturityAccessNotice, MaturityBadge } from "./MaturityBadge"
 import { maturitySourceLabel, useMaturityOverview } from "./useMaturity"
 import { Notice } from "./Notice"
 import { useCellarStock } from "./useCellarStock"
@@ -81,6 +81,7 @@ export function MaturityTracker({ householdId, userId, canManageInventory, isOnl
 
   return <section className="maturity-tracker" aria-label={t("Maturity tracking")}>
     <CellarPicker locations={[...locationsById.values()]} onChange={() => { setSelected("all"); setLimit(20) }} />
+    <MaturityAccessNotice />
     {error ? <Notice role="alert" tone="warning">
       {t("Maturity guidance is temporarily unavailable.")} <button type="button" onClick={refresh}>{t("Retry")}</button>
     </Notice> : null}
@@ -95,7 +96,7 @@ export function MaturityTracker({ householdId, userId, canManageInventory, isOnl
           }}>
             <option value="all">{t("All maturity states")} · {number(counts.get("all") ?? 0)}</option>
             {groups.filter((group) => counts.has(group)).map((group) =>
-              <option key={group} value={group}>{t(labels[group])} · {number(counts.get(group) ?? 0)}</option>)}
+              <option key={group} value={group}>{t(group === "pending" && isOnline ? (loading ? "Loading guidance…" : "Window unknown") : labels[group])} · {number(counts.get(group) ?? 0)}</option>)}
           </select>
         </label>
         <ul className="maturity-tracker__wines">
@@ -110,7 +111,7 @@ export function MaturityTracker({ householdId, userId, canManageInventory, isOnl
               </div>
               <small>{positions.join(" · ")}</small>
               <div>
-                <MaturityBadge item={maturity} isOnline={isOnline} loading={loading} />
+                <MaturityBadge item={maturity} isOnline={isOnline} loading={loading} error={error} />
                 {maturity?.state || maturity?.optimumOnly ? <small>
                   {source ? t(source) + " · " : ""}{maturity.firstTrialYear ?? t("First tasting unknown")} / {maturity.bestStartYear}–{maturity.bestEndYear}
                 </small> : null}

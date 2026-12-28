@@ -2,15 +2,8 @@ import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } 
 import { getReceipts, prepareDocument, sendDocument, type Receipt } from "../data/libraryDeposit"
 import { acknowledgeDocument, enqueueDocuments, pendingDocuments } from "../data/libraryOutbox"
 import { libraryRpc } from "../data/libraryDirectory"
-import { SnapshotContext } from "./useMaturity"
+import { accessDenied, SnapshotContext } from "./useMaturity"
 import { emptyLibrary, LibraryContext, type LibraryState } from "./useLibrary"
-
-function denied(error: unknown) {
-  const reason = error instanceof Error && error.cause ? error.cause : error
-  const code = typeof reason === "object" && reason && "code" in reason ? reason.code : undefined
-  if (["42501", "28000", "PGRST301", "PGRST302", "PGRST303", "401", "403"].includes(String(code))) return true
-  return error instanceof Error && /access denied|permission denied|not a member|membership is required|authentication is required|jwt expired|forbidden|unauthorized/i.test(error.message)
-}
 
 // Lives above navigation, within the account, role and household boundary.
 // Keep drafts only until a durable acknowledgement. An uncertain reply can
@@ -55,6 +48,21 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
     let timer: number
     let expiryTimer: number
     let failures = 0
+    let depositTimer: number
+    let sessionRead = 0
+    let revocations = 0
+
+    function revoke() {
+      revocations++
+      sessionRead++
+      replace(emptyLibrary)
+      invalidate?.()
+      setReceipts([])
+      setAuthorizationCurrent(false)
+      setLimited(true)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(sync, 2400)
+    }
 
     function replace(next: LibraryState) {
       const prior = current.current
@@ -67,78 +75,107 @@ export function LibraryProvider({ householdId, userId, isOnline, children }: {
       setLibrary(next)
     }
 
-    async function sync() {
+    // A blocked IndexedDB open or receipt request must not hold the session
+    // lease hostage. Only an explicit access denial crosses this boundary.
+    async function deposits(attempt = 0) {
       let retry = false
+      let changed = false
+      const epoch = revocations
       try {
-        const queue = typeof indexedDB === "undefined" ? [] : await pendingDocuments(scope)
-        if (cancelled) return
-        setPending(queue.length)
-        if (!isOnline) { setAuthorizationCurrent(false); return }
-        for (const item of queue) {
-          if (cancelled) return
-          try {
-            await sendDocument(householdId, item)
-            await acknowledgeDocument(item.id)
-            if (!cancelled) setPending(n => Math.max(0, n - 1))
-          } catch (error) {
-            if (denied(error)) throw error
-            retry = true
+        try {
+          const queue = typeof indexedDB === "undefined" ? [] : await pendingDocuments(scope)
+          if (cancelled || epoch !== revocations) return
+          setPending(queue.length)
+          if (!isOnline) return
+          for (const item of queue) {
+            if (cancelled || epoch !== revocations) return
+            try {
+              await sendDocument(householdId, item)
+              changed = true
+              await acknowledgeDocument(item.id)
+              if (!cancelled) setPending(n => Math.max(0, n - 1))
+            } catch (error) {
+              if (accessDenied(error)) throw error
+              retry = true
+            }
           }
+        } catch (error) {
+          if (accessDenied(error)) throw error
+          retry = true
         }
+        if (cancelled || !isOnline || epoch !== revocations) return
+        if (changed) {
+          setAuthorizationCurrent(false)
+          void sync()
+        }
+        const list = await getReceipts(householdId)
+        if (cancelled || epoch !== revocations) return
+        if (!Array.isArray(list) || list.some(row => !row?.id || !row.created_at || !Array.isArray(row.conflicts))) throw new Error("Incomplete receipts")
+        setReceipts(list)
+      } catch (error) {
         if (cancelled) return
+        if (accessDenied(error)) revoke()
+        retry = true
+      } finally {
+        if (!cancelled && isOnline) {
+          setRetrying(retry)
+          depositTimer = window.setTimeout(() => void deposits(retry ? attempt + 1 : 0),
+            retry ? Math.min(30000, 2400 * 2 ** Math.min(4, attempt)) : 30000)
+        }
+      }
+    }
+
+    async function sync() {
+      if (!isOnline) { setAuthorizationCurrent(false); return }
+      const read = ++sessionRead
+      window.clearTimeout(timer)
+      try {
         const startedAt = performance.now()
         const update = await libraryRpc<LibraryState>("library_session", {
           p_household_id: householdId, p_since: current.current.version || null,
         })
-        if (cancelled) return
-        if (!update.version || (update.version !== current.current.version &&
-            (!update.wines || Array.isArray(update.wines) ||
+        if (cancelled || read !== sessionRead) return
+        if (typeof update?.version !== "string" || !update.version || (update.version !== current.current.version &&
+            (!update.wines || typeof update.wines !== "object" || Array.isArray(update.wines) ||
             Object.values(update.wines).some(row => !row?.version || !row.product_id || !row.traits) ||
-            (update.maturity_versions !== undefined && (Array.isArray(update.maturity_versions) ||
+            (update.maturity_versions !== undefined && (!update.maturity_versions || typeof update.maturity_versions !== "object" || Array.isArray(update.maturity_versions) ||
               Object.values(update.maturity_versions).some(value => typeof value !== "string" || !value)))))) {
           throw new Error("Incomplete library refresh")
         }
-        if (update.version !== current.current.version) replace(update)
         const deadline = typeof update.source_deadline === "string" ? Date.parse(update.source_deadline) : NaN
         const serverTime = typeof update.server_time === "string" ? Date.parse(update.server_time) : NaN
         const remaining = deadline - serverTime - (performance.now() - startedAt)
         window.clearTimeout(expiryTimer)
         if (Number.isFinite(remaining) && remaining > 0) {
+          if (update.version !== current.current.version) replace(update)
           setAuthorizationCurrent(true)
           expiryTimer = window.setTimeout(() => { setAuthorizationCurrent(false); refresh() }, Math.min(remaining, 2147483647))
-        } else setAuthorizationCurrent(false)
-        const list = await getReceipts(householdId)
-        if (cancelled) return
-        if (!Array.isArray(list) || list.some(row => !row?.id || !row.created_at || !Array.isArray(row.conflicts))) throw new Error("Incomplete receipts")
-        setReceipts(list)
-        setLimited(false)
-        setRetrying(retry)
-        if (!retry) failures = 0
-      } catch (error) {
-        if (cancelled) return
-        if (denied(error)) {
-          replace(emptyLibrary)
-          invalidate?.()
-          setReceipts([])
+        } else {
+          throw new Error("Invalid or expired library authorization")
         }
+        setLimited(false)
+        failures = 0
+      } catch (error) {
+        if (cancelled || read !== sessionRead) return
+        if (accessDenied(error)) { revoke(); return }
         setAuthorizationCurrent(false)
-        setRetrying(true)
         setLimited(true)
-        retry = true
+        failures++
       } finally {
-        if (!cancelled && isOnline) {
-          if (retry) failures++
-          timer = window.setTimeout(sync, retry ? Math.min(30000, 1200 * 2 ** Math.min(5, failures)) : 30000)
+        if (!cancelled && read === sessionRead) {
+          timer = window.setTimeout(sync, failures ? Math.min(30000, 1200 * 2 ** Math.min(5, failures)) : 30000)
         }
       }
     }
     function resume() { setAuthorizationCurrent(false); refresh() }
     function visible() { if (document.visibilityState === "visible") resume() }
     void sync()
+    void deposits()
     window.addEventListener("focus", resume)
     document.addEventListener("visibilitychange", visible)
     return () => {
       cancelled = true
+      window.clearTimeout(depositTimer)
       window.clearTimeout(timer)
       window.clearTimeout(expiryTimer)
       window.removeEventListener("focus", resume)

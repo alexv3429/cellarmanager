@@ -1117,7 +1117,7 @@ it("purges unlicensed profile descriptions on authorization loss and refreshes t
   const lib = { ...emptyLibrary, version: "library-v1", receipts: [], pending: 0, limited: false,
     retrying: false, failed: false, deposit: async () => {}, refresh: () => {} }
   const target = document.createElement("div"); const root = createRoot(target)
-  const show = (authorized: boolean) => act(async () => root.render(<LibraryContext.Provider value={{ ...lib, authorizationCurrent: authorized }}>
+  const show = (authorized: boolean, limited = false) => act(async () => root.render(<LibraryContext.Provider value={{ ...lib, authorizationCurrent: authorized, limited }}>
     <MaturityScope><DinnerProvider householdId="h" userId="u"><PairingView householdId="h" userId="u" active isOnline
       canManageInventory={false} onOpenWine={vi.fn()} /></DinnerProvider></MaturityScope></LibraryContext.Provider>))
   try {
@@ -1127,6 +1127,11 @@ it("purges unlicensed profile descriptions on authorization loss and refreshes t
     expect(target.textContent).toContain("Restricted model")
     await show(false)
     expect(target.textContent).not.toContain("Restricted model")
+    expect(target.textContent).toContain("Checking access…")
+    expect(target.textContent).not.toContain("Loading reviewed dish profiles")
+    await show(false, true)
+    expect(target.textContent).toContain("Pairing temporarily unavailable")
+    expect(target.textContent).not.toContain("Loading reviewed dish profiles")
     expect(target.textContent).toContain("Tomato pasta")
     await show(true)
     expect(getPairingDishProfiles).toHaveBeenCalledTimes(2)
