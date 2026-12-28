@@ -239,7 +239,7 @@ end $$;
 -- Keep the household-owned colour and sweetness logic for every bottle;
 -- skip only the search for a documentary product when none can match.
 do $patch$
-declare original text; body text;
+declare original text; body text; reader regprocedure;
 begin
   original:=pg_get_functiondef('private.library_wine_traits(uuid)'::regprocedure);
   body:=replace(original,'product:=private.library_linked_product(w.id);',
@@ -248,11 +248,36 @@ begin
   execute replace(body,'library_wine_traits(p_wine_id uuid)','library_wine_traits(p_wine_id uuid, candidate boolean)');
   revoke all on function private.library_wine_traits(uuid,boolean) from public,anon,authenticated,powersync_role,service_role;
 
-  original:=pg_get_functiondef('public.get_dinner_pairing_suggestions(uuid,text,jsonb,text[],text,uuid[],integer)'::regprocedure);
-  body:=replace(original,'private.library_wine_traits(w.id) characteristics',
-    'private.library_wine_traits(w.id,w.id in (select private.library_candidate_wines(p_household_id))) characteristics');
-  if body=original then raise exception 'Unexpected pairing reader'; end if;
-  execute body;
+  -- A nested loop can otherwise repeat provenance validation on the inner
+  -- relation for every stock row, especially immediately after a large load.
+  -- Scope first, then check each profile once under the same statement snapshot.
+  foreach reader in array array[
+    'public.get_dinner_pairing_suggestions(uuid,text,jsonb,text[],text,uuid[],integer)'::regprocedure,
+    'public.get_dinner_pairing_with_origin(uuid,text,jsonb,text[],text,uuid[],integer,uuid)'::regprocedure
+  ] loop
+    original:=pg_get_functiondef(reader);
+    body:=replace(original,'private.library_wine_traits(w.id) characteristics',
+      'private.library_wine_traits(w.id,w.id in (select private.library_candidate_wines(p_household_id))) characteristics');
+    body:=replace(body,'), profiles as materialized (',
+      $new$), scoped_profiles as materialized (
+      select p.id,p.wine_id,p.input_fingerprint,p.specificity,p.confidence,p.recommendation
+      from public.wine_enrichment_projections p
+      where p.household_id = p_household_id and p.wine_id in (select wine_id from stock)
+        and p.knowledge_version_id = v_version_id and p.projection_type = 'pairing'
+        and p.context_key = 'wine-profile' and p.status = 'current'
+    ), checked_profiles as materialized (
+      select * from scoped_profiles p where private.pairing_profile_applicable(p.id)
+    ), profiles as materialized ($new$);
+    body:=replace(body,$old$left join public.wine_enrichment_projections p on p.household_id = p_household_id and p.wine_id = w.id
+        and p.knowledge_version_id = v_version_id and p.projection_type = 'pairing'
+        and p.context_key = 'wine-profile' and p.status = 'current' and private.pairing_profile_applicable(p.id)$old$,
+      'left join checked_profiles p on p.wine_id = w.id');
+    if strpos(body,'left join checked_profiles p')=0 or strpos(body,'checked_profiles as materialized')=0
+       or strpos(body,'private.library_candidate_wines(p_household_id)')=0 then
+      raise exception 'Unexpected pairing reader: %',reader;
+    end if;
+    execute body;
+  end loop;
 end $patch$;
 create or replace function private.library_wine_traits(p_wine_id uuid)
 returns jsonb language sql stable set search_path='' as $$

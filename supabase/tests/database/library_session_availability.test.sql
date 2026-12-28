@@ -173,6 +173,16 @@ begin
   if coalesce(jsonb_array_length(s->'suggestions'),0)<1 then raise exception 'No eligible bottles'; end if;
 end $$;
 
+do $$
+declare h uuid:=pg_temp.ref(10); t timestamptz:=clock_timestamp(); s jsonb;
+begin
+  s:=public.get_dinner_pairing_with_origin(h,'mushroom-risotto',null,null,null,null,3,null);
+  raise notice 'Ranking with generation: % ms',round(1000*extract(epoch from clock_timestamp()-t),1);
+  if coalesce(jsonb_array_length(s->'suggestions'),0)<1 or s->>'advice_generation' is null then
+    raise exception 'Missing current ranking or generation';
+  end if;
+end $$;
+
 reset role;
 select pass('Member receives checked advice, short refresh and eligible wines within the RPC budget');
 update public.wine_enrichment_projections set confidence=0.73
