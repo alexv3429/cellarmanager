@@ -190,6 +190,9 @@ do $patch$
 declare reader regprocedure; def text; query text;
 begin
   foreach reader in array array[
+    'private.library_profile_inventory(uuid,jsonb,jsonb)'::regprocedure,
+    'private.library_words(text)'::regprocedure,
+    'private.library_scoring_traits(jsonb,jsonb,jsonb)'::regprocedure,
     'private.wine_identity_snapshot(public.wines)'::regprocedure,
     'private.common_library_wine_input(public.wines)'::regprocedure,
     'private.canonical_enrichment_wine_color(text)'::regprocedure,

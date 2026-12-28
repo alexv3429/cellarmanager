@@ -115,6 +115,14 @@ set local role authenticated;
 do $$begin perform pg_temp.deposit(pg_temp.document('tasting',750,2023,2025,2031));end$$;
 reset role;
 
+-- These rows are uncommitted and therefore invisible to autoanalyze.
+-- Collect ordinary planner statistics as on a populated installation.
+analyze public.wines, public.holdings, public.locations, public.cellars,
+  public.wine_enrichment_projections, public.wine_enrichment_projection_profiles,
+  public.wine_enrichment_projection_evidence, private.maturity_projection_inputs,
+  private.pairing_profile_sources, public.enrichment_profiles, public.enrichment_profile_evidence,
+  public.enrichment_place_profiles, public.enrichment_place_aliases;
+
 -- Populate the existing derived cache as its normal background job does.
 -- This is NOT a cache of the session, a decision, a dish or an RPC result.
 do $$
@@ -125,6 +133,7 @@ begin
       where household_id=pg_temp.ref(10))=900;
   end loop;
 end $$;
+analyze private.common_library_wine_cache;
 select is((select count(*) from private.common_library_wine_cache where household_id=pg_temp.ref(10)),900::bigint,'Fixture context cache populated');
 select is((select sum(quantity) from public.holdings where household_id=pg_temp.ref(10)),1400::bigint,'Representative cellar stock');
 select is((select count(*) from public.wine_enrichment_projections where household_id=pg_temp.ref(10)),2500::bigint,'Full set of projections');
