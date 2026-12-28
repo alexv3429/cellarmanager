@@ -16,6 +16,13 @@ context cache populated. The fixture and meal writes roll back. Browser timings
 and limitations are recorded in the PR; local contention can affect first
 paint and full-household ranking. Not a production release authorization.
 
+**Incident 001 follow-up — Gate 1 maturity badges.** A checked page now
+invalidates cached advice for a mismatched identity immediately, without
+waiting for the last page. If retrieval fails, that wine stays pending until
+fresh advice arrives. `MaturitySession.test.tsx` reproduces the stale badge
+and checks retries, offline display, late responses, unrelated wines and
+newer decisions. No database or inventory change.
+
 ## 2026-12-22 — Phase 3 stabilization
 
 Maturity worker tests now verify the exact seeded outcomes while allowing

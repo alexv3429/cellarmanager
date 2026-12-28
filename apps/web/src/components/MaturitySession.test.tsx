@@ -336,6 +336,57 @@ describe("maturity session boundaries", () => {
     expect(target.querySelector(".wine-maturity-summary .maturity-dot--hold")).toBeTruthy()
   })
 
+  it("evicts a mismatched decision on the first page, even if a later page fails", async () => {
+    vi.useFakeTimers()
+    try {
+      await list(bottle, false)
+      await act(async () => session.remember([ready, { ...ready, wineId: other.id }], session.beginRead()))
+      const olderRead = session.beginRead()
+      const remaining = Promise.withResolvers<MaturityOverviewItem[]>()
+      const retry = Promise.withResolvers<MaturityOverviewItem[]>()
+      const load = vi.mocked(getHouseholdMaturityOverview)
+      load.mockImplementationOnce((_household, _client, progress) => {
+        progress!.show([{ ...withIdentity(young, bottle), wineEditToken: "changed" }])
+        return remaining.promise
+      }).mockReturnValueOnce(retry.promise)
+      const expectInvalidated = () => {
+        expect(target.querySelector('[data-wine="pebble"] .maturity-dot--pending')).toBeTruthy()
+        expect(target.querySelector(".wine-maturity-summary time")).toBeNull()
+        expect(session.cached.get(other.id)).toMatchObject({ state: "ready" })
+      }
+
+      await list(bottle, true)
+      expectInvalidated()
+      expect(target.querySelector('[data-wine="sand"] .maturity-dot--ready')).toBeTruthy()
+      await act(async () => remaining.reject(new TypeError("Connection lost")))
+      await act(async () => session.rememberWine(ready, olderRead))
+      expectInvalidated()
+      await act(async () => vi.advanceTimersByTimeAsync(10_000))
+      expect(load).toHaveBeenCalledTimes(2)
+      expectInvalidated()
+      await list(bottle, false)
+      await act(async () => retry.resolve([withIdentity(ready, bottle)]))
+      expectInvalidated()
+      expect(target.querySelector('[data-wine="sand"] .maturity-dot--ready')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps a newer decision when an old overview reports a mismatched identity", async () => {
+    const remaining = Promise.withResolvers<MaturityOverviewItem[]>()
+    vi.mocked(getHouseholdMaturityOverview).mockReturnValueOnce(remaining.promise)
+    await list(bottle, true)
+    await act(async () => session.rememberWine(withIdentity(ready, bottle)))
+    const mismatch = withIdentity(young, { ...bottle, vintage: bottle.vintage + 1 })
+    const progress = vi.mocked(getHouseholdMaturityOverview).mock.calls[0][2]!
+    await act(async () => progress.show([mismatch]))
+    expect(target.querySelector('[data-wine="pebble"] .maturity-dot--ready')).toBeTruthy()
+    await act(async () => remaining.resolve([mismatch]))
+    await list(bottle, false)
+    expect(target.querySelector('[data-wine="pebble"] .maturity-dot--ready')).toBeTruthy()
+  })
+
   it("withholds a server edition that arrives before the synchronized local label", async () => {
     await list(bottle, false)
     await act(async () => session.remember([ready, { ...ready, wineId: other.id }], session.beginRead()))
