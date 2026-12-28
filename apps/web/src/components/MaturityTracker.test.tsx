@@ -47,7 +47,7 @@ it("tracks only positive projected stock in selected cellars, groups positions, 
     expect(rows[0].textContent).toContain("stone · A4 × 3")
     expect(rows[0].textContent).toContain("At its best")
     expect(rows[0].textContent).toContain("Manual window · 2030 / 2031–2035")
-    expect(rows[1].textContent).toContain("Guidance pending")
+    expect(rows[1].textContent).toContain("Window unknown")
     expect(target.textContent).not.toContain("private")
     expect(target.textContent).not.toContain("B1")
     expect(target.textContent).not.toContain("empty")

@@ -6,7 +6,7 @@ import { MovementLinks, MovementSheet, PositionActions, type MovementIntent } fr
 import { StockBreakdown } from "./StockBreakdown"
 import { ownedQuantity } from "../data/inventoryProjection"
 import { useCellarStock, type InventoryLocationRow } from "./useCellarStock"
-import { MaturityBadge } from "./MaturityBadge"
+import { MaturityAccessNotice, MaturityBadge } from "./MaturityBadge"
 import { useMaturityOverview } from "./useMaturity"
 import {
   type FormEvent,
@@ -858,6 +858,7 @@ export function HoldingsView({
       </div>
       {pendingOperations.length > 0 && !(showOpening && pendingOperations.length === 1 && pendingOperations[0].id === lastOpening.id) && <small role="status">{pendingOperations.length === 1 ? t("inventory.pendingOperationOne")
           : t("inventory.pendingOperationsMany", { count: formatLocalizedNumber(pendingOperations.length, language) })}</small>}
+      <MaturityAccessNotice />
       {maturityError && isOnline && <button type="button" className="dinner-retry" onClick={refresh}>{t("Retry drinking advice")}</button>}
       {showOpening && <aside className="last-opening" role="status">
         <small>{t("Last removal")}</small>

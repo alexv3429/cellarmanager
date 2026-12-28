@@ -678,6 +678,19 @@ describe("shared dated drinking decisions", () => {
     await expect(getHouseholdMaturityOverview("family", { rpc })).rejects.toThrow("Invalid maturity response")
   })
 
+  it("shows a verified first page while the rest is in flight, but never accepts a mixed snapshot", async () => {
+    const next = Promise.withResolvers<unknown>()
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ data: { ...page(["blue"], "after1"), page_cursors: ["after1"] }, error: null })
+      .mockReturnValueOnce(next.promise)
+    const show = vi.fn()
+    const result = getHouseholdMaturityOverview("family", { rpc }, { show, cancelled: () => false })
+    await vi.waitFor(() => expect(show).toHaveBeenCalledWith([expect.objectContaining({ wineId: "blue" })]))
+    next.resolve({ data: { ...page(["ruby", "red"]), snapshot_version: "changed" }, error: null })
+    await expect(result).rejects.toThrow("changed or incomplete snapshot")
+    expect(show).toHaveBeenCalledTimes(1)
+  })
+
   it("rejects a truncated full response and any decision from a different wine or source", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: page(["alpha", "gamma"]), error: null })
     await expect(getHouseholdMaturityOverview("family", { rpc })).rejects.toThrow("incomplete snapshot")

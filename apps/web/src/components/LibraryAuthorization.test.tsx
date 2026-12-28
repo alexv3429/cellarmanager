@@ -47,6 +47,63 @@ it("withholds protected source labels at their known deadline and on a failed re
   } finally { await act(async () => root.unmount()) }
 })
 
+it.each(["blocked queue", "failed queue", "failed receipts", "blocked receipts", "denied receipts"])(
+  "isolates %s while respecting explicit revocation", async fault => {
+    vi.useFakeTimers()
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+    vi.stubGlobal("indexedDB", {})
+    const stalled = new Promise<never>(() => {})
+    vi.mocked(pendingDocuments).mockResolvedValue([])
+    vi.mocked(getReceipts).mockResolvedValue([])
+    if (fault === "blocked queue") vi.mocked(pendingDocuments).mockReturnValue(stalled)
+    if (fault === "failed queue") vi.mocked(pendingDocuments).mockRejectedValue(new Error("Local storage unavailable"))
+    if (fault === "failed receipts") vi.mocked(getReceipts).mockRejectedValue(new Error("Temporary outage"))
+    if (fault === "blocked receipts") vi.mocked(getReceipts).mockReturnValue(stalled)
+    if (fault === "denied receipts") vi.mocked(getReceipts).mockRejectedValue(new Error("Denied", { cause: { code: "42501" } }))
+    const lease = { server_time: "2031-02-01T10:00:00Z", source_deadline: "2031-02-01T11:00:00Z" }
+    vi.mocked(libraryRpc).mockResolvedValueOnce({ ...lease, version: "v1", wines: {} })
+      .mockResolvedValue({ ...lease, version: "v1" })
+    const target = document.createElement("div")
+    const root = createRoot(target)
+    try {
+      await act(async () => root.render(<LibraryProvider householdId="h" userId="u" isOnline>
+        <AuthorizationProbe />
+      </LibraryProvider>))
+      const state = () => target.querySelector("output")?.textContent
+      expect(state()).toBe(fault === "denied receipts" ? "withheld" : "current")
+      if (fault === "denied receipts") return
+      await act(async () => vi.advanceTimersByTimeAsync(30001))
+      expect(state()).toBe("current")
+      expect(libraryRpc).toHaveBeenCalledTimes(2)
+      expect(libraryRpc).toHaveBeenLastCalledWith("library_session", { p_since: "v1", p_household_id: "h" })
+    } finally { await act(async () => root.unmount()) }
+  },
+)
+
+it("does not adopt an expired payload and recovers automatically without sending its version", async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.mocked(getReceipts).mockResolvedValue([])
+  const server_time = "2031-02-01T10:00:00Z"
+  vi.mocked(libraryRpc)
+    .mockResolvedValueOnce({ version: "expired", wines: {}, server_time, source_deadline: server_time })
+    .mockRejectedValueOnce(new Error("Temporary session outage"))
+    .mockResolvedValueOnce({ version: "current", wines: {}, server_time, source_deadline: "2031-02-01T11:00:00Z" })
+  const target = document.createElement("div")
+  const root = createRoot(target)
+  try {
+    await act(async () => root.render(<LibraryProvider householdId="h" userId="u" isOnline>
+      <AuthorizationProbe />
+    </LibraryProvider>))
+    expect(target.querySelector("output")?.textContent).toBe("withheld")
+    await act(async () => vi.advanceTimersByTimeAsync(2400))
+    expect(target.querySelector("output")?.textContent).toBe("withheld")
+    await act(async () => vi.advanceTimersByTimeAsync(4800))
+    expect(libraryRpc).toHaveBeenLastCalledWith("library_session", { p_since: null, p_household_id: "h" })
+    expect(target.querySelector("output")?.textContent).toBe("current")
+  } finally { await act(async () => root.unmount()) }
+})
+
 it("does not extend authorization when a refresh remains pending past the prior deadline", async () => {
   vi.useFakeTimers()
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)

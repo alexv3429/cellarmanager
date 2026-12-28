@@ -210,13 +210,15 @@ export function useMaturityOverview(
   const [resolved, setResolved] = useState<{
     request: typeof request
     rows: Map<string, MaturityOverviewItem> | null
+    partialTicket?: number
   } | null>(null)
 
   useEffect(() => {
     if (!request.isOnline || request.version === null) return
     let cancelled = false
     const ticket = beginRead()
-    void getHouseholdMaturityOverview(request.householdId).then((items) => {
+    let retry: number | undefined
+    function receive(items: MaturityOverviewItem[], partial = false) {
       if (cancelled) return
       const { wines, identityTokens: tokens } = currentInputs.current
       const local = new Map((wines ?? []).map(wine => [wine.id, wine]))
@@ -226,20 +228,25 @@ export function useMaturityOverview(
       }) : items
       const safeIds = new Set(verified.map(item => item.wineId))
       const mismatched = items.filter(item => !safeIds.has(item.wineId)).map(item => item.wineId)
-      if (mismatched.length) forget(mismatched, ticket)
+      if (!partial && mismatched.length) forget(mismatched, ticket)
       const rows = new Map(verified.map((item) => [item.wineId, item]))
-      setResolved({ request, rows })
-      remember(verified, ticket)
-    }).catch((error: unknown) => {
+      setResolved({ request, rows, partialTicket: partial ? ticket : undefined })
+      if (!partial) remember(verified, ticket)
+    }
+    void getHouseholdMaturityOverview(request.householdId, undefined, {
+      cancelled: () => cancelled, show: items => receive(items, true),
+    }).then(items => receive(items)).catch((error: unknown) => {
       if (cancelled) return
       rejectRead(error, ticket)
       setResolved({ request, rows: null })
+      if (!accessDenied(error)) retry = window.setTimeout(refresh, 10000)
     })
-    return () => { cancelled = true }
-  }, [request, remember, forget, beginRead, rejectRead])
+    return () => { cancelled = true; window.clearTimeout(retry) }
+  }, [request, remember, forget, beginRead, rejectRead, refresh])
 
   const current = resolved?.request === request ? resolved : null
   const rows = current?.rows
+  const fence = useContext(SnapshotContext)?.snapshot
   const visible = useMemo(() => {
     if (!sourcesCurrent) return new Map([...cached].filter(([, item]) => item.offlineAllowed === true))
     if (!current) return cached
@@ -247,12 +254,17 @@ export function useMaturityOverview(
     if (!shared) return rows
     // Undated legacy SQL responses are usable online only.
     const result = new Map(cached)
-    for (const [id, row] of rows) if (!row.asOfDate && !result.has(id)) result.set(id, row)
+    for (const [id, row] of rows) {
+      if (!row.asOfDate && !result.has(id)) result.set(id, row)
+      if (current.partialTicket && current.partialTicket > (fence?.barrier ?? 0) &&
+          current.partialTicket > (fence?.reads.get(id) ?? 0) &&
+          (cached.get(id)?.asOfDate ?? "") <= (row.asOfDate ?? "")) result.set(id, row)
+    }
     return result
-  }, [cached, sourcesCurrent, current, rows, shared])
+  }, [cached, sourcesCurrent, current, rows, shared, fence])
   return {
     maturityByWineId: visible,
-    loading: sourcesCurrent && current === null && !visible.size,
+    loading: sourcesCurrent && (current === null || current.partialTicket !== undefined),
     error: sourcesCurrent && current?.rows === null,
     refresh,
   }

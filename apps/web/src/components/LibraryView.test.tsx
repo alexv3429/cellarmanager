@@ -26,7 +26,8 @@ const receipt: Receipt = { id: "doc", title, filename: "file.json", created_at: 
   status: "shared", conflicts: [opinion], issue: null }
 const invalid: Receipt = { ...receipt, id: "bad", status: "invalid", filename: "secret-id.json",
   shared_count: 0, conflicts: [], issue: { open: true, aside: false, code: "missing_source", subject: "Cuvée E" } }
-const session = { version: "one", wines: { a: { product_id: "1", version: "active", traits: { color: "red" } } } }
+const lease = { server_time: "2030-01-01T10:00:00Z", source_deadline: "2030-01-01T11:00:00Z" }
+const session = { ...lease, version: "one", wines: { a: { product_id: "1", version: "active", traits: { color: "red" } } } }
 let host: HTMLDivElement
 let root: Root
 function response(data: unknown, error: unknown = null) {
@@ -202,7 +203,7 @@ describe("Documentary research and private stock", () => {
       resume = () => resolve({ data: { ...session, version: "delayed" }, error: null })
     }) as unknown as ReturnType<typeof supabase.rpc>)
     await focus()
-    rpc.mockImplementationOnce(() => response({ version: "withdrawn", wines: {} }))
+    rpc.mockImplementationOnce(() => response({ ...lease, version: "withdrawn", wines: {} }))
     await focus()
     await act(async () => resume())
     expect(host.querySelector("output")!.value).toBe("empty")

@@ -37,8 +37,11 @@ export interface LibraryLink {
   traits: WineTraits
 }
 
+let client: Promise<typeof import("./supabase")> | undefined
+
 export async function libraryRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  const { supabase } = await import("./supabase")
+  client ??= import("./supabase").catch(error => { client = undefined; throw error })
+  const { supabase } = await client
   const { data, error } = await supabase.rpc(name, args)
   if (error || data == null) throw new Error("Library unavailable", { cause: error })
   return data as T

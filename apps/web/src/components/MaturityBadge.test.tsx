@@ -140,7 +140,7 @@ it("withholds source-dependent maturity during an authorization outage and dates
   await act(async () => root.render(<LibraryContext.Provider value={library}>
     <MaturityBadge item={{ ...decision, offlineAllowed: false }} isOnline />
   </LibraryContext.Provider>))
-  expect(container.textContent).toContain("Guidance pending")
+  expect(container.textContent).toContain("Guidance unavailable")
   await act(async () => root.render(<LibraryContext.Provider value={library}>
     <MaturityBadge item={decision} isOnline />
   </LibraryContext.Provider>))

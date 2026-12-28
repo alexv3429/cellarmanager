@@ -905,6 +905,7 @@ async function rpcResult(
 export async function getHouseholdMaturityOverview(
   householdId: string,
   rpcClient?: RpcClient,
+  progress?: { cancelled: () => boolean; show: (rows: MaturityOverviewItem[]) => void },
 ): Promise<MaturityOverviewItem[]> {
   const items: MaturityOverviewItem[] = []
   const seenWines = new Set<string>()
@@ -971,6 +972,10 @@ export async function getHouseholdMaturityOverview(
     // Bound parallelism: the server supplies a stable page manifest and each
     // request still enforces the household's normal authorisation.
     for (let offset = 0; offset < pageCursors.length; offset += 4) {
+      if (progress?.cancelled()) throw new Error("Maturity request superseded")
+      // Only expose complete, manifest-checked pages. The consumer keeps them
+      // request-local until the whole snapshot has passed the final count.
+      if (snapshot && items.length < snapshot.total) progress?.show([...items])
       const slice = pageCursors.slice(offset, offset + 4)
       const pages = await Promise.all(slice.map(async (after) => record(await rpcResult(
         "get_household_maturity_overview_page",
