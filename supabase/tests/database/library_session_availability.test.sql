@@ -22,12 +22,111 @@ insert into public.cellars(id,household_id,name)
 insert into public.locations(id,household_id,cellar_id,code,storage_purpose)
  select pg_temp.ref(n+100),pg_temp.ref(10),pg_temp.ref(21+(n-1)%5),'A'||n,'mixed' from generate_series(1,100) n;
 
+-- Keep this data independent of the importer's choices: some holdings have
+-- explicit product links, others have only their labels, and most have no file.
+create temporary table labels as
+select n,(n-1)/10+1 estate,
+  coalesce((array['Cedar Estate 01','Blue Crossing','Eastwater','Flint Acres',
+    'Moonrise Bend','High Lantern','Winding Oak','Pine Cottage','Cloud Brook',
+    'Hillside Row','Thistle Garden','Chalk Stream','Silver Hollow','Dawn Ridge'])[(n-1)/10+1],
+    'Cedar Estate '||lpad(((n-1)/10+1)::text,2,'0')) producer,
+  case when n<=140 then (array['Parcel 001','Breeze','Willow','Apricot','Riverbank',
+    'Stone Gate','Copper','Sunbeam','Equinox','Pavilion'])[(n-1)%10+1]
+    else 'Parcel '||lpad(n::text,3,'0') end cuvee,
+  2016+n%8 vintage,case when n%2=0 then 'red' else 'white' end color,
+  case when n%2=0 then 'Monthelie' else 'Vire-Clesse' end appellation
+from generate_series(1,900) n;
+
+-- Distinct receipts for existence and editorial guidance. Exercise both
+-- inherited shared exchanges and recipient-scoped documentary grants.
+create temporary table dossiers as
+with parcels as (
+  select *, 'plot-'||n product_key, 'https://example.invalid/estate-'||estate||'/' base_url
+  from labels where estate<=14
+)
+select estate,jsonb_build_object(
+  'format','cellarmanager.producer_research','schema_version',case when estate<=4 then '1.2.0' else '1.1.0' end,
+  'dataset_version','1.0.0','generated_on','2026-12-01','language','en',
+  'status','draft_for_curator_review','scope','producer_independent_of_any_household',
+  'producer',jsonb_build_object('id','estate-'||estate,'name',producer,'aliases','[]'::jsonb,
+    'country','France','region','Bourgogne','source_ids','["catalog"]'::jsonb),
+  'cuvees',jsonb_agg(jsonb_build_object(
+    'id',product_key,'name',cuvee,'aliases',jsonb_build_array('Block '||n),'appellation',appellation,
+    'region','Bourgogne','color',color,'identity_status','research_candidate_not_reviewed',
+    'name_history','[]'::jsonb,'source_ids','["catalog"]'::jsonb,
+    'vintage_existence_policy','never_infer_from_vintage_effect_or_name_history')
+    || case when estate<=4 then jsonb_build_object('traits',jsonb_build_object(
+      'sweetness',case when n%3=0 then 'off-dry' else 'dry' end)) else '{}'::jsonb end order by n),
+  'vintage_effects','[]'::jsonb,
+  'exact_release_calibrations',jsonb_agg(jsonb_build_object(
+    'cuvee_id',product_key,'vintage',vintage,'format_ml',750,
+    'release_existence',jsonb_build_object('status','confirmed_by_named_vintage_source',
+      'source_ids','["catalog"]'::jsonb,'source_urls',jsonb_build_array(base_url||'catalog')),
+    'proposal',jsonb_build_object('first_trial_year',vintage+6,'best_start_year',vintage+8,'best_end_year',vintage+14,
+      'date_origin','curator_model_estimate_not_source_fact','confidence','medium',
+      'rationale','Synthetic dated comparison for the selected bottle only.',
+      'supporting_source_ids','["tasting"]'::jsonb,'supporting_source_urls',jsonb_build_array(base_url||'tasting'),
+      'review_status','candidate_not_approved',
+      'milestone_support','{"first_trial_year":"Opening","best_start_year":"Balance","best_end_year":"Preservation"}'::jsonb)) order by n),
+  'structure_profiles',jsonb_agg(jsonb_build_object(
+    'cuvee_id',product_key,'scope','cuvee_general_not_exact_release','color',color,
+    'values_are','structural_inference_not_direct_tasting_not_measured_chemistry','confidence','medium',
+    'traits_0_to_5',jsonb_build_object('body',2+n%3,'acidity',3,'tannin',n%2,'sweetness',0,'alcohol',3,
+      'freshness',3,'savoury',2,'concentration',3),
+    'aroma_families','[]'::jsonb,'source_ids','["tasting"]'::jsonb) order by n),
+  'sources',(select jsonb_agg(jsonb_build_object(
+    'id',i,'url',base_url||i,'title','Test '||i,'type','producer','checked_on','2026-11-30',
+    'reuse','{"status":"rights_not_reviewed","store_raw_content":false,"pointer_candidate_only":true,
+      "normalized_claim_publication":"requires_curator_and_rights_review"}'::jsonb) order by i)
+    from unnest(array['catalog','tasting']) i),
+  'import_policy','{"canonical_source_of_truth":"cellarmanager_postgresql","review_required":true,
+    "no_direct_household_inventory_write":true,"no_direct_production_publication":true,
+    "release_existence":"never_generate_releases_by_cartesian_product_of_cuvees_and_vintages",
+    "unknown_dates":"omit_dates_entirely_rather_than_synthesize_when_uncorroborated"}'::jsonb
+) doc from parcels group by estate,producer,base_url;
+grant select on dossiers to authenticated;
+
+-- The ordinary member below is not the curator who shares the exchanges.
+insert into auth.users(id,email) values (pg_temp.ref(2),'orchard-editor@example.test');
+insert into public.enrichment_curator_eligibilities(user_id,display_name,profile_scopes,rationale,granted_by)
+ values(pg_temp.ref(2),'Synthetic curator',array['drinking-window'],'Synthetic release evidence.','database-test');
+set local request.jwt.claim.sub='c1010000-0000-4000-8000-000000000002';
+set local role authenticated;
+do $$
+declare exchanges uuid[];
+begin
+  select array_agg((public.import_drinking_window_profile_exchange(doc)->>'id')::uuid order by estate)
+    into exchanges from dossiers where estate>4;
+  perform public.share_owned_editorial_profiles(exchanges,true);
+end$$;
+reset role;
+do $$
+begin
+  perform private.allow_library_document(doc,pg_temp.ref(10),array['identity','window','traits','fact'],
+    (select jsonb_object_agg(s->>'id',s->>'url') from jsonb_array_elements(doc->'sources') s),
+    'Isolated test only. Source pointers and intended circle verified independently.')
+  from dossiers where estate<=4;
+end$$;
+set local request.jwt.claim.sub='c1010000-0000-4000-8000-000000000001';
+set local role authenticated;
+do $$
+begin
+  perform public.deposit_library_document(pg_temp.ref(10),'estate-'||estate||'.json',doc)
+  from dossiers where estate<=4;
+end$$;
+reset role;
+select ok((select count(distinct producer_id)=4 and count(distinct product_id)=40 and count(distinct vintage)=8
+  and count(distinct release_id)=40 and bool_and(sources#>>'{0,id}'='tasting')
+  from private.library_admitted_claims(pg_temp.ref(10)) where kind='window'),
+  'Each documented release retains its own editorial evidence across eight vintages');
+
 -- Real geographical ancestors and place aliases exercise both signature branches.
-insert into public.wines(id,household_id,producer,cuvee,vintage,color,format_ml,area,appellation)
- select pg_temp.ref(1000+n),pg_temp.ref(10),'Cedar Estate '||lpad(((n-1)/10+1)::text,2,'0'),
-   'Parcel '||lpad(n::text,3,'0'),2016+n%8,case when n%2=0 then 'red' else 'white' end,
-   750,'Bourgogne',case when n%2=0 then 'Monthelie' else 'Vire-Clesse' end
- from generate_series(1,900) n;
+insert into public.wines(id,household_id,producer,cuvee,vintage,color,format_ml,area,appellation,
+  wine_reference_type,wine_reference_id)
+ select pg_temp.ref(1000+n),pg_temp.ref(10),producer,cuvee,vintage,color,750,'Bourgogne',appellation,
+   case when canonical_id is not null then 'product' end,canonical_id
+ from labels left join private.common_library_profile_canonical_intake
+   on identity_kind='product' and profile_key='plot-'||n and estate between 5 and 9;
 insert into public.holdings(household_id,wine_id,location_id,quantity)
  select pg_temp.ref(10),pg_temp.ref(1001+(n-1)%900),pg_temp.ref(101+(n-1+n/901)%100),
    case when n<=400 then 2 else 1 end from generate_series(1,1000) n;
@@ -65,63 +164,15 @@ insert into private.pairing_profile_sources(projection_id,source_kind,source_sig
  select p.id,'place',private.pairing_place_signature(w)
  from public.wine_enrichment_projections p join public.wines w on w.id=p.wine_id
  where p.household_id=pg_temp.ref(10) and p.projection_type='pairing';
-create function pg_temp.document(s text, ml int, trial int, start_y int, end_y int)
-returns jsonb language sql as $$
-  select jsonb_build_object(
-    'format','cellarmanager.producer_research','schema_version','1.2.0',
-    'dataset_version','1.0.0','generated_on','2026-12-01','language','en',
-    'status','draft_for_curator_review','scope','producer_independent_of_any_household',
-    'producer','{"id":"juniper","name":"Cedar Estate 01","aliases":[],"country":"France",
-      "region":"Bourgogne","source_ids":["catalog"]}'::jsonb,
-    'cuvees','[{"id":"brise","name":"Parcel 001","aliases":[],"appellation":"Vire-Clesse",
-      "region":"Bourgogne","color":"white","identity_status":"research_candidate_not_reviewed",
-      "name_history":[],"source_ids":["catalog"],
-      "vintage_existence_policy":"never_infer_from_vintage_effect_or_name_history"}]'::jsonb,
-    'vintage_effects','[]'::jsonb,
-    'exact_release_calibrations',case when trial is null then '[]'::jsonb else jsonb_build_array(
-      jsonb_build_object('cuvee_id','brise','vintage',2017,'format_ml',ml,
-        'release_existence','{"status":"confirmed_by_named_vintage_source","source_ids":["catalog"],
-        "source_urls":["https://example.invalid/juniper/catalog"]}'::jsonb,
-        'proposal',jsonb_build_object('first_trial_year',trial,'best_start_year',start_y,'best_end_year',end_y,
-          'date_origin','curator_model_estimate_not_source_fact','confidence','medium',
-          'rationale','Synthetic dated comparison for the selected bottle only.',
-          'supporting_source_ids',jsonb_build_array(s),
-          'supporting_source_urls',jsonb_build_array('https://example.invalid/juniper/'||s),
-          'review_status','candidate_not_approved',
-          'milestone_support','{"first_trial_year":"Opening","best_start_year":"Balance","best_end_year":"Preservation"}'::jsonb))) end,
-    'sources', (select jsonb_agg(jsonb_build_object(
-      'id',i,'url','https://example.invalid/juniper/'||i,'title','Test '||i,'type','producer',
-      'checked_on','2026-11-30','reuse','{"status":"rights_not_reviewed","store_raw_content":false,
-       "pointer_candidate_only":true,"normalized_claim_publication":"requires_curator_and_rights_review"}'::jsonb))
-      from unnest(array['catalog',s]) i),
-    'import_policy','{"canonical_source_of_truth":"cellarmanager_postgresql","review_required":true,
-       "no_direct_household_inventory_write":true,"no_direct_production_publication":true,
-       "release_existence":"never_generate_releases_by_cartesian_product_of_cuvees_and_vintages",
-       "unknown_dates":"omit_dates_entirely_rather_than_synthesize_when_uncorroborated"}'::jsonb)
-$$;
-create function pg_temp.admit(d jsonb, kinds text[] default '{identity,window}')
-returns uuid language sql as $$
-  select private.allow_library_document(d,pg_temp.ref(10),kinds,
-    (select jsonb_object_agg(s->>'id',s->>'url') from jsonb_array_elements(d->'sources') s),
-    'Isolated test only. Source pointers and intended circle verified independently.')
-$$;
-create function pg_temp.deposit(d jsonb) returns jsonb language sql as $$
-  select public.deposit_library_document(pg_temp.ref(10),'juniper.json',d)
-$$;
-
-do $$begin perform pg_temp.admit(pg_temp.document('tasting',750,2023,2025,2031));end$$;
-set local request.jwt.claim.sub='c1010000-0000-4000-8000-000000000001';
-set local role authenticated;
-do $$begin perform pg_temp.deposit(pg_temp.document('tasting',750,2023,2025,2031));end$$;
-reset role;
-
 -- These rows are uncommitted and therefore invisible to autoanalyze.
 -- Collect ordinary planner statistics as on a populated installation.
 analyze public.wines, public.holdings, public.locations, public.cellars,
   public.wine_enrichment_projections, public.wine_enrichment_projection_profiles,
   public.wine_enrichment_projection_evidence, private.maturity_projection_inputs,
   private.pairing_profile_sources, public.enrichment_profiles, public.enrichment_profile_evidence,
-  public.enrichment_place_profiles, public.enrichment_place_aliases;
+  public.enrichment_place_profiles, public.enrichment_place_aliases,
+  private.library_claims, private.library_claim_authorizations, private.library_document_grants,
+  private.common_library_editorial_shares, private.common_library_editorial_window_shares;
 
 -- Populate the existing derived cache as its normal background job does.
 -- This is NOT a cache of the session, a decision, a dish or an RPC result.
@@ -138,6 +189,10 @@ select is((select count(*) from private.common_library_wine_cache where househol
 select is((select sum(quantity) from public.holdings where household_id=pg_temp.ref(10)),1400::bigint,'Representative cellar stock');
 select is((select count(*) from public.wine_enrichment_projections where household_id=pg_temp.ref(10)),2500::bigint,'Full set of projections');
 
+select ok((select count(*)=50 and bool_and(editorial_window is not null and pairing_traits<>'{}'::jsonb)
+  from private.common_library_wine_cache where wine_id between pg_temp.ref(1041) and pg_temp.ref(1090)),
+  'Linked products retain their shared editorial estimates and structure in the populated cache');
+
 set local statement_timeout = '8s';
 set local request.jwt.claim.sub = 'c1010000-0000-4000-8000-000000000001';
 set local role authenticated;
@@ -147,6 +202,10 @@ begin
   s:=public.library_session(h);
   raise notice 'Initial session: % ms',round(1000*extract(epoch from clock_timestamp()-t),1);
   if not (s->'wines' ? pg_temp.ref(1001)::text) or (select count(*) from jsonb_object_keys(s->'identity_tokens'))<>900 then raise exception 'Unexpected household'; end if;
+  if (select count(*) from jsonb_object_keys(s->'wines'))<>40 or
+     s#>>array['wines',pg_temp.ref(1003)::text,'traits','sweetness'] is distinct from 'off-dry' then
+    raise exception 'Missing scoped product links or traits';
+  end if;
   perform set_config('test.session',s->>'version',true);
 end $$;
 do $$
@@ -166,6 +225,10 @@ begin
   raise notice 'First page: % ms',round(1000*extract(epoch from clock_timestamp()-t),1);
   if jsonb_array_length(s->'items')<>40 or not exists(select from jsonb_array_elements(s->'items') i
       where i->>'state'='ready' and i->>'wine_edit_token' is not null) then raise exception 'Missing guidance'; end if;
+  if not exists(select from jsonb_array_elements(s->'items') i where i->>'wine_id'=pg_temp.ref(1001)::text
+      and i->>'effective_source'='editorial_estimate' and i->>'best_end_year'='2031') then
+    raise exception 'Missing documented window';
+  end if;
 end $$;
 do $$
 declare h uuid:=pg_temp.ref(10); t timestamptz:=clock_timestamp();
@@ -190,6 +253,14 @@ begin
   if coalesce(jsonb_array_length(s->'suggestions'),0)<1 or s->>'advice_generation' is null then
     raise exception 'Missing current ranking or generation';
   end if;
+end $$;
+
+do $$
+declare h uuid:=pg_temp.ref(10); t timestamptz:=clock_timestamp(); s jsonb;
+begin
+  s:=public.get_dinner_pairing_suggestions(h,'mushroom-risotto',null,null,null,array[pg_temp.ref(21)],3);
+  raise notice 'Ranking one cellar: % ms',round(1000*extract(epoch from clock_timestamp()-t),1);
+  if coalesce(jsonb_array_length(s->'suggestions'),0)<1 then raise exception 'No eligible bottles in selected cellar'; end if;
 end $$;
 
 reset role;

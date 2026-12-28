@@ -1,5 +1,15 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-29 — Incident 001: bound recommendation reads
+
+Apply migration 270 after 269. It reuses plans, not permission decisions,
+and avoids reading a superseded placement projection. Both ranking RPCs use
+the same documentary candidates for structure and characteristics without
+filtering stock. The migration number invalidates derived wine context;
+allow the existing refresh job to repopulate it before measuring service.
+No scoring, publication, synchronization or client contract change.
+The SQL regression includes household grants and shared producer profiles.
+
 ## 2026-12-28 — Incident 001: restore Phase 3 advice availability
 
 Migration 269 replaces full decision evaluation on session refresh with
