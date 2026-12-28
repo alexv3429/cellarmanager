@@ -228,7 +228,9 @@ export function useMaturityOverview(
       }) : items
       const safeIds = new Set(verified.map(item => item.wineId))
       const mismatched = items.filter(item => !safeIds.has(item.wineId)).map(item => item.wineId)
-      if (!partial && mismatched.length) forget(mismatched, ticket)
+      // A checked page can invalidate cached advice even if later pages fail.
+      // Fence older reads now; only commit replacements from a complete snapshot.
+      if (mismatched.length) forget(mismatched, ticket)
       const rows = new Map(verified.map((item) => [item.wineId, item]))
       setResolved({ request, rows, partialTicket: partial ? ticket : undefined })
       if (!partial) remember(verified, ticket)
