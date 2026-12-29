@@ -57,6 +57,16 @@ select estate,jsonb_build_object(
     'vintage_existence_policy','never_infer_from_vintage_effect_or_name_history')
     || case when estate<=4 then jsonb_build_object('traits',jsonb_build_object(
       'sweetness',case when n%3=0 then 'off-dry' else 'dry' end)) else '{}'::jsonb end order by n),
+  -- Nine dish items on each of 100 archived products: keep the full
+  -- documentary workload, including wines that do not match this meal.
+  'pairing_profiles',coalesce(jsonb_agg(jsonb_build_object(
+    'cuvee_id',product_key,'scope','style_de_cuvee','confidence','medium',
+    'hypothesis_basis','structural_inference_not_directly_tasted','source_ids','["tasting"]'::jsonb,
+    'service',jsonb_build_object('temperature_c',jsonb_build_array(12,14)),
+    'pairings',(select jsonb_agg(jsonb_build_object(
+      'dish_key','orchard_plate_'||n||'_'||i,'strength',case when i=2 then 'avoid' else 'possible' end,
+      'rationale','An independent synthetic preparation.','source_ids','["tasting"]'::jsonb) order by i)
+      from generate_series(1,9) i)) order by n) filter(where estate>4),'[]'::jsonb),
   'vintage_effects','[]'::jsonb,
   'exact_release_calibrations',jsonb_agg(jsonb_build_object(
     'cuvee_id',product_key,'vintage',vintage,'format_ml',750,
@@ -194,6 +204,18 @@ select ok((select count(*)=50 and bool_and(editorial_window is not null and pair
   'Linked products retain their shared editorial estimates and structure in the populated cache');
 
 set local statement_timeout = '8s';
+-- Exercise the documented-only route, not just discovery and ranking.
+-- Resolve the test dishes through authorized evidence rather than inventing IDs.
+do $$
+declare positive uuid; caution uuid; n integer;
+begin
+  select count(*),min(dish_id::text) filter(where raw_key='orchard_plate_41_1'),
+    min(dish_id::text) filter(where raw_key='orchard_plate_41_2')
+  into n,positive,caution from private.current_dish_items(pg_temp.ref(10));
+  if n<600 or positive is null or caution is null then raise exception 'Missing documented dish fixture'; end if;
+  perform set_config('test.positive',positive::text,true);
+  perform set_config('test.caution',caution::text,true);
+end $$;
 set local request.jwt.claim.sub = 'c1010000-0000-4000-8000-000000000001';
 set local role authenticated;
 do $$
@@ -240,6 +262,28 @@ end $$;
 do $$
 declare h uuid:=pg_temp.ref(10); t timestamptz:=clock_timestamp(); s jsonb;
 begin
+  s:=public.get_dish_editorial_suggestions(h,current_setting('test.positive')::uuid);
+  raise notice 'All-cellar documented results: % ms',round(1000*extract(epoch from clock_timestamp()-t),1);
+  if s->>'status' is distinct from 'unscored' or (s->>'total_count')::int is distinct from 1
+    or s#>>'{suggestions,0,wine_id}' is distinct from pg_temp.ref(1041)::text
+    or s#>>'{suggestions,0,evidence,0,sources,0,reuse_right}' is distinct from 'owned_editorial'
+    or s#>'{suggestions,0,score}' is distinct from 'null'::jsonb then
+    raise exception 'Expected a sourced, unscored suggestion';
+  end if;
+end $$;
+do $$
+declare h uuid:=pg_temp.ref(10); t timestamptz:=clock_timestamp(); s jsonb;
+begin
+  s:=public.get_dish_editorial_suggestions(h,current_setting('test.caution')::uuid,array[pg_temp.ref(21)]);
+  raise notice 'Cellar documented warnings: % ms',round(1000*extract(epoch from clock_timestamp()-t),1);
+  if s->'suggestions' is distinct from '[]'::jsonb or s#>>'{warnings,0,polarity}' is distinct from 'avoid'
+    or s#>>'{warnings,0,wine_id}' is distinct from pg_temp.ref(1041)::text then
+    raise exception 'A warning is not a suggestion';
+  end if;
+end $$;
+do $$
+declare h uuid:=pg_temp.ref(10); t timestamptz:=clock_timestamp(); s jsonb;
+begin
   s:=public.get_dinner_pairing_suggestions(h,'mushroom-risotto',null,null,null,null,3);
   raise notice 'Ranking: % ms',round(1000*extract(epoch from clock_timestamp()-t),1);
   if coalesce(jsonb_array_length(s->'suggestions'),0)<1 then raise exception 'No eligible bottles'; end if;
@@ -273,10 +317,14 @@ select isnt(public.library_session(pg_temp.ref(10),current_setting('test.session
 reset role;
 select ok(not has_function_privilege('authenticated','private.library_advice_versions(uuid,uuid)','execute'),
  'An untrusted caller cannot query the private generation helper');
+select ok(not has_function_privilege('authenticated','private.dish_reference_product(public.wines,boolean,uuid[])','execute'),
+ 'The internal product reader cannot be invoked by a member directly');
 delete from public.household_members where household_id=pg_temp.ref(10);
 set local role authenticated;
 select throws_ok(format('select public.library_session(%L,%L)',pg_temp.ref(10),current_setting('test.session')),
  '42501',null,'A known generation cannot bypass membership revocation');
+select throws_ok(format('select public.get_dish_editorial_suggestions(%L,%L)',pg_temp.ref(10),current_setting('test.positive')),
+ '42501',null,'An earlier dish selection cannot bypass membership revocation');
 reset role;
 select * from finish();
 rollback;
