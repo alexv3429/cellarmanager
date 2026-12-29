@@ -163,5 +163,23 @@ select is(public.get_dinner_pairing_with_origin('bbd30000-0000-4000-8000-0000000
 select is(public.get_dinner_pairing_with_origin('bbd30000-0000-4000-8000-000000000010',current_setting('test.profile_key'),
  null,null,null,array['bbd30000-0000-4000-8000-000000000040'::uuid],3,'bbd30000-0000-4000-8000-000000000020')
  #>>'{suggestions,0,score_label}','Conflicting pairing evidence','Wine-origin navigation exposes the same conflict');
+-- The client requests both responses for a documented preparation with a
+-- scoring profile. Complete wines must not get a duplicate unscored result.
+do $$
+declare h uuid:='bbd30000-0000-4000-8000-000000000010'; chosen uuid[]; ranked jsonb; editorial jsonb;
+begin
+ for chosen in select null::uuid[] union all select array['bbd30000-0000-4000-8000-000000000040'::uuid] loop
+  ranked:=public.get_dinner_pairing_with_origin(h,current_setting('test.profile_key'),null,null,null,chosen,3,null);
+  editorial:=public.get_dish_editorial_suggestions(h,current_setting('test.reference_dish')::uuid,chosen,null,
+    'bbd30000-0000-4000-8000-000000000020');
+  if editorial->>'status' is distinct from 'scored'
+     or editorial->>'advice_generation' is distinct from ranked->>'advice_generation'
+     or editorial->>'origin_reason' is distinct from 'conflicting-evidence'
+     or editorial->'suggestions' is distinct from '[]'::jsonb or editorial->'warnings' is distinct from '[]'::jsonb
+     or ranked#>>'{suggestions,0,score_label}' is distinct from 'Conflicting pairing evidence' then
+   raise exception 'Scored and documented responses disagree';
+  end if;
+ end loop;
+end $$;
 select * from finish();
 rollback;

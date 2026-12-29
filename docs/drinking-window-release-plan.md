@@ -1,5 +1,16 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-29 — Incident 001: restore documented pairing retrieval
+
+Phase 3 availability only. Apply migration 271 after 270. The dish RPC now
+matches authorized evidence once per request before retrieving maturity
+for the displayed results and warnings. It does not change window selection,
+scoring, rights or the installed client contract. Check the existing context
+refresh job after the ledger advances; measure with the cache repopulated.
+The 900-wine regression covers the documented route under the eight-second
+timeout. Both cellar scopes also retain conflicting evidence in a combined
+preparation. Local timings exclude mobile network latency.
+
 ## 2026-12-29 — Incident 001: bound recommendation reads
 
 Apply migration 270 after 269. It reuses plans, not permission decisions,
