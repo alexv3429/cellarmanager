@@ -1,5 +1,17 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-30 — Isolate conflicting editorial windows
+
+Gate 5 maintenance only. Migration 272 follows 271. Quarantine competing
+cuvée mappings across vintages and conflicting release keys before writing
+producer windows. Keep independent eligible estimates and their source links
+atomic. Reuse the authorized refresh job; check its generation, exclusion
+counts and cache completion before comparing effective decisions. Reprocessing
+does not approve or publish a window or repair historical identity links.
+Verify order independence, singleton retries and member selection with
+`editorial_window_isolation.test.sql`. An ambiguous product can still require
+a separate identity decision. Do not select a winner by import order.
+
 ## 2026-12-29 — Incident 001: restore documented pairing retrieval
 
 Phase 3 availability only. Apply migration 271 after 270. The dish RPC now
