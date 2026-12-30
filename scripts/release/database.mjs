@@ -30,6 +30,7 @@ const contracts = {
   "20261228190000": { phase: 3, count: 269, advice: true, dishes: true, imports: true, dishDefinitionHash: "445785a2bda7167d64a30b85fa6c54a24d30886b4b0527959263b7d697c7f14c", definitionHash: "003172ebba7b67be74c6e39415735ad29faf8c62a03d1f360bc9fc1712e130df" },
   "20261229100000": { phase: 3, count: 270, advice: true, dishes: true, imports: true, dishDefinitionHash: "445785a2bda7167d64a30b85fa6c54a24d30886b4b0527959263b7d697c7f14c", definitionHash: "e18b73d6184745841b4fca3ab6b4f49d5cf8a36a07d4d42dde33dd90821f5d03" },
   "20261229120000": { phase: 3, count: 271, advice: true, dishes: true, imports: true, dishDefinitionHash: "445785a2bda7167d64a30b85fa6c54a24d30886b4b0527959263b7d697c7f14c", definitionHash: "75ed47b2d1a144d0e888de27daa4a1e695dda507f58b1e49226f2e3c1c59ca15" },
+  "20261230100000": { phase: 3, count: 272, advice: true, dishes: true, imports: true, dishDefinitionHash: "445785a2bda7167d64a30b85fa6c54a24d30886b4b0527959263b7d697c7f14c", definitionHash: "4756c349573a23618af05a319022acec6757149317b301b058957c8516b8d426" },
 }
 
 // These Worker calls run under service_role in every reviewed release.
