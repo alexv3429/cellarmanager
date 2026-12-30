@@ -220,7 +220,10 @@ $new$||substr(d,last_pos);
   -- Freeze completed intake, not downstream processing. A retry is not
   -- permission to reinterpret historical assignments or omissions.
   d:=replace(d,'-- Existing review decisions,', $new$
-  if exists(select from private.common_library_owned_editorial_profiles o where o.exchange_id=p.id) then return; end if;
+  if exists(select from private.common_library_profile_canonical_intake i where i.exchange_id=p.id)
+     or exists(select from private.common_library_authorized_refresh_progress r
+       where r.exchange_id=p.id and r.document_sha256=p.document_sha256 and r.outcome='done')
+  then return; end if;
   -- Existing review decisions,$new$);
   execute d;
 end $migration$;

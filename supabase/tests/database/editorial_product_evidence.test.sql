@@ -226,5 +226,14 @@ select is(pg_temp.product(t.id,'same'),pg_temp.product(b.id,'current'),
 select is(pg_temp.product(t.id,'same'),pg_temp.product(b.id,'current'),
  'The current classification still resolves after a dated old classification')
  from docs b,docs t where b.label='foundation' and t.label='repeat';
+-- A grant may predate the first intake. It does not imply a prior decision.
+insert into docs values ('granted',pg_temp.archive('Glacier Falls','1.0.0','[
+ {"id":"first","name":"Mist Garden","grape":"Syrah"}]'));
+insert into private.common_library_owned_editorial_profiles(exchange_id,document_sha256,authorized_by)
+ select e.id,e.document_sha256,auth.uid() from private.drinking_window_profile_exchanges e
+ join docs d on e.id=d.id where d.label='granted';
+select public.share_owned_editorial_profiles(array[id],true) from docs where label='granted';
+select isnt(pg_temp.product(id,'first'),null::uuid,'An authorized profile can receive its first product mapping')
+ from docs where label='granted';
 select * from finish();
 rollback;
