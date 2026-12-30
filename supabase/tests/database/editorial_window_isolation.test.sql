@@ -91,6 +91,42 @@ select is((public.share_owned_editorial_profiles(array[current_setting('test.rig
  current_setting('test.left')::uuid],true)->>'shared_windows')::int,0,
  'Neither competing source wins even on retry');
 
+-- A later document can contribute facts without requesting a window workspace.
+select set_config('test.window_doc',jsonb_set(current_setting('test.base')::jsonb,
+ '{producer,name}','"Synthetic Clear Meadow"')::text,true);
+select set_config('test.with_window',(public.import_drinking_window_profile_exchange(
+ current_setting('test.window_doc')::jsonb)->>'id'),true);
+set local role authenticated;
+select is((public.share_owned_editorial_profiles(array[current_setting('test.with_window')::uuid],true)
+ ->>'shared_windows')::int,1,'The first version shares its independent release');
+reset role;
+create temp table saved_release as
+ select s.* from private.common_library_editorial_window_shares s
+ where exchange_id=current_setting('test.with_window')::uuid;
+select set_config('test.facts_only',(public.import_drinking_window_profile_exchange(
+ jsonb_set(current_setting('test.window_doc')::jsonb ||
+   '{"dataset_version":"2.0.0","exact_release_calibrations":[]}'::jsonb,
+   '{cuvees,0,grape}','"Gamay"'))->>'id'),true);
+set local role authenticated;
+select is((public.share_owned_editorial_profiles(array[current_setting('test.facts_only')::uuid],true)
+ ->>'shared')::int,1,'A facts-only version of the same product shares its grape independently');
+select is((public.share_owned_editorial_profiles(array[current_setting('test.facts_only')::uuid],true)
+ ->>'shared')::int,0,'Retrying the facts-only document shares nothing new');
+reset role;
+select is((select count(*) from private.common_library_editorial_shares s
+ join public.common_library_grape_facts g on g.revision_id=s.revision_id
+ join public.common_library_fact_revisions f on f.id=s.revision_id
+ join public.drinking_window_reference_rows w on w.product_id=f.wine_entity_id
+ join saved_release a on a.reference_row_id=w.id
+ where s.exchange_id=current_setting('test.facts_only')::uuid and g.grape_name='Gamay'),1::bigint,
+ 'The shared grape belongs to the same canonical product as the existing window');
+select results_eq($q$select s.reference_row_id,s.exchange_id,s.content_sha256,
+ private.common_library_editorial_window_fingerprint(s.reference_row_id)
+ from private.common_library_editorial_window_shares s
+ where exchange_id in (current_setting('test.with_window')::uuid,current_setting('test.facts_only')::uuid)$q$,
+ 'select reference_row_id,exchange_id,content_sha256,content_sha256 from saved_release',
+ 'Only the original window remains, with unchanged attribution and content');
+
 -- Simulate two different labels deliberately mapped to one product.
 -- The sibling has no window at all and still prevents product reuse.
 with known as (

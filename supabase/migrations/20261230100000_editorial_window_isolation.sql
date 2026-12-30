@@ -59,9 +59,11 @@ end $migration$;
 -- Plan all producer windows of this authorization call before inserting
 -- any of them. A different exchange may target the same release, and each
 -- workspace row has exactly one source link. Never choose by loop order.
+-- A facts-only call has no workspace. STRICT returns no plan rows before
+-- overlapping authorized profiles can trigger a preview with a null version.
 create function private.owned_producer_window_plan(exchanges uuid[], workspace uuid)
 returns table(exchange_id uuid, item jsonb, exclusion text)
-language sql stable set search_path='' as $$
+language sql stable strict set search_path='' as $$
   with profiles as materialized (
     select e.id,e.document,private.common_library_effective_profile_mappings(e.id) as mapping
     from private.drinking_window_profile_exchanges e
