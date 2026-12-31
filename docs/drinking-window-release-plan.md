@@ -1,5 +1,19 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-31 — Compare profile countries with canonical place codes
+
+Migration 276 follows 275. Resolve direct country names and country aliases
+before comparing a producer document with a wine's geographical scope. Keep
+the existing ISO codes and supported language forms when the country has
+not been indexed. An ambiguous or contradictory country cannot identify a
+product. An equivalent country alone cannot prove appellation equivalence.
+
+Regression evidence: authorized synthetic profiles exercise the import path
+with two aliases of one appellation, distinct sibling appellations, language
+variants and conflicting country evidence. Check the release fingerprint and
+resolver output before promotion. No change to historical bindings, household
+decisions, recommendation scores or dates.
+
 ## 2026-12-31 — Recover unambiguous historical product bindings
 
 Apply migration 275 after 273 and 274 under separate release authorization.
