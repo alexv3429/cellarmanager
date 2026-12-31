@@ -100,6 +100,55 @@ select ok(pg_temp.product(t.id,'new')<>pg_temp.product(b.id,'sun') and pg_temp.p
  'Subsequent imports use the direct anchor and not a transitive association')
  from docs b,docs t where b.label='terms' and t.label='again';
 
+-- Isolate each ordering on the same initial graph. Compare the partitions
+-- of the submitted keys, not just the number of products: ABD/C and ABC/D
+-- both have two products but give different advice to the same wines.
+create function pg_temp.gate_sequence(sequence text) returns text[] language plpgsql as $$
+declare
+  definitions jsonb := '{
+    "A":{"id":"old","name":"Sun Gate","classification":"Premier Cru","year":2017},
+    "B":{"id":"current","name":"South Gate","classification":"Grand Cru","year":2024,
+      "name_history":[{"name":"Sun Gate","through_vintage":2018,"source_ids":["doc"]}],
+      "classification_history":[{"classification":"Premier Cru","from_year":1990,"to_year":2018,"source_ids":["doc"]}]},
+    "C":{"id":"next","name":"South Gate","classification":"Grand Cru","year":2025},
+    "D":{"id":"late","name":"Sun Gate","classification":"Premier Cru","year":2021}}';
+  k text; exchange uuid; submissions uuid[] := '{}'; groups text[] := '{}'; original uuid[];
+begin
+  for n in 1..4 loop
+    k := substr(sequence,n,1);
+    exchange := pg_temp.archive('Mistral Oaks',strpos('ABCD',k)||'.0.0',jsonb_build_array(definitions->k));
+    insert into docs values(k,exchange);
+    perform public.share_owned_editorial_profiles(array[exchange],true);
+    submissions := array_prepend(exchange,submissions);
+    if n>=2 then
+      groups := array_append(groups,(select string_agg(members,'/' order by members) from (
+        select string_agg(label,'' order by label) as members
+        from docs join private.common_library_profile_canonical_intake
+          on exchange_id=id and identity_kind='product' and profile_key=definitions->label->>'id'
+        where id=any(submissions) group by canonical_id
+      ) partitions));
+    end if;
+  end loop;
+  select array_agg(pg_temp.product(id,definitions->label->>'id') order by label)
+    into original from docs where id=any(submissions);
+  perform public.share_owned_editorial_profiles(submissions,true);
+  if original is distinct from (select array_agg(pg_temp.product(id,definitions->label->>'id') order by label)
+      from docs where id=any(submissions)) then raise exception 'Reprocessing changed a product association'; end if;
+  -- Roll back only this synthetic sequence, retaining the local result.
+  -- Each permutation must see the same producer and the same empty graph.
+  raise sqlstate 'ZT261' using message='Reset synthetic lineage';
+exception when sqlstate 'ZT261' then
+  return groups;
+end $$;
+
+select is(pg_temp.gate_sequence('ABCD'),array['AB','ABC','ABC/D'],'Old name first: current name continues without repeating history');
+select is(pg_temp.gate_sequence('BACD'),array['AB','ABC','ABC/D'],'New name first: the same identities survive');
+select is(pg_temp.gate_sequence('ABDC'),array['AB','AB/D','ABC/D'],'Old name first: the former name and grade expire together');
+select is(pg_temp.gate_sequence('BADC'),array['AB','AB/D','ABC/D'],'New name first: a late old name cannot displace the current product');
+select is(pg_temp.gate_sequence('BDCA'),array['B/D','BC/D','ABC/D'],'An earlier vintage follows its dated declaration even if the reused name arrived first');
+select is(pg_temp.gate_sequence('ADBC'),array['AD','AD','AD/C'],'If the old dates were already grouped, hold the partial bridge; do not reassign the originals');
+select is(pg_temp.gate_sequence('ACBD'),array['A/C','A/C','A/C'],'If both products already exist, hold the conflicting rename and do not extend the expired name');
+
 -- A dated bridge is evidence only for the corresponding period.
 insert into docs values ('history',pg_temp.archive('Mistral Oaks','1.0.0','[
  {"id":"current","name":"South Gate","classification":"Grand Cru","year":2024,

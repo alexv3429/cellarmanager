@@ -87,20 +87,56 @@ language sql stable set search_path='' as $$
     select i.*,array(select a from unnest(i.aliases) a where not exists(
       select from raw j where j.k<>i.k and (j.label=a or a=any(j.aliases)))) as usable_aliases
     from raw i
-  ), products as materialized (
+  ), canonical as materialized (
     select p.id,private.editorial_product_label(p.canonical_name) as label
     from public.wine_reference_products p where p.producer_id=producer
       and not exists(select from public.wine_reference_supersessions s where s.predecessor_entity_id=p.id)
-  ), anchored as materialized (
-    -- An old inferred association is not independent evidence. Only a
-    -- definition naming the canonical product itself can lend context.
-    select p.id,i.exchange_id,i.profile_key,e.document->'cuvees' as siblings,t.* from products p
+  ), linked as materialized (
+    select p.id,p.label as canonical_label,i.exchange_id,i.profile_key,
+           e.document->'cuvees' as siblings,t.* from canonical p
     join private.common_library_profile_canonical_intake i
       on i.canonical_id=p.id and i.identity_kind='product'
     join private.drinking_window_profile_exchanges e on e.id=i.exchange_id
     cross join lateral jsonb_array_elements(e.document->'cuvees') c
     cross join lateral private.editorial_product_terms(c,e.document) t
-    where c->>'id'=i.profile_key and t.label=p.label
+    where c->>'id'=i.profile_key
+  ), direct as materialized (
+    select * from linked where label=canonical_label
+  ), unresolved_history as materialized (
+    -- If both names already have independent identities, intake cannot
+    -- retroactively join them. A sourced, unassigned rename on the same
+    -- producer can only flag a conflict; it never supplies a match or alias.
+    select t.* from private.common_library_profile_canonical_intake i
+    join private.common_library_owned_editorial_profiles o on o.exchange_id=i.exchange_id
+    join private.drinking_window_profile_exchanges e on e.id=i.exchange_id and e.document_sha256=o.document_sha256
+    cross join lateral jsonb_array_elements(e.document->'cuvees') c
+    cross join lateral private.editorial_product_terms(c,e.document) t
+    where i.identity_kind='producer' and i.canonical_id=producer and c ? 'name_history'
+      and not exists(select from private.common_library_profile_canonical_intake x
+        where x.exchange_id=i.exchange_id and x.identity_kind='product' and x.profile_key=c->>'id')
+      and not exists(select from private.common_library_profile_identity_decisions x where x.exchange_id=i.exchange_id)
+      and not exists(select from private.drinking_window_profile_identity_batches x where x.exchange_id=i.exchange_id)
+      and exists(select from direct d where d.label=t.label and d.region=t.region and d.appellation=t.appellation
+        and d.color=t.color and d.grade is not distinct from t.grade)
+  ), successors as materialized (
+    -- The first import may have supplied the former canonical name. A link
+    -- alone proves nothing: require a direct sourced timeline covering every
+    -- original definition, including any change in classification.
+    select s.* from linked s
+    where s.label<>s.canonical_label and s.periods is not null
+      and (select bool_and((s.region=d.region and s.appellation=d.appellation and s.color=d.color
+             and private.editorial_period_covers(s.periods,'name',d.label,d.vintages)
+             and (s.grade is not distinct from d.grade
+               or private.editorial_period_covers(s.periods,'grade',d.grade,d.vintages))) is true)
+           from direct d where d.id=s.id)
+  ), anchored as materialized (
+    -- Evaluate later definitions against the documented current identity.
+    -- The old label and rank are now reachable only through dated evidence.
+    select * from direct d where not exists(select from successors s where s.id=d.id)
+    union all select * from successors
+  ), products as materialized (
+    select distinct p.id,coalesce(a.label,p.label) as label from canonical p
+    left join anchored a on a.id=p.id
   ), evidence as materialized (
     select id,region,appellation,color,grade,periods,vintages from anchored
     union all
@@ -114,7 +150,8 @@ language sql stable set search_path='' as $$
     select p.id,p.label from products p
     union select x.id,private.editorial_product_label(a.alias_value)
       from anchored x join public.wine_reference_aliases a on a.entity_id=x.id
-      where a.entity_type='product' and a.source_name='profile:'||x.exchange_id::text
+      where x.label=x.canonical_label
+        and a.entity_type='product' and a.source_name='profile:'||x.exchange_id::text
         and private.editorial_product_label(a.alias_value)=any(x.aliases)
         and not exists(select from jsonb_array_elements(x.siblings) j
           where j->>'id'<>x.profile_key and private.editorial_product_label(a.alias_value)
@@ -132,6 +169,17 @@ language sql stable set search_path='' as $$
            and b.color=i.color and b.region=i.region and b.appellation=i.appellation
            and private.editorial_period_covers(b.periods,'grade',e.grade,e.vintages))) as agrees,
       e.id is null or e.color is null or e.region is null or e.appellation is null
+        or (i.label=p.label and e.region=i.region and e.appellation=i.appellation and e.color=i.color
+          and i.grade is not distinct from e.grade and exists(select from unresolved_history u
+          where u.label<>p.label and u.region=e.region and u.appellation=e.appellation and u.color=e.color
+            and private.editorial_period_covers(u.periods,'name',p.label,e.vintages)
+            and (u.grade is not distinct from e.grade or private.editorial_period_covers(u.periods,'grade',e.grade,e.vintages))
+            and not private.editorial_period_covers(u.periods,'name',i.label,i.vintages)))
+        -- A late declaration cannot split an already established product.
+        -- A partial fit to its vintages must not authorize the whole link.
+        or (private.editorial_period_covers(i.periods,'name',p.label,e.vintages)
+          and exists(select from evidence other where other.id=p.id
+            and not private.editorial_period_covers(i.periods,'name',p.label,other.vintages)))
         or (e.region=i.region and e.appellation=i.appellation and e.color=i.color
           and (i.grade is null)<>(e.grade is null)) as missing
     from incoming i cross join products p left join evidence e on e.id=p.id
@@ -143,12 +191,27 @@ language sql stable set search_path='' as $$
     select k,id,bool_and(agrees) as agrees,
       bool_or(missing) or (bool_or(agrees) and not bool_and(agrees)) as missing
     from matches group by k,id
+  ), dated as materialized (
+    select h.k,h.id,a.periods from hits h
+    join incoming i on i.k=h.k join anchored a on a.id=h.id
+    where h.agrees and not h.missing and a.label<>i.label
+      and private.editorial_period_covers(a.periods,'name',i.label,i.vintages)
   ), choices as materialized (
     select i.*,coalesce(i.decided,matched.target) as target,matched.uncertain
     from incoming i cross join lateral (
       select case when count(*) filter(where h.agrees)=1 then min(h.id::text) filter(where h.agrees)::uuid end as target,
         count(*) filter(where h.agrees)>1 or bool_or(h.missing) as uncertain
       from hits h where h.k=i.k
+        -- A later reuse of the old label may already exist when the earlier
+        -- vintage arrives. Discount it only if the sourced period covers
+        -- the input and every dated observation of that namesake is outside.
+        -- Unknown or overlapping vintages leave the ambiguity intact.
+        and not exists (
+          select from dated d where d.k=h.k and d.id<>h.id
+            and (select bool_and(cardinality(a.vintages)>0 and not exists(
+                   select from unnest(a.vintages) y
+                   where private.editorial_period_covers(d.periods,'name',i.label,array[y])))
+                 from anchored a where a.id=h.id and a.label=i.label))
     ) matched
   )
   select i.k,i.target,
