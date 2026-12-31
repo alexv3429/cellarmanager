@@ -56,8 +56,11 @@
     "nodemailer": "^10.6.8"
   },
   "overrides": {
+    "miniflare@5.20261216.0": {
+      "ws": "8.23.4"
+    },
     "workbox-build@7.4.1": {
-      "glob": "^14.0.9"
+      "glob": "^15.0.20"
     }
   }
 }
