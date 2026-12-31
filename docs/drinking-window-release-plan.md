@@ -1,5 +1,17 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-30 — Prevent canonical product collisions at editorial intake
+
+- Migration 273 plans producer cuvées before writing product links. Context,
+  direct names and documented alternatives must agree. Similarity and an
+  inferred alias alone cannot authorize product reuse.
+- Preserve explicit decisions, omissions and historical intake. Refresh only
+  through the existing authorized-profile job; no historical reassignment,
+  source approval, date change or publication is part of this correction.
+- Verify the generation refresh, canonical and source links, private decisions,
+  stock, cache and effective maturity decisions on an isolated restoration.
+  Keep the existing independent window-conflict checks in force.
+
 ## 2026-12-30 — Isolate conflicting editorial windows
 
 Gate 5 maintenance only. Migration 272 follows 271. Quarantine competing
