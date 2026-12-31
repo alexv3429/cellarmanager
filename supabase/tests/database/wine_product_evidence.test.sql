@@ -37,6 +37,8 @@ select (public.import_drinking_window_profile_exchange(jsonb_build_object(
       {"id":"cru","name":"Opal Vale Premier Cru Sunset Path","classification":"Premier Cru",
        "appellation":"Opal Vale Premier Cru Sunset Path","aliases":["Sunset Paths"]},
       {"id":"suffix","name":"West Winds Premier Cru","classification":"Premier Cru","appellation":"Opal Vale Premier Cru"},
+      {"id":"color-base","name":"Frost Point Rouge"},
+      {"id":"color-variant","name":"Frost Point Reserve"},
       {"id":"current","name":"Crescent Bluff","classification":"Grand Cru",
        "name_history":[{"name":"Sunset Bluff","through_vintage":2016,"source_ids":["doc"]}],
        "classification_history":[{"classification":"Premier Cru","from_year":1990,"to_year":2016,"source_ids":["doc"]}]}
@@ -48,7 +50,7 @@ select public.share_owned_editorial_profiles(array[id],true) from profile;
 create temp table products as
 select profile_key,canonical_id from private.common_library_profile_canonical_intake
 where exchange_id=(select id from profile) and identity_kind='product';
-select is((select count(distinct canonical_id) from products),17::bigint,'The fixture has independent identities');
+select is((select count(distinct canonical_id) from products),19::bigint,'The fixture has independent identities');
 create function pg_temp.match_key(label text, hue text default 'red', yr integer default 2020,
   ml integer default 750, place text default 'Opal Vale') returns text language sql stable as $$
  select profile_key from pg_temp.products where canonical_id::text=
@@ -90,6 +92,9 @@ select is(pg_temp.match_key('Marble Hollow Grand Cru','red',2020,750,'Opal Vale 
 select is(pg_temp.match_key('Sunset Path','red',2020,750,'Opal Vale 1C'),'cru','The full designation may repeat its classified vineyard');
 select is(pg_temp.match_key('Sunset Paths','red',2020,750,'Opal Vale 1C'),'cru','A documented spelling can complete a classified designation');
 select is(pg_temp.match_key('West Winds','red',2020,750,'Opal Vale 1C'),'suffix','A grade recorded on the appellation can complete the label');
+
+select is(pg_temp.match_key('Frost Point'),null,'A redundant color suffix cannot disprove a sibling without that suffix');
+select is(pg_temp.match_key('Frost Point Reserve'),'color-variant','The commercial sibling is still identifiable');
 
 select * from finish();
 rollback;

@@ -90,6 +90,14 @@ create function private.common_library_best_product(
       w.producer,w.cuvee,w.vintage,i.hue,region_id,appellation_id,preferred) c
   ), candidates as materialized (
     select c.*,private.editorial_product_label(p.canonical_name) name,
+      -- An explicitly reviewed short name can corroborate a component
+      -- of the canonical designation. Never reuse the anchor's release.
+      exists(select from private.drinking_window_reviewed_release_anchors a
+        where a.product_id=c.product_id and a.producer_id=c.producer_id
+          and a.appellation_id=$3 and a.wine_color=private.canonical_enrichment_wine_color(w.color)
+          and a.format_ml=w.format_ml and private.normalize_wine_reference_text(w.cuvee)=any(a.name_keys)
+          and position(' '||private.editorial_product_label(w.cuvee)||' ' in
+            ' '||private.editorial_product_label(p.canonical_name)||' ')>0) reviewed_component,
       private.common_library_identity_name_score(w.cuvee,p.canonical_name,false) name_score
     from (
       select * from shortlist
@@ -106,7 +114,7 @@ create function private.common_library_best_product(
   ), documents as materialized (
     -- Restrict the graph before expanding JSON. Otherwise a generic plan
     -- can expand every authorized document for each individual wine.
-    select p.product_id,p.name,k.exchange_id,k.profile_key,e.document
+    select p.product_id,p.name,p.reviewed_component,k.exchange_id,k.profile_key,e.document
     from candidates p
     join private.common_library_profile_canonical_intake k
       on k.identity_kind='product' and k.canonical_id=p.product_id
@@ -114,7 +122,7 @@ create function private.common_library_best_product(
     join private.common_library_owned_editorial_profiles a
       on a.exchange_id=e.id and a.document_sha256=e.document_sha256
   ), definitions as materialized (
-    select e.product_id,e.name,e.exchange_id,e.profile_key,j.c,
+    select e.product_id,e.name,e.reviewed_component,e.exchange_id,e.profile_key,j.c,
       private.editorial_product_label(j.c->>'name') label,
       private.canonical_enrichment_wine_color(j.c->>'color') hue,
       private.common_library_identity_text(j.c->>'appellation') place,
@@ -161,6 +169,7 @@ create function private.common_library_best_product(
              where c.product_id=a.product_id and c.place_support))) end) and
       (case when h.old_name or h.known_name then h.dated_name else true end) as compatible,
       (a.place=i.place or
+       (a.reviewed_component and a.unique_alias and starts_with(a.place,i.place||' ')) or
        -- Some single-vineyard profiles repeat the complete classified
        -- designation in the appellation field, including the vineyard.
        (a.place=a.label and starts_with(a.place,i.place||' ') and i.label<>i.place
@@ -190,7 +199,7 @@ create function private.common_library_best_product(
         and p->>'kind'='name' and p->>'term'=a.label)
   ), assessed as materialized (
     select c.*,i.label,i.place,i.grade,v.named_alias,
-      coalesce(v.proven,private.wine_product_label_matches(c.name,i.label,i.place,i.hue)
+      coalesce(v.proven,c.reviewed_component or private.wine_product_label_matches(c.name,i.label,i.place,i.hue)
         or exists(select from public.wine_reference_producers u where u.id=c.producer_id
           and starts_with(c.name,private.editorial_product_label(u.canonical_name)||' ')
           and private.wine_product_label_matches(
@@ -225,7 +234,11 @@ create function private.common_library_best_product(
     'status',case when r.compatible and (
       (r.direct and r.proofs=1 and not exists(
         select from plausible other where other.product_id<>r.product_id
-          and (r.label=r.place or (other.compatible and other.producer_id<>r.producer_id)))
+          and (r.label=r.place or (other.compatible and (
+            other.producer_id<>r.producer_id or
+            -- Compare the supplied designation too. A redundant color or
+            -- place in just one canonical label is not a distinguishing term.
+            string_to_array(other.name,' ') @> string_to_array(r.label,' ')))))
         -- A longer sibling can fall below the trigram shortlist. The absence
         -- of a qualifier is not evidence against it, even for an exact name.
         and not exists(select from public.wine_reference_products s
