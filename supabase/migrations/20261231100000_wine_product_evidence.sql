@@ -72,6 +72,96 @@ language sql stable set search_path='' as $$
 $$;
 revoke all on function private.wine_product_history(public.wines,uuid)
   from public,anon,authenticated,powersync_role,service_role;
+-- One direct edge only. Distinguish an unknown spelling from an ambiguous
+-- one, including an alias that shadows another canonical name.
+create function private.wine_product_place_ids(label text, kind text)
+returns uuid[] language sql stable set search_path='' as $$
+  with keys as (
+    select private.normalize_wine_reference_text(label) k
+    union select private.common_library_identity_text(label)
+  )
+  select array(
+    select p.id from keys join public.enrichment_places p on p.normalized_name=k
+    where p.place_type=kind or (kind='region' and p.place_type='subregion')
+    union
+    select p.id from keys join public.enrichment_place_aliases z on z.normalized_value=k
+    join public.enrichment_places p on p.id=z.place_id
+    where p.place_type=kind or (kind='region' and p.place_type='subregion')
+  )
+$$;
+revoke all on function private.wine_product_place_ids(text,text)
+  from public,anon,authenticated,powersync_role,service_role;
+
+-- Geography corroborates a designation; a fuzzy resolver hit or a shared
+-- ancestor cannot prove two appellations equivalent. Grade and dated name
+-- eligibility are checked separately, even when both IDs agree.
+create function private.wine_product_same_place(
+  wine_ids uuid[], resolved uuid, region uuid, wine_place text,
+  source_place text, source_region text, country text, full_designation boolean,
+  reviewed_component boolean default false
+) returns boolean language plpgsql stable set search_path='' as $$
+declare
+  places uuid[] := private.wine_product_place_ids(source_place,'appellation');
+  regions uuid[];
+  target uuid;
+  profile_place text := private.common_library_identity_text(source_place);
+  code text;
+begin
+  -- A reviewed short name plus a direct source alias can corroborate an
+  -- annotated designation, never a choice between competing appellations.
+  if reviewed_component and cardinality(places)=0 and strpos(source_place,' — ')>0 then
+    places:=private.wine_product_place_ids(split_part(source_place,' — ',1),'appellation');
+    if cardinality(places)<>1 or exists (
+      select from regexp_split_to_table(source_place,' — | / ') with ordinality part(value,n)
+      where n>1 and not (private.wine_product_place_ids(value,'appellation') <@ places)
+    ) then return false; end if;
+  end if;
+  target:=coalesce(wine_ids[1],places[1]);
+  if cardinality(wine_ids)>1 or cardinality(places)>1
+    or (resolved is not null and wine_ids[1]<>resolved) then return false; end if;
+  -- Use the same country names as canonical profile intake. Composite
+  -- regions can carry a narrower description after the dash.
+  code:=case lower(btrim(country)) when 'france' then 'FR'
+    when 'italie' then 'IT' when 'italy' then 'IT' when 'espagne' then 'ES'
+    when 'spain' then 'ES' else upper(nullif(btrim(country),'')) end;
+  regions:=private.wine_product_place_ids(split_part(translate(source_region,'–','—'),'—',1),'region');
+  if cardinality(regions)>1 or exists(select from public.enrichment_places p
+      where p.id in (target,region,regions[1]) and p.country_code<>code) then return false; end if;
+  if target is not null then
+    if (region is not null and not private.drinking_window_place_contains(region,target))
+       or (regions[1] is not null and not private.drinking_window_place_contains(regions[1],target))
+       then return false; end if;
+  elsif region is not null and regions[1] is not null and region<>regions[1]
+    and not private.drinking_window_place_contains(region,regions[1])
+    and not private.drinking_window_place_contains(regions[1],region) then return false;
+  end if;
+  -- An inferred ID can contradict a textual fallback, never establish it.
+  if wine_ids[1]=places[1] then return true; end if;
+  -- The household resolver can return the base instead of a separately
+  -- indexed classified sibling (abbreviated vs spelled-out grade). Require
+  -- the identical classified name, exact base and same geographic parent.
+  if wine_ids[1] is null and wine_place=profile_place and wine_place ~ ' (premier|grand) cru$'
+    and exists(select from public.enrichment_places base
+      join public.enrichment_places ranked on ranked.parent_id=base.parent_id
+      where base.id=resolved and ranked.id=places[1]
+        and base.normalized_name=regexp_replace(wine_place,' (premier|grand) cru$','')
+        and private.common_library_identity_text(ranked.canonical_name)=wine_place)
+    then return true; end if;
+  if coalesce(wine_ids[1],resolved)<>places[1]
+    and not private.drinking_window_place_contains(coalesce(wine_ids[1],resolved),places[1])
+    and not private.drinking_window_place_contains(places[1],coalesce(wine_ids[1],resolved))
+    then return false; end if;
+  -- Before a place is indexed, retain literal and classified designations.
+  -- A compound field must repeat the complete corroborated vineyard label.
+  return nullif(wine_place,'') is not null and (
+    regexp_replace(wine_place,' (premier|grand) cru$','') =
+      regexp_replace(profile_place,' (premier|grand) cru$','')
+    or (full_designation and starts_with(profile_place,wine_place||' ')));
+end;
+$$;
+revoke all on function private.wine_product_same_place(uuid[],uuid,uuid,text,text,text,text,boolean,boolean)
+  from public,anon,authenticated,powersync_role,service_role;
+
 -- Only the wine path has format, vineyard and classification. Keep the
 -- separate eight-argument intake path unchanged. Nothing learned here
 -- writes a product, household link, public alias or profile mapping.
@@ -81,6 +171,11 @@ create function private.common_library_best_product(
   with input as materialized (
     select private.editorial_product_label(w.cuvee) label,
       private.common_library_identity_text(w.appellation) place,
+      case when exists(select from private.household_appellation_identity_links h
+        where h.household_id=w.household_id and h.appellation_id=$3
+          and h.source_area=private.normalize_wine_reference_text(w.area)
+          and h.source_appellation=private.normalize_wine_reference_text(w.appellation))
+        then array[$3] else private.wine_product_place_ids(w.appellation,'appellation') end place_ids,
       private.canonical_enrichment_wine_color(w.color) hue,
       nullif(private.editorial_product_label(w.vineyard),'') site,
       substring(private.common_library_identity_text(concat_ws(' ',w.classification,w.appellation,w.cuvee))
@@ -122,7 +217,7 @@ create function private.common_library_best_product(
     join private.common_library_owned_editorial_profiles a
       on a.exchange_id=e.id and a.document_sha256=e.document_sha256
   ), definitions as materialized (
-    select e.product_id,e.name,e.reviewed_component,e.exchange_id,e.profile_key,j.c,
+    select e.product_id,e.name,e.reviewed_component,e.exchange_id,e.profile_key,j.c,e.document#>>'{producer,country}' country,
       private.editorial_product_label(j.c->>'name') label,
       private.canonical_enrichment_wine_color(j.c->>'color') hue,
       private.common_library_identity_text(j.c->>'appellation') place,
@@ -131,23 +226,27 @@ create function private.common_library_best_product(
           from '\m(premier cru|grand cru)\M')) grade,
       case when j.c @? '$.name_history[0].name' or j.c @? '$.classification_history[0].classification' then
         (select t.periods from private.editorial_product_terms(j.c,e.document) t) end periods,
-      case when jsonb_typeof(j.c->'aliases')='array' and exists(
-        select from public.wine_reference_aliases al where al.entity_id=e.product_id
-          and al.entity_type='product' and al.source_name='profile:'||e.exchange_id::text
-          and private.editorial_product_label(al.alias_value)=i.label) then
-        exists(select from jsonb_array_elements_text(j.c->'aliases') t
-          where private.editorial_product_label(t.value)=i.label)
+      -- The appellation and grade may be printed as part of a directly
+      -- documented alias. Match the complete declaration, not a substring.
+      exists(select from public.wine_reference_aliases al
+        join lateral jsonb_array_elements_text(case when jsonb_typeof(j.c->'aliases')='array'
+          then j.c->'aliases' else '[]' end) t on
+          private.editorial_product_label(t.value)=private.editorial_product_label(al.alias_value)
+        where al.entity_id=e.product_id and al.entity_type='product'
+          and al.source_name='profile:'||e.exchange_id::text
+          and private.editorial_product_label(t.value)=any(names.keys))
         and not exists(select from jsonb_array_elements(e.document->'cuvees') s
           where s->>'id'<>e.profile_key and
-            (private.editorial_product_label(s->>'name')=i.label
+            (private.editorial_product_label(s->>'name')=any(names.keys)
              or exists(select from jsonb_array_elements_text(case when jsonb_typeof(s->'aliases')='array'
                then s->'aliases' else '[]' end) al
-               where private.editorial_product_label(al.value)=i.label)))
+               where private.editorial_product_label(al.value)=any(names.keys))))
         and not exists(select from jsonb_array_elements(case when jsonb_typeof(j.c->'name_history')='array'
           then j.c->'name_history' else '[]' end) h
-          where private.editorial_product_label(h->>'name')=i.label)
-        end unique_alias
+          where private.editorial_product_label(h->>'name')=any(names.keys)) unique_alias
     from documents e cross join input i
+    cross join lateral (select array[i.label,i.place||' '||i.label,
+      case when i.place like '% '||i.grade then i.label||' '||i.grade end] as keys) names
     cross join lateral jsonb_array_elements(e.document->'cuvees') j(c)
     where j.c->>'id'=e.profile_key and exists(
       select from jsonb_array_elements(e.document->'sources') s
@@ -158,7 +257,7 @@ create function private.common_library_best_product(
       select from jsonb_array_elements(d.periods) h
       where h->>'kind'='name' and h->>'term'=d.name)
   ), evidence as materialized (
-    select a.product_id, a.label, a.name,
+    select a.product_id, a.label, a.name, a.place,
       (a.hue=i.hue or a.hue='other' or i.hue='other') and
       (nullif(a.c->>'format_constraint_ml','') is null or
        a.c->>'format_constraint_ml'=w.format_ml::text) and
@@ -168,18 +267,11 @@ create function private.common_library_best_product(
            (i.place=a.place or exists(select from candidates c
              where c.product_id=a.product_id and c.place_support))) end) and
       (case when h.old_name or h.known_name then h.dated_name else true end) as compatible,
-      (a.place=i.place or
-       (a.reviewed_component and a.unique_alias and starts_with(a.place,i.place||' ')) or
-       -- Some single-vineyard profiles repeat the complete classified
-       -- designation in the appellation field, including the vineyard.
-       (a.place=a.label and starts_with(a.place,i.place||' ') and i.label<>i.place
-        and (private.wine_product_label_matches(a.label,i.label,i.place,i.hue)
-             or a.unique_alias)) or
-       regexp_replace(i.place,' (premier|grand) cru$','')=regexp_replace(a.place,' (premier|grand) cru$','')
-       or exists(select from public.enrichment_places p
-          join public.enrichment_place_aliases z on z.place_id=p.id
-          where p.id=appellation_id and private.common_library_identity_text(p.canonical_name)=a.place
-            and z.normalized_value=private.normalize_wine_reference_text(w.appellation))) as same_place,
+      private.wine_product_same_place(i.place_ids,appellation_id,region_id,i.place,
+        a.c->>'appellation',a.c->>'region',a.country,
+        a.place=a.label and i.label<>i.place and
+          (private.wine_product_label_matches(a.label,i.label,i.place,i.hue) or a.unique_alias),
+        a.reviewed_component and a.unique_alias) as same_place,
       h.dated_name,
       a.unique_alias and a.label=a.name as direct_alias
     from anchors a cross join input i
@@ -217,7 +309,9 @@ create function private.common_library_best_product(
       select bool_or(e.same_place and (e.direct_alias or e.dated_name)) named_alias,
         bool_and(coalesce(e.compatible,false)) and bool_or(coalesce(e.same_place,false)) compatible,
         bool_or(coalesce(e.same_place and (e.direct_alias or e.dated_name or
-          private.wine_product_label_matches(e.label,i.label,i.place,i.hue)),false)) proven
+          private.wine_product_label_matches(e.label,i.label,i.place,i.hue)
+          or (starts_with(e.label,e.place||' ') and
+              private.editorial_product_label(substr(e.label,length(e.place)+2))=i.label)),false)) proven
       from evidence e where e.product_id=c.product_id
     ) v
   ), plausible as materialized (
