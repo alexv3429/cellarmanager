@@ -1,5 +1,15 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-31 — Distinguish sibling products during wine resolution
+
+Apply migration 274 after 273. Wine resolution considers complete labels,
+compatible context and directly sourced, time-bounded names before similarity.
+An unresolved qualifier may remove an inferred link; check the resulting
+fallback, not just the total link count. Verify the existing cache refresh,
+confirmed links, rejections and the synthetic wine_product_evidence tests.
+There is no historical reassignment, editorial reprocessing, date change,
+publication or scoring change in this migration.
+
 ## 2026-12-30 — Prevent canonical product collisions at editorial intake
 
 - Migration 273 plans producer cuvées before writing product links. Context,
