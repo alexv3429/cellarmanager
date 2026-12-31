@@ -1,5 +1,25 @@
 # Drinking-window release plan — living delivery record
 
+## 2026-12-31 — Recover unambiguous historical product bindings
+
+Apply migration 275 after 273 and 274 under separate release authorization.
+This is a scoped data repair: the current intake planner must retain one
+anchor and independently recognize a distinct product. Automatic bindings
+and uniquely attributable unreviewed estimates may move, not immutable facts,
+explicit decisions or published references. No changes to selection or scoring.
+
+Evidence: synthetic ordered and reversed fixtures, protected exclusions,
+draft integrity and zero-change retry on the isolated restoration. Before
+release, verify a current backup. Compare the private recovery receipts,
+protected data and refreshed wine associations after migration. Additional
+siblings may expose ambiguity; do not force a match. On failure roll back
+the transaction. After commit, check current bindings, hashes, reviews and
+dependencies against the receipts before any separately approved reversal.
+
+Separate non-blocking observation (reduced reproduction): country names
+Germany, Allemagne and Deutschland can fail to resolve where DE succeeds.
+Country normalization is unchanged and remains a separate follow-up.
+
 ## 2026-12-31 — Distinguish sibling products during wine resolution
 
 Apply migration 274 after 273. Wine resolution considers complete labels,
