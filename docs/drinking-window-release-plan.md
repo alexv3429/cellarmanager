@@ -1,5 +1,13 @@
 # Drinking-window release plan — living delivery record
 
+## 2027-01-01 — Placement worker regression tests only
+
+The same seven-year age produced different maturity states across New Year.
+On the migration 276 test database, the real workers now exercise both
+one-bottle (ready) and two-bottle (priority) requests against one position
+in 2026 and 2027. The queued test verifies that the position initially fits
+the requested bottle. No change to release gates, dates or placement rules.
+
 ## 2026-12-31 — Compare profile countries with canonical place codes
 
 Migration 276 follows 275. Resolve direct country names and country aliases
