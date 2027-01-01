@@ -126,6 +126,9 @@ include both objects below even if SQL has already been applied. For changes
 to inventory, sync or documentary queue handling alone, include `replay`.
 A valid backup may be reused. Verify an isolated restore of the correct
 pre-upgrade snapshot, including its ledger and representative history.
+The [local macOS helper](../scripts/release/backup/README.md) can create
+and reopen the encrypted snapshot. Its creation receipt is not a restore
+attestation. Keep the verified dump mounted read-only while the gate reads it.
 The gate reads the archive locally, checks custom format, SHA-256, project,
 commit pair and a recovery point within 24 hours. An older archive or
 unaccounted writes require reassessment. Replay old requests, retry the same
