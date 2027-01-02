@@ -171,17 +171,22 @@ final class EnrollmentPanel: NSPanel, NSTextFieldDelegate {
         if bytes.isEmpty {
             return reject(local("Enter a password.", "Saisissez un mot de passe."), password)
         }
-        if bytes.count > 128 {
+        if encryption {
+            switch Credentials.encryptionIssue(bytes) {
+            case .invalidCharacter:
+                return reject(local("Use only printable ASCII characters (space through ~).",
+                                    "Utilisez uniquement des caractères ASCII imprimables (de l’espace à ~)."), password)
+            case .invalidLength:
+                return reject(local("Encryption requires 20–128 characters.",
+                                    "Chiffrement : 20 à 128 caractères requis."), password)
+            case nil: break
+            }
+        } else if bytes.count > 128 {
             return reject(local("The password exceeds 128 UTF-8 bytes.",
                                 "Le mot de passe dépasse 128 octets en UTF-8."), password)
-        }
-        if bytes.contains(where: { $0 < 32 }) {
+        } else if bytes.contains(where: { $0 < 32 }) {
             return reject(local("Remove line breaks and control characters.",
                                 "Retirez les sauts de ligne et les caractères de contrôle."), password)
-        }
-        if encryption && bytes.count < 20 {
-            return reject(local("Encryption requires at least 20 bytes. Use 20 or more ASCII characters.",
-                                "Chiffrement : 20 octets minimum. Utilisez au moins 20 caractères ASCII."), password)
         }
         if bytes == previous {
             return reject(local("The database and encryption passwords must be different.",

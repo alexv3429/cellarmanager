@@ -12,8 +12,11 @@ struct Stop: Error {
 }
 let root = Bundle.main.executableURL!.deletingLastPathComponent()
 let french = CommandLine.arguments.contains("--french")
-let encryption = UUID().uuidString
-let database = UUID().uuidString
+// Synthetic Apple-style 6-6-6 password; no access to the user's passwords.
+let group = { String((0..<6).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement()! }) }
+let encryption = [group().capitalized, group(), String(group().prefix(5)) + "7"].joined(separator: "-")
+let longest = " " + String(repeating: "~", count: 126) + " "
+let database = " é" + UUID().uuidString + "e\u{301} "
 var stage = 0
 
 func check(_ ok: Bool, _ label: String) {
@@ -80,6 +83,12 @@ func exercise(_ panel: EnrollmentPanel) {
     if stage == 0 {
         buttons[1].performClick(nil)
         error("Enter a password", "Saisissez un mot de passe", focus: 0)
+        for invalid in [String(repeating: "é", count: 10), encryption + "\u{1F}", encryption + "\u{7F}"] {
+            paste(invalid)
+            buttons[1].performClick(nil)
+            error("Use only printable ASCII", "Utilisez uniquement", focus: 0)
+        }
+        key("a", 0, .command)
         let short = String(encryption.prefix(4))
         type(short)
         check(fields[0].currentEditor()?.string == short, "typed short value")
@@ -87,11 +96,13 @@ func exercise(_ panel: EnrollmentPanel) {
         check(fields[1].currentEditor() != nil, "Tab")
         type(short)
         buttons[1].performClick(nil)
-        error("20 bytes", "20 octets", focus: 0)
-        paste(String(repeating: "x", count: 129))
-        buttons[1].performClick(nil)
-        error("128 UTF-8 bytes", "128 octets", focus: 0)
-        paste(encryption)
+        error("Encryption requires", "Chiffrement :", focus: 0)
+        for count in [19, 129] {
+            paste(String(repeating: "x", count: count))
+            buttons[1].performClick(nil)
+            error("Encryption requires", "Chiffrement :", focus: 0)
+        }
+        paste(longest)
         key("\t", 48)
         key("\u{19}", 48, .shift)
         check(fields[0].currentEditor() != nil, "Shift+Tab")
@@ -99,13 +110,19 @@ func exercise(_ panel: EnrollmentPanel) {
         paste(database)
         buttons[1].performClick(nil)
         error("does not match", "différente", focus: 1)
-        check(fields[0].stringValue == encryption, "first entry retained")
-        paste(encryption)
+        check(fields[0].stringValue == longest, "first entry retained with spaces")
+        paste(longest)
         buttons[1].performClick(nil)
     } else if stage == 1 {
-        paste(encryption)
+        paste(database + "\u{1F}")
+        buttons[1].performClick(nil)
+        error("control characters", "caractères de contrôle", focus: 0)
+        paste(String(repeating: "é", count: 65))
+        buttons[1].performClick(nil)
+        error("128 UTF-8 bytes", "128 octets", focus: 0)
+        paste(longest)
         key("\t", 48)
-        paste(encryption)
+        paste(longest)
         buttons[1].performClick(nil)
         error("must be different", "doivent être différents", focus: 0)
         key("\u{1b}", 53)
@@ -140,6 +157,13 @@ func drive(_ keys: Credentials) throws -> UUID {
 
 umask(0o077)
 alarm(45)
+check(encryption.utf8.count == 20 && longest.utf8.count == 128, "boundary fixture lengths")
+for byte in UInt8.min...UInt8.max {
+    let bytes = Data(repeating: 0x41, count: 19) + [byte]
+    check((Credentials.encryptionIssue(bytes) == nil) == (0x20...0x7E).contains(byte),
+          "printable ASCII, including space and tilde, excluding controls and DEL")
+}
+print("PASS encryption byte repertoire")
 NSApplication.shared.appearance = NSAppearance(named: french ? .aqua : .darkAqua)
 do {
     let keys = try Credentials(setup: true)

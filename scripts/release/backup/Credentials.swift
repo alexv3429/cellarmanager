@@ -5,6 +5,14 @@ import Security
 // iCloud item or an access group requiring a provisioning profile.
 struct Credentials {
     enum Purpose: String { case database, encryption }
+    enum EncryptionIssue { case invalidCharacter, invalidLength }
+
+    static func encryptionIssue(_ bytes: Data) -> EncryptionIssue? {
+        // Printable ASCII is one byte per character. Check the original bytes.
+        guard bytes.allSatisfy({ (0x20...0x7E).contains($0) }) else { return .invalidCharacter }
+        return (20...128).contains(bytes.count) ? nil : .invalidLength
+    }
+
     private let keychain: SecKeychain
 
     init(setup: Bool) throws {
@@ -78,8 +86,8 @@ struct Credentials {
         let encryption = try EnrollmentPanel(.encryption).prompt()
         let database = try EnrollmentPanel(.database).prompt(differentFrom: encryption)
         #endif
-        guard encryption.count >= 20, encryption != database else {
-            throw Stop("Use distinct passwords and at least 20 bytes for encryption.")
+        guard Self.encryptionIssue(encryption) == nil, encryption != database else {
+            throw Stop("Use distinct passwords and 20–128 printable ASCII characters for encryption.")
         }
         try add(encryption, .encryption, version)
         try add(database, .database, version)
