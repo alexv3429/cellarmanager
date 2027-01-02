@@ -5,6 +5,14 @@ import Security
 // iCloud item or an access group requiring a provisioning profile.
 struct Credentials {
     enum Purpose: String { case database, encryption }
+    enum EncryptionIssue { case invalidCharacter, invalidLength }
+
+    static func encryptionIssue(_ bytes: Data) -> EncryptionIssue? {
+        // Printable ASCII is one byte per character. Check the original bytes.
+        guard bytes.allSatisfy({ (0x20...0x7E).contains($0) }) else { return .invalidCharacter }
+        return (20...128).contains(bytes.count) ? nil : .invalidLength
+    }
+
     private let keychain: SecKeychain
 
     init(setup: Bool) throws {
@@ -66,45 +74,20 @@ struct Credentials {
         return data
     }
 
-    #if !SYNTHETIC
-    private func prompt(_ title: String) throws -> Data {
-        let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
-        app.activate()
-        let dialog = NSAlert()
-        dialog.messageText = title
-        dialog.informativeText = "CellarManager · Production backup\nEnter and confirm. Store a separate recovery copy first."
-        dialog.addButton(withTitle: "Continue")
-        dialog.addButton(withTitle: "Cancel")
-        let fields = [NSSecureTextField(), NSSecureTextField()]
-        fields[0].placeholderString = "Password"
-        fields[1].placeholderString = "Confirm password"
-        let view = NSStackView(views: fields)
-        view.orientation = .vertical
-        view.frame = NSRect(x: 0, y: 0, width: 340, height: 60)
-        dialog.accessoryView = view
-        dialog.window.initialFirstResponder = fields[0]
-        fields[0].nextKeyView = fields[1]
-        defer { fields.forEach { $0.stringValue = "" } }
-        guard dialog.runModal() == .alertFirstButtonReturn else { throw Stop("Configuration cancelled.") }
-        let bytes = Data(fields[0].stringValue.utf8)
-        guard !bytes.isEmpty, bytes.count <= 128, bytes == Data(fields[1].stringValue.utf8),
-              !bytes.contains(where: { $0 < 32 }) else { throw Stop("Invalid or mismatched passwords.") }
-        return bytes
-    }
-    #endif
-
     func configure() throws -> UUID {
         let version = UUID()
-        #if SYNTHETIC
+        #if SYNTHETIC && !ENROLLMENT_TEST
         let encryption = Data(("CM-KC-TEST-IMAGE-" + UUID().uuidString).utf8)
         let database = Data(("CM-KC-TEST-DB-" + UUID().uuidString).utf8)
         #else
-        let encryption = try prompt("Backup encryption password")
-        let database = try prompt("PostgreSQL database password (not the app login)")
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.activate()
+        let encryption = try EnrollmentPanel(.encryption).prompt()
+        let database = try EnrollmentPanel(.database).prompt(differentFrom: encryption)
         #endif
-        guard encryption.count >= 20, encryption != database else {
-            throw Stop("Use distinct passwords and at least 20 bytes for encryption.")
+        guard Self.encryptionIssue(encryption) == nil, encryption != database else {
+            throw Stop("Use distinct passwords and 20–128 printable ASCII characters for encryption.")
         }
         try add(encryption, .encryption, version)
         try add(database, .database, version)

@@ -46,6 +46,12 @@ docker image inspect --format '{{.Id}}' public.ecr.aws/supabase/postgres@sha256:
    login Keychain items and selects their version only after both read back.
    Record the non-secret UUID from `current` with the recovery password.
 
+The two-step dialog follows the Mac's preferred language (French, otherwise
+English). Use Tab / Shift-Tab between fields, Command-V to paste, Return to
+submit, and Escape to cancel. A validation error stays on the same step and
+focuses the field to correct. Cancelling either step writes no credentials.
+Enrollment checks local storage, not the database login.
+
 Local ad-hoc signing (`codesign -s -` with hardened runtime) needs neither a
 paid Apple Developer subscription nor a signing certificate. It binds access
 to this executable, not to an organization. It is not for distribution.
@@ -121,7 +127,15 @@ Docker argv, environment or logs. Only the public CA is bind-mounted. Neither
 the image nor the backup volume is shared with Docker. Checksums alongside
 the archive detect accidental damage, not hostile replacement of both files.
 
-Run `node scripts/release/backup/acceptance.mjs` on the Mac with the pinned
+Run `/bin/sh scripts/release/backup/tests/enrollment.sh` in an unlocked Mac
+session. Leave the test windows in front and do not enter anything. This
+drives the actual AppKit panels in French and English with in-process key
+events, a private pasteboard and disposable file Keychains. It checks focus,
+typing, paste, correction, cancellation and credential read-back. The printed
+temporary directory contains window-only captures taken **before** input,
+after checking that both secure fields and their editors are empty.
+
+Separately, run `node scripts/release/backup/acceptance.mjs` with the pinned
 image present. It compiles both variants but runs only the synthetic one:
 a disposable file Keychain, random credentials, a TLS PostgreSQL fixture
 without external networking and no production connection. This is separate
